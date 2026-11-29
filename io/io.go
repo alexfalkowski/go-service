@@ -14,14 +14,47 @@ var ErrUnexpectedEOF = io.ErrUnexpectedEOF
 // ErrClosedPipe aliases [io.ErrClosedPipe].
 var ErrClosedPipe = io.ErrClosedPipe
 
+// ErrNoProgress aliases [io.ErrNoProgress].
+var ErrNoProgress = io.ErrNoProgress
+
+// ErrShortBuffer aliases [io.ErrShortBuffer].
+var ErrShortBuffer = io.ErrShortBuffer
+
+// ErrShortWrite aliases [io.ErrShortWrite].
+var ErrShortWrite = io.ErrShortWrite
+
 // Discard aliases [io.Discard].
 var Discard = io.Discard
+
+// SeekStart aliases [io.SeekStart].
+const SeekStart = io.SeekStart
+
+// SeekCurrent aliases [io.SeekCurrent].
+const SeekCurrent = io.SeekCurrent
+
+// SeekEnd aliases [io.SeekEnd].
+const SeekEnd = io.SeekEnd
+
+// ByteReader aliases [io.ByteReader].
+type ByteReader = io.ByteReader
+
+// ByteScanner aliases [io.ByteScanner].
+type ByteScanner = io.ByteScanner
+
+// ByteWriter aliases [io.ByteWriter].
+type ByteWriter = io.ByteWriter
+
+// Closer aliases [io.Closer].
+type Closer = io.Closer
 
 // Reader is an alias for [io.Reader].
 //
 // It is provided so go-service code can depend on a consistent import path while preserving
 // standard library semantics.
 type Reader = io.Reader
+
+// ReaderAt aliases [io.ReaderAt].
+type ReaderAt = io.ReaderAt
 
 // ReaderFrom is an alias for [io.ReaderFrom].
 //
@@ -35,17 +68,53 @@ type ReaderFrom = io.ReaderFrom
 // standard library semantics.
 type ReadCloser = io.ReadCloser
 
+// ReadSeeker aliases [io.ReadSeeker].
+type ReadSeeker = io.ReadSeeker
+
+// ReadSeekCloser aliases [io.ReadSeekCloser].
+type ReadSeekCloser = io.ReadSeekCloser
+
+// ReadWriter aliases [io.ReadWriter].
+type ReadWriter = io.ReadWriter
+
+// ReadWriteCloser aliases [io.ReadWriteCloser].
+type ReadWriteCloser = io.ReadWriteCloser
+
+// ReadWriteSeeker aliases [io.ReadWriteSeeker].
+type ReadWriteSeeker = io.ReadWriteSeeker
+
+// RuneReader aliases [io.RuneReader].
+type RuneReader = io.RuneReader
+
+// RuneScanner aliases [io.RuneScanner].
+type RuneScanner = io.RuneScanner
+
+// Seeker aliases [io.Seeker].
+type Seeker = io.Seeker
+
+// StringWriter aliases [io.StringWriter].
+type StringWriter = io.StringWriter
+
 // Writer is an alias for [io.Writer].
 //
 // It is provided so go-service code can depend on a consistent import path while
 // preserving standard library semantics.
 type Writer = io.Writer
 
+// WriterAt aliases [io.WriterAt].
+type WriterAt = io.WriterAt
+
 // WriterTo is an alias for [io.WriterTo].
 //
 // It is provided so go-service code can depend on a consistent import path while
 // preserving standard library semantics.
 type WriterTo = io.WriterTo
+
+// WriteCloser aliases [io.WriteCloser].
+type WriteCloser = io.WriteCloser
+
+// WriteSeeker aliases [io.WriteSeeker].
+type WriteSeeker = io.WriteSeeker
 
 // Resetter is implemented by values that can reset themselves to an empty state.
 //
@@ -88,11 +157,60 @@ func LimitReader(r Reader, n int64) Reader {
 	return io.LimitReader(r, n)
 }
 
+// LimitedReader aliases [io.LimitedReader].
+type LimitedReader = io.LimitedReader
+
+// NewSectionReader wraps [io.NewSectionReader].
+func NewSectionReader(r ReaderAt, off, n int64) *SectionReader {
+	return io.NewSectionReader(r, off, n)
+}
+
+// SectionReader aliases [io.SectionReader].
+type SectionReader = io.SectionReader
+
+// NewOffsetWriter wraps [io.NewOffsetWriter].
+func NewOffsetWriter(w WriterAt, off int64) *OffsetWriter {
+	return io.NewOffsetWriter(w, off)
+}
+
+// OffsetWriter aliases [io.OffsetWriter].
+type OffsetWriter = io.OffsetWriter
+
+// MultiReader wraps [io.MultiReader] to read from its readers in order.
+func MultiReader(readers ...Reader) Reader {
+	return io.MultiReader(readers...)
+}
+
+// MultiWriter wraps [io.MultiWriter] to write to destinations in order, stopping on the first error.
+func MultiWriter(writers ...Writer) Writer {
+	return io.MultiWriter(writers...)
+}
+
+// TeeReader wraps [io.TeeReader] to copy data read from r to w.
+func TeeReader(r Reader, w Writer) Reader {
+	return io.TeeReader(r, w)
+}
+
 // Copy copies from src to dst until either [EOF] is reached on src or an error occurs.
 //
 // This is a thin wrapper around [io.Copy].
 func Copy(dst Writer, src Reader) (int64, error) {
 	return io.Copy(dst, src)
+}
+
+// CopyBuffer wraps [io.CopyBuffer].
+func CopyBuffer(dst Writer, src Reader, buf []byte) (int64, error) {
+	return io.CopyBuffer(dst, src, buf)
+}
+
+// CopyN wraps [io.CopyN].
+func CopyN(dst Writer, src Reader, n int64) (int64, error) {
+	return io.CopyN(dst, src, n)
+}
+
+// ReadAtLeast wraps [io.ReadAtLeast].
+func ReadAtLeast(r Reader, buf []byte, minimum int) (int, error) {
+	return io.ReadAtLeast(r, buf, minimum)
 }
 
 // ReadFull reads exactly len(buf) bytes from r into buf.
