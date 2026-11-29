@@ -3,11 +3,9 @@
 // The primary purpose of this package is to offer a stable go-service import path for commonly used
 // io primitives.
 //
-// Most identifiers in this package are thin standard-library aliases/wrappers (for example [Reader],
-// [Writer], [ReaderFrom], [WriterTo], [ReadCloser], [FS], [NopCloser], and [WriteString]). They preserve
-// standard-library semantics while letting packages within go-service and downstream services consistently
-// import [github.com/alexfalkowski/go-service/v3/io] without mixing direct stdlib imports across the
-// codebase.
+// This package exposes the standard io API, including [Reader], [Writer], [MultiReader],
+// [MultiWriter], and [Copy]. Callers can use these primitives through the go-service import
+// path with standard-library behavior.
 //
 // All exports from [io/fs] are available as aliases or wrappers, including [Sub],
 // [ReadFile], [ReadDir], [Glob], [Stat], and [WalkDir], with standard-library behavior.
