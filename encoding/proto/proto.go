@@ -10,6 +10,36 @@ import (
 // Message is an alias for proto.Message.
 type Message = proto.Message
 
+// Equal reports whether x and y have equal protobuf contents using [proto.Equal].
+func Equal(x, y Message) bool {
+	return proto.Equal(x, y)
+}
+
+// Clone returns a deep copy of m using [proto.Clone].
+func Clone(m Message) Message {
+	return proto.Clone(m)
+}
+
+// CloneOf returns a deep copy of m with the same concrete type using [proto.CloneOf].
+func CloneOf[M Message](m M) M {
+	return proto.CloneOf(m)
+}
+
+// Merge merges src into dst using [proto.Merge]. Both messages must have the same descriptor.
+func Merge(dst, src Message) {
+	proto.Merge(dst, src)
+}
+
+// Reset clears every field of m in place using [proto.Reset].
+func Reset(m Message) {
+	proto.Reset(m)
+}
+
+// Size returns the size in bytes of the protobuf wire encoding of m using [proto.Size].
+func Size(m Message) int {
+	return proto.Size(m)
+}
+
 func message(v any) (Message, error) {
 	msg, ok := v.(Message)
 	if !ok || reflect.IsNil(msg) {
