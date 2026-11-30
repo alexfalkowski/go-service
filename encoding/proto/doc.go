@@ -2,5 +2,6 @@
 //
 // This package integrates protobuf encoding/decoding behind the go-service encoding abstraction.
 //
-// Start with the package-level constructors.
+// Use [NewBinary], [NewJSON], or [NewText] for encoding and decoding. Use
+// [Equal], [Clone], [CloneOf], [Merge], [Reset], and [Size] for message operations.
 package proto

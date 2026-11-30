@@ -15,6 +15,67 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestEqualComparesMessageContents(t *testing.T) {
+	msg := &health.Response{Status: health.Serving}
+
+	require.True(t, proto.Equal(msg, &health.Response{Status: health.Serving}), "separate messages with the same contents should compare equal")
+	require.False(t, proto.Equal(msg, &health.Response{Status: health.NotServing}), "different field values should compare unequal")
+	require.False(t, proto.Equal((*health.Response)(nil), &health.Response{}), "a typed nil and an empty message should compare unequal")
+}
+
+func TestCloneReturnsIndependentMessage(t *testing.T) {
+	msg := &health.ListResponse{Statuses: map[string]*health.Response{"api": {Status: health.Serving}}}
+
+	cloned, ok := proto.Clone(msg).(*health.ListResponse)
+	require.True(t, ok, "clone should retain the message type")
+	require.Equal(t, health.Serving, cloned.GetStatuses()["api"].GetStatus())
+
+	cloned.Statuses["api"].Status = health.NotServing
+	require.Equal(t, health.Serving, msg.GetStatuses()["api"].GetStatus(), "editing the clone should leave the original nested message intact")
+}
+
+func TestCloneOfReturnsIndependentTypedMessage(t *testing.T) {
+	msg := &health.Response{Status: health.Serving}
+
+	cloned := proto.CloneOf(msg)
+	require.Equal(t, health.Serving, cloned.GetStatus())
+
+	cloned.Status = health.NotServing
+	require.Equal(t, health.Serving, msg.GetStatus(), "editing the typed clone should leave the original intact")
+}
+
+func TestMergeUpdatesDestinationFields(t *testing.T) {
+	dst := &health.ListResponse{Statuses: map[string]*health.Response{
+		"api":   {Status: health.Serving},
+		"cache": {Status: health.Serving},
+	}}
+	src := &health.ListResponse{Statuses: map[string]*health.Response{
+		"api":      {Status: health.NotServing},
+		"database": {Status: health.Serving},
+	}}
+
+	proto.Merge(dst, src)
+
+	require.Equal(t, health.NotServing, dst.GetStatuses()["api"].GetStatus(), "merge should replace overlapping entries")
+	require.Equal(t, health.Serving, dst.GetStatuses()["cache"].GetStatus(), "merge should preserve destination-only entries")
+	require.Equal(t, health.Serving, dst.GetStatuses()["database"].GetStatus(), "merge should copy source-only entries")
+}
+
+func TestResetClearsMessageFields(t *testing.T) {
+	msg := &health.Response{Status: health.Serving}
+	msg.ProtoReflect().SetUnknown([]byte{0x10, 0x01})
+
+	proto.Reset(msg)
+
+	require.Equal(t, health.Unknown, msg.GetStatus())
+	require.Empty(t, msg.ProtoReflect().GetUnknown())
+}
+
+func TestSizeReportsBinaryWireSize(t *testing.T) {
+	require.Equal(t, 2, proto.Size(&health.Response{Status: health.Serving}), "one-byte tag and one-byte status")
+	require.Zero(t, proto.Size(&health.Response{}), "default-valued fields take no space on the wire")
+}
+
 func TestEncoderRoundTripsValue(t *testing.T) {
 	for _, tt := range protoEncoders() {
 		t.Run(tt.name, func(t *testing.T) {
