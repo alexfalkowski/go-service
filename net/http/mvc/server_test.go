@@ -349,6 +349,37 @@ func TestNewViewUsesLayoutPathWhenBasenameCollides(t *testing.T) {
 	}
 }
 
+func TestNewViewPairWithAdditionalTemplates(t *testing.T) {
+	server := mvc.NewServer(mvc.ServerParams{
+		FileSystem: fstest.MapFS{
+			"full.tmpl":    &fstest.MapFile{Data: []byte(`<main>{{template "partial.tmpl" .}}</main>{{define "card"}}Full layout card{{end}}`)},
+			"partial.tmpl": &fstest.MapFile{Data: []byte(`{{block "content" .}}Empty{{end}}{{define "label"}}Task{{end}}`)},
+			"card.tmpl":    &fstest.MapFile{Data: []byte(`{{define "card"}}{{template "label" .}}: {{.Model.Title}}{{end}}{{define "label"}}Item{{end}}`)},
+			"list.tmpl":    &fstest.MapFile{Data: []byte(`{{define "content"}}{{template "card" .}}{{end}}`)},
+		},
+		Pool:   test.Pool,
+		Layout: mvc.NewLayout("full.tmpl", "partial.tmpl", "card.tmpl", "partial.tmpl"),
+	})
+
+	full, partial := server.NewViewPair("list.tmpl")
+	for _, tt := range []struct {
+		view *mvc.View
+		name string
+		want string
+	}{
+		{full, "full", "<main>Task: My task list</main>"},
+		{partial, "partial", "Task: My task list"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			res := httptest.NewRecorder()
+			ctx := meta.WithRequestResponse(t.Context(), nil, res)
+
+			require.NoError(t, tt.view.Render(ctx, &test.Model))
+			require.Equal(t, tt.want, res.Body.String())
+		})
+	}
+}
+
 func TestLayoutNamesFindsConfiguredLayouts(t *testing.T) {
 	layout := mvc.NewLayout("views/full.tmpl", "views/partial.tmpl")
 
