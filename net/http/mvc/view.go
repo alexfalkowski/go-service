@@ -14,6 +14,7 @@ import (
 	httpmeta "github.com/alexfalkowski/go-service/v3/net/http/meta"
 	"github.com/alexfalkowski/go-service/v3/net/http/status"
 	"github.com/alexfalkowski/go-service/v3/runtime"
+	"github.com/alexfalkowski/go-service/v3/slices"
 	"github.com/alexfalkowski/go-service/v3/strings"
 	"github.com/alexfalkowski/go-sync"
 )
@@ -21,20 +22,20 @@ import (
 // ErrMissingView is returned when MVC rendering is requested without a view.
 var ErrMissingView = errors.New("mvc: missing view")
 
-// NewLayout constructs a Layout that defines the base templates used for rendering views.
+// NewLayout configures the full-page and partial layout files.
 //
-// The full parameter is the template file used as the base layout for "full page" renders.
-// The partial parameter is the template file used as the base layout for "partial" renders.
-//
-// These values are later used to parse templates from the configured filesystem.
-func NewLayout(full, partial string) *Layout {
-	return &Layout{full: full, partial: partial}
+// Each view parses its layout first, any additional template files in the given
+// order, and the view file last. This lets views override named template
+// definitions from earlier files. All paths refer to the configured filesystem.
+func NewLayout(full, partial string, templates ...string) *Layout {
+	return &Layout{full: full, partial: partial, templates: slices.Clone(templates)}
 }
 
 // Layout defines the base templates used to render full and partial views.
 type Layout struct {
-	full    string
-	partial string
+	full      string
+	partial   string
+	templates []string
 }
 
 // Full returns the configured full layout template name/path.
@@ -80,7 +81,7 @@ func (s *Server) NewViewPair(name string) (*View, *View) {
 	return s.NewFullView(name), s.NewPartialView(name)
 }
 
-// NewFullView parses the full layout template and the view template from the configured filesystem.
+// NewFullView constructs a view with the full-page layout and the templates configured by [NewLayout].
 //
 // Call it during startup or route registration so template read and parse failures fail fast.
 // If MVC is not defined, or if template parsing fails (missing files, parse errors), this method will
@@ -89,7 +90,7 @@ func (s *Server) NewFullView(name string) *View {
 	return s.newView(s.layout.Full(), name)
 }
 
-// NewPartialView parses the partial layout template and the view template from the configured filesystem.
+// NewPartialView constructs a view with the partial layout and the templates configured by [NewLayout].
 //
 // Call it during startup or route registration so template read and parse failures fail fast.
 // If MVC is not defined, or if template parsing fails (missing files, parse errors), this method will
@@ -101,7 +102,10 @@ func (s *Server) NewPartialView(name string) *View {
 func (s *Server) newView(layoutName, name string) *View {
 	tmpl := template.New(layoutName).Funcs(s.fmap)
 	s.parseTemplate(tmpl, layoutName)
-	s.parseTemplate(tmpl.New(name), name)
+	for _, file := range s.layout.templates {
+		s.parseTemplate(tmpl, file)
+	}
+	s.parseTemplate(tmpl, name)
 
 	return &View{name: layoutName, template: tmpl, pool: s.pool, catalog: s.catalog}
 }
@@ -110,6 +114,10 @@ func (s *Server) parseTemplate(tmpl *template.Template, name string) {
 	data, err := io.ReadFile(s.fileSystem, name)
 	runtime.Must(err)
 
+	// New with the layout's own name would detach the root used for rendering.
+	if name != tmpl.Name() {
+		tmpl = tmpl.New(name)
+	}
 	_, err = tmpl.Parse(string(data))
 	runtime.Must(err)
 }
