@@ -5,10 +5,17 @@ import (
 	"github.com/alexfalkowski/go-service/v3/io"
 	"github.com/alexfalkowski/go-service/v3/reflect"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
 // Message is an alias for proto.Message.
 type Message = proto.Message
+
+// FullName is an alias of [protoreflect.FullName] for qualified protobuf names such as "greet.v1.Greeter".
+type FullName = protoreflect.FullName
+
+// Name is an alias of [protoreflect.Name] for a single protobuf identifier such as "SayHello".
+type Name = protoreflect.Name
 
 // Equal reports whether x and y have equal protobuf contents using [proto.Equal].
 func Equal(x, y Message) bool {

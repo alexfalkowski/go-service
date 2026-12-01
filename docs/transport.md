@@ -200,6 +200,8 @@ The HTTP RPC helpers identify calls with service-prefixed RPC paths automaticall
 `POST /greet.v1.Greeter/SayHello` logs as `http: greet.v1.Greeter/SayHello` with
 `service=greet.v1.Greeter` and `method=SayHello`. Custom registrations and clients can use
 `net/http.WithRouteRPC()` and `net/http/meta.WithRPCMethod(ctx, "/greet.v1.Greeter/SayHello")`.
+On outbound RPC calls, an explicit RPC method takes precedence over a URL template.
+The client infers the method from the path only when neither hint is supplied.
 For REST and MVC log filters that previously used `service` and `method`, use `http.request.method`
 with `http.route` on the server or with `server.address` and `url.template` or `url.path` on the client.
 
