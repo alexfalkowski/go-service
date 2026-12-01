@@ -31,9 +31,9 @@ func (s ClosingRoundTripper) RoundTrip(req *Request) (*Response, error) {
 // NewClient constructs an HTTP client with a request timeout.
 //
 // When tracing or metrics are enabled, the returned client wraps the provided RoundTripper with a telemetry
-// transport. Client spans use the HTTP method and any route template or RPC method supplied in the request
-// context. When tracing is enabled, the transport uses the service's tracer provider and records HTTP
-// network timings as child spans.
+// transport. Client span names use the HTTP method and the destination URL unless an RPC method or
+// route template takes precedence. When tracing is enabled, the transport uses the service's tracer
+// provider and records HTTP network timings as child spans.
 //
 // The provided timeout is assigned to [http.Client.Timeout] (total time limit for requests, including
 // connection time, redirects, and reading the response body).

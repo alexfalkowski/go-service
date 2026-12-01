@@ -288,7 +288,12 @@ hint for the rest of the name. With neither hint,
 the HTTP RPC client infers a name from a two-segment path whose service and method
 are RPC identifiers, such as `/greet.v1.Greeter/SayHello`. For a parameterized
 route, pass a template such as `/jobs/{id}/retry` to group calls across job IDs.
-Other requests and redirects use the HTTP method alone, such as `GET`.
+Other requests use the method and destination URL, such as
+`GET https://api.github.com/installation/repositories?per_page=100`. The span
+name includes the query string and omits URL user information and fragments.
+Query values are visible in these names, and distinct URLs produce distinct
+names. A URL template groups initial requests under a stable name. Redirects
+always use the URL of the current hop, including its query string.
 For non-standard HTTP methods, the method label is `HTTP`.
 
 HTTP client network timings such as DNS, connection setup, and TLS appear as

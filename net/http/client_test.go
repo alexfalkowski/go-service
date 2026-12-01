@@ -31,7 +31,7 @@ func TestClientRecordsNetworkChildSpans(t *testing.T) {
 		Remote:     true,
 	})
 	ctx := tracer.ContextWithRemoteSpanContext(t.Context(), parent)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://example.com", http.NoBody)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.github.com/installation/repositories?per_page=100", http.NoBody)
 	require.NoError(t, err)
 	res, err := client.Do(req)
 	require.NoError(t, err)
@@ -41,7 +41,7 @@ func TestClientRecordsNetworkChildSpans(t *testing.T) {
 	for _, span := range exporter.Spans() {
 		spans[span.Name()] = span
 	}
-	request := spans["GET"]
+	request := spans["GET https://api.github.com/installation/repositories?per_page=100"]
 	require.NotNil(t, request)
 	require.Equal(t, tracer.SpanKindClient, request.SpanKind())
 	require.Equal(t, parent, request.Parent())
@@ -56,36 +56,40 @@ func TestClientNamesSpansByOperation(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
 		method    string
-		path      string
+		target    string
 		template  string
 		rpcMethod string
 		want      []string
 	}{
 		{
-			name: "without hints", method: http.MethodGet, path: "/repos/team/project?filter=active",
-			want: []string{"GET"},
+			name: "without hints", method: http.MethodGet, target: "https://api.github.com/installation/repositories?per_page=100",
+			want: []string{"GET https://api.github.com/installation/repositories?per_page=100"},
 		},
 		{
-			name: "with a template", method: http.MethodGet, path: "/repos/team/project", template: "/repos/{owner}/{repo}",
+			name: "escaped path and explicit port", method: http.MethodGet, target: "https://user@example.com:8443/files/a%2Fb#section",
+			want: []string{"GET https://example.com:8443/files/a%2Fb"},
+		},
+		{
+			name: "with a template", method: http.MethodGet, target: "http://example.com/repos/team/project", template: "/repos/{owner}/{repo}",
 			want: []string{"GET /repos/{owner}/{repo}"},
 		},
 		{
-			name: "RPC method takes precedence", method: http.MethodPost, path: "/greet.v1.GreeterService/SayHello",
+			name: "RPC method takes precedence", method: http.MethodPost, target: "http://example.com/greet.v1.GreeterService/SayHello",
 			template: "/{service}/{method}", rpcMethod: "/greet.v1.GreeterService/SayHello",
 			want: []string{"POST /greet.v1.GreeterService/SayHello"},
 		},
 		{
-			name: "invalid RPC hint uses the template", method: http.MethodPost, path: "/repos/team/project",
+			name: "invalid RPC hint uses the template", method: http.MethodPost, target: "http://example.com/repos/team/project",
 			template: "/repos/{owner}/{repo}", rpcMethod: "/invalid",
 			want: []string{"POST /repos/{owner}/{repo}"},
 		},
 		{
-			name: "redirect uses only the redirected method", method: http.MethodPost, path: "/redirect", template: "/redirect",
-			want: []string{"POST /redirect", "GET"},
+			name: "redirect uses the destination URL", method: http.MethodPost, target: "http://example.com/redirect", template: "/redirect",
+			want: []string{"POST /redirect", "GET http://example.com/target"},
 		},
 		{
-			name: "non-standard method", method: "PROPFIND", path: "/repos/team/project",
-			want: []string{"HTTP"},
+			name: "non-standard method", method: "PROPFIND", target: "http://example.com/repos/team/project",
+			want: []string{"HTTP http://example.com/repos/team/project"},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -98,7 +102,7 @@ func TestClientNamesSpansByOperation(t *testing.T) {
 			}), 0)
 			ctx := meta.WithURLTemplate(t.Context(), tc.template)
 			ctx = meta.WithRPCMethod(ctx, tc.rpcMethod)
-			req, err := http.NewRequestWithContext(ctx, tc.method, "http://example.com"+tc.path, http.NoBody)
+			req, err := http.NewRequestWithContext(ctx, tc.method, tc.target, http.NoBody)
 			require.NoError(t, err)
 
 			res, err := client.Do(req)
