@@ -28,8 +28,9 @@ func WithSpanNameFormatter(format func(operation string, req *http.Request) stri
 	return otelhttp.WithSpanNameFormatter(format)
 }
 
-// ClientSpanName formats an outbound span name from the HTTP method and an optional RPC method or URL template.
-// Redirects use the method alone because their context carries the original request's hints.
+// ClientSpanName formats an outbound span name from the HTTP method and the RPC method, URL template,
+// or destination URL, in that order. Redirects use their own destination URL. URL names include the
+// query string and omit user information and fragments.
 func ClientSpanName(_ string, req *http.Request) string {
 	method := strings.ToUpper(cmp.Or(req.Method, http.MethodGet))
 	switch method {
@@ -39,19 +40,25 @@ func ClientSpanName(_ string, req *http.Request) string {
 		method = "HTTP"
 	}
 
-	if req.Response != nil {
-		return method
+	if req.Response == nil {
+		ctx := req.Context()
+		rpc := meta.RPCMethod(ctx)
+		if _, _, ok := url.SplitPath(rpc); ok {
+			return strings.Concat(method, strings.Space, rpc)
+		}
+		if template := meta.URLTemplate(ctx); !strings.IsEmpty(template) {
+			return strings.Concat(method, strings.Space, template)
+		}
 	}
 
-	ctx := req.Context()
-	rpc := meta.RPCMethod(ctx)
-	if _, _, ok := url.SplitPath(rpc); ok {
-		return strings.Concat(method, strings.Space, rpc)
+	if req.URL == nil {
+		return method
 	}
-	if template := meta.URLTemplate(ctx); !strings.IsEmpty(template) {
-		return strings.Concat(method, strings.Space, template)
+	target := url.URL{
+		Scheme: req.URL.Scheme, Host: req.URL.Host, Path: req.URL.Path, RawPath: req.URL.RawPath,
+		RawQuery: req.URL.RawQuery, ForceQuery: req.URL.ForceQuery,
 	}
-	return method
+	return strings.Concat(method, strings.Space, target.String())
 }
 
 // NewClientTrace returns a [net/http/httptrace.ClientTrace] that is integrated with

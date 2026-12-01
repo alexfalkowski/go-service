@@ -40,9 +40,9 @@ func TestPostNamesSpans(t *testing.T) {
 		{"explicit method overrides template and path", meta.WithRPCMethod(templated, method), []string{"other.Service/Run"}, "POST " + method},
 		{"explicit method overrides path", meta.WithRPCMethod(ctx, method), []string{"other.Service/Run"}, "POST " + method},
 		{"infer method without query", ctx, []string{"jobs.v1.Jobs/Retry?attempt=2"}, "POST " + method},
-		{"nested path without hints", ctx, []string{"jobs/123/retry"}, "POST"},
-		{"numeric ID without hints", ctx, []string{"jobs/123"}, "POST"},
-		{"numeric service without hints", ctx, []string{"123/Retry"}, "POST"},
+		{"nested path without hints", ctx, []string{"jobs/123/retry"}, "POST https://example.com/jobs/123/retry"},
+		{"numeric ID without hints", ctx, []string{"jobs/123"}, "POST https://example.com/jobs/123"},
+		{"numeric service without hints", ctx, []string{"123/Retry"}, "POST https://example.com/123/Retry"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			exporter := test.EnableIsolatedSpanExporter(t)
