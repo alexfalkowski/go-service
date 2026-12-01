@@ -33,6 +33,6 @@ var Module = signal.Module(
 	metrics.Module,
 	tracer.Module,
 	errors.Module,
-	signal.Constructor(NewPropagator),
+	signal.Constructor(NewPropagator, NewRequestFilter),
 	signal.Register(RegisterPropagation),
 )

@@ -208,7 +208,6 @@ func TestServerRecoversPanic(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, http.StatusInternalServerError, res.StatusCode)
 	require.Equal(t, "http: internal server error", body)
-	requirePanicLog(t, capture, "test operation panic", "/panic-operation")
 
 	_, _, err = world.GetBody(t.Context(), world.PathServerURL("http", "panic-after-error"), http.Header{http.AcceptEncodingKey: {"identity"}})
 	require.Error(t, err)

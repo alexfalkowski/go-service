@@ -279,6 +279,32 @@ telemetry:
 > When `sampler` is omitted, go-service preserves the OpenTelemetry SDK default
 > sampler and SDK sampler environment handling.
 
+## Filter incoming request telemetry
+
+Registered HTTP and gRPC operations, such as health checks and the Prometheus
+scrape endpoint, automatically skip server request logs, spans, and metrics.
+
+Each service module can use `signal.Register` to add rules to the shared filter
+at startup. A request is excluded when any rule matches its HTTP route pattern
+or full gRPC method name. This example excludes an HTTP route by its registered
+pattern.
+
+```go
+signal.Register(func(filter *telemetry.RequestFilter) {
+    filter.Exclude(func(req telemetry.Request) bool {
+        return req.Pattern == "GET /internal/ping"
+    })
+})
+```
+
+An excluded request still runs through the transport and its handler. When
+tracing or metrics are enabled, the configured propagator still extracts
+incoming trace context and baggage for the handler and its downstream calls. Custom
+rules suppress routine outcome logs, server spans, and request metrics. Rules
+can run concurrently after startup. Application instrumentation can use
+`telemetry.IsRequestExcluded(ctx)` to honor the decision for work performed
+in the request.
+
 ## Telemetry libraries used
 
 - <https://pkg.go.dev/go.opentelemetry.io/contrib/instrumentation/runtime>

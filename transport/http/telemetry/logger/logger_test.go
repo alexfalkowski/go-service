@@ -17,7 +17,9 @@ import (
 	httpmeta "github.com/alexfalkowski/go-service/v3/net/http/meta"
 	"github.com/alexfalkowski/go-service/v3/net/http/rpc"
 	"github.com/alexfalkowski/go-service/v3/net/http/status"
+	"github.com/alexfalkowski/go-service/v3/runtime"
 	"github.com/alexfalkowski/go-service/v3/strings"
+	"github.com/alexfalkowski/go-service/v3/telemetry"
 	"github.com/alexfalkowski/go-service/v3/telemetry/logger"
 	httplogger "github.com/alexfalkowski/go-service/v3/transport/http/telemetry/logger"
 	"github.com/alexfalkowski/go-service/v3/transport/http/token"
@@ -182,6 +184,41 @@ func TestHandlerSkipsOperationPath(t *testing.T) {
 	})
 
 	require.True(t, called)
+	require.Empty(t, logs.String())
+}
+
+func TestHandlerSkipsExcludedRequest(t *testing.T) {
+	var logs bytes.Buffer
+	log := &logger.Logger{Logger: slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{}))}
+	handler := httplogger.NewHandler(http.NewRoutePolicy(), log)
+	ctx := telemetry.WithRequestExcluded(t.Context())
+	req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/hello", http.NoBody)
+	res := httptest.NewRecorder()
+
+	handler.ServeHTTP(res, req, func(res http.ResponseWriter, _ *http.Request) {
+		res.WriteHeader(http.StatusNoContent)
+	})
+
+	require.Equal(t, http.StatusNoContent, res.Code)
+	require.Empty(t, logs.String())
+}
+
+func TestHandlerSkipsOperationPanicLog(t *testing.T) {
+	var logs bytes.Buffer
+	log := &logger.Logger{Logger: slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{}))}
+	operation := http.HandlerFunc(func(res http.ResponseWriter, req *http.Request) {
+		status.RecordError(req.Context(), runtime.ConvertRecover("boom"))
+		res.WriteHeader(http.StatusInternalServerError)
+	})
+	policy := http.NewRoutePolicy()
+	http.NewRouter(http.NewServeMux(), policy).HandleRoute("GET /test/metrics", operation, http.WithRouteOperation())
+	handler := httplogger.NewHandler(policy, log)
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/test/metrics", http.NoBody)
+	res := httptest.NewRecorder()
+
+	handler.ServeHTTP(res, req, operation.ServeHTTP)
+
+	require.Equal(t, http.StatusInternalServerError, res.Code)
 	require.Empty(t, logs.String())
 }
 

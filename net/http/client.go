@@ -31,8 +31,8 @@ func (s ClosingRoundTripper) RoundTrip(req *Request) (*Response, error) {
 // NewClient constructs an HTTP client with a request timeout.
 //
 // When tracing or metrics are enabled, the returned client wraps the provided RoundTripper with a telemetry
-// transport. When tracing is enabled, it also installs an httptrace-based client trace derived from the
-// request context.
+// transport. When tracing is enabled, it uses the service's tracer provider for client spans
+// and installs an httptrace-based client trace derived from the request context.
 //
 // The provided timeout is assigned to [http.Client.Timeout] (total time limit for requests, including
 // connection time, redirects, and reading the response body).
@@ -42,6 +42,7 @@ func NewClient(rt http.RoundTripper, timeout time.Duration) *http.Client {
 	if metrics.IsEnabled() || tracer.IsEnabled() {
 		options := []telemetry.Option{}
 		if tracer.IsEnabled() {
+			options = append(options, telemetry.WithTracerProvider(tracer.GetProvider()))
 			options = append(options, telemetry.WithClientTrace(func(ctx context.Context) *httptrace.ClientTrace {
 				return telemetry.NewClientTrace(ctx)
 			}))

@@ -14,6 +14,7 @@ import (
 	"github.com/alexfalkowski/go-service/v3/net/grpc/health"
 	"github.com/alexfalkowski/go-service/v3/net/grpc/method"
 	"github.com/alexfalkowski/go-service/v3/net/grpc/status"
+	"github.com/alexfalkowski/go-service/v3/telemetry"
 	"github.com/alexfalkowski/go-service/v3/telemetry/logger"
 	grpclogger "github.com/alexfalkowski/go-service/v3/transport/grpc/telemetry/logger"
 	"github.com/stretchr/testify/require"
@@ -76,6 +77,21 @@ func TestServerUnaryInterceptorSkipsOperationMethod(t *testing.T) {
 	require.Empty(t, logs.String())
 }
 
+func TestServerUnaryInterceptorSkipsExcludedRequest(t *testing.T) {
+	var logs bytes.Buffer
+	interceptor := grpclogger.NewServer(method.NewPolicy(), newLogger(&logs)).UnaryInterceptor()
+	ctx := telemetry.WithRequestExcluded(t.Context())
+	info := &grpc.UnaryServerInfo{FullMethod: "/greet.v1.GreeterService/SayHello"}
+
+	resp, err := interceptor(ctx, nil, info, func(context.Context, any) (any, error) {
+		return "ok", nil
+	})
+
+	require.NoError(t, err)
+	require.Equal(t, "ok", resp)
+	require.Empty(t, logs.String())
+}
+
 func TestServerStreamInterceptorLogs(t *testing.T) {
 	var logs bytes.Buffer
 	interceptor := grpclogger.NewServer(method.NewPolicy(), newLogger(&logs)).StreamInterceptor()
@@ -94,6 +110,20 @@ func TestServerStreamInterceptorLogs(t *testing.T) {
 	require.Contains(t, logs.String(), `"method":"SayStreamHello"`)
 	require.Contains(t, logs.String(), `"code":"NotFound"`)
 	require.Contains(t, logs.String(), `"error":"rpc error: code = NotFound desc = missing"`)
+}
+
+func TestServerStreamInterceptorSkipsExcludedRequest(t *testing.T) {
+	var logs bytes.Buffer
+	interceptor := grpclogger.NewServer(method.NewPolicy(), newLogger(&logs)).StreamInterceptor()
+	stream := &test.MetaServerStream{Ctx: telemetry.WithRequestExcluded(t.Context())}
+	info := &grpc.StreamServerInfo{FullMethod: "/greet.v1.GreeterService/SayStreamHello"}
+
+	err := interceptor(nil, stream, info, func(any, grpc.ServerStream) error {
+		return test.ErrInvalid
+	})
+
+	require.ErrorIs(t, err, test.ErrInvalid)
+	require.Empty(t, logs.String())
 }
 
 func TestClientUnaryInterceptorLogsRequests(t *testing.T) {

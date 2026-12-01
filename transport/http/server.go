@@ -18,10 +18,12 @@ import (
 	httpserver "github.com/alexfalkowski/go-service/v3/net/http/server"
 	"github.com/alexfalkowski/go-service/v3/net/http/status"
 	"github.com/alexfalkowski/go-service/v3/os"
+	"github.com/alexfalkowski/go-service/v3/telemetry"
 	"github.com/alexfalkowski/go-service/v3/time"
 	"github.com/alexfalkowski/go-service/v3/token/access"
 	"github.com/alexfalkowski/go-service/v3/transport/http/body"
 	"github.com/alexfalkowski/go-service/v3/transport/http/limiter"
+	httptelemetry "github.com/alexfalkowski/go-service/v3/transport/http/telemetry"
 	"github.com/alexfalkowski/go-service/v3/transport/http/telemetry/logger"
 	"github.com/alexfalkowski/go-service/v3/transport/http/token"
 	"github.com/alexfalkowski/go-signal/v2"
@@ -68,6 +70,9 @@ type ServerParams struct {
 
 	// Logger enables HTTP server logging middleware when non-nil.
 	Logger *logger.Logger
+
+	// RequestFilter holds rules for excluding incoming requests from transport telemetry.
+	RequestFilter *telemetry.RequestFilter
 
 	// RoutePolicy stores route policy used by transport middleware.
 	RoutePolicy *http.RoutePolicy
@@ -179,7 +184,7 @@ func NewServer(params ServerParams) (*Server, error) {
 	handler := http.NewNotFoundHandler(params.Mux, params.Pool, params.MVC.NotFoundHandler(), status.NotFoundHandler())
 	neg.UseHandler(compress.GzipHandler(handler))
 
-	handler = http.NewTelemetryHandler(neg, "http.server")
+	handler = httptelemetry.NewHandler(neg, params.Mux, params.RoutePolicy, params.RequestFilter)
 	httpServer := http.NewServer(params.Config.Options, handler)
 
 	cfg, err := newConfig(fs, params.Config)

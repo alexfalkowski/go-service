@@ -7,6 +7,7 @@ import (
 	v1 "github.com/alexfalkowski/go-service/v3/internal/test/greet/v1"
 	"github.com/alexfalkowski/go-service/v3/net/http/mvc"
 	"github.com/alexfalkowski/go-service/v3/net/server"
+	"github.com/alexfalkowski/go-service/v3/telemetry"
 	"github.com/alexfalkowski/go-service/v3/telemetry/logger"
 	"github.com/alexfalkowski/go-service/v3/telemetry/metrics"
 	"github.com/alexfalkowski/go-service/v3/telemetry/tracer"
@@ -34,6 +35,8 @@ type Server struct {
 	Mux *http.ServeMux
 	// MVC renders the not-found view for unmatched HTTP routes.
 	MVC *mvc.Server
+	// RequestFilter optionally excludes telemetry for requests in transport tests.
+	RequestFilter *telemetry.RequestFilter
 	// RoutePolicy stores route policy used by HTTP middleware.
 	RoutePolicy *http.RoutePolicy
 	// HTTPServer is populated when RegisterHTTP is true.
@@ -92,7 +95,7 @@ func (s *Server) Register() error {
 			Handlers: []http.ChainedHandler{&EmptyHandler{}},
 			Verifier: s.Verifier, Access: s.Access, ID: s.Generator,
 			UserAgent: UserAgent, Version: Version,
-			RoutePolicy: s.RoutePolicy,
+			RoutePolicy: s.RoutePolicy, RequestFilter: s.RequestFilter,
 		}
 
 		httpServer, err := http.NewServer(params)
@@ -113,7 +116,7 @@ func (s *Server) Register() error {
 			Verifier:   s.Verifier, Access: s.Access, ID: s.Generator,
 			UserAgent: UserAgent, Version: Version,
 			Limiter:      s.GRPCLimiter,
-			MethodPolicy: s.GRPCMethodPolicy,
+			MethodPolicy: s.GRPCMethodPolicy, RequestFilter: s.RequestFilter,
 		}
 
 		grpcServer, err := grpc.NewServer(params)

@@ -7,6 +7,7 @@ import (
 	"github.com/alexfalkowski/go-service/v3/database/sql/pg"
 	"github.com/alexfalkowski/go-service/v3/debug"
 	"github.com/alexfalkowski/go-service/v3/net/http"
+	"github.com/alexfalkowski/go-service/v3/telemetry"
 	"github.com/alexfalkowski/go-service/v3/telemetry/logger"
 	"github.com/alexfalkowski/go-service/v3/token"
 	"github.com/alexfalkowski/go-service/v3/token/access"
@@ -26,6 +27,7 @@ type options struct {
 	rt            http.RoundTripper
 	generator     token.Generator
 	logger        *logger.Logger
+	requestFilter *telemetry.RequestFilter
 	breaker       *breaker.Config
 	clientLimiter *limiter.Config
 	serverLimiter *limiter.Config
@@ -99,6 +101,13 @@ func WithWorldSecure() WorldOption {
 func WithWorldTelemetry(kind string) WorldOption {
 	return worldOptionFunc(func(o *options) {
 		o.telemetry = kind
+	})
+}
+
+// WithWorldRequestFilter supplies the telemetry exclusion rule to the transports.
+func WithWorldRequestFilter(filter *telemetry.RequestFilter) WorldOption {
+	return worldOptionFunc(func(o *options) {
+		o.requestFilter = filter
 	})
 }
 

@@ -91,30 +91,11 @@ func TestServerAppliesCallerServerOption(t *testing.T) {
 		return ctx, rejected
 	}
 
-	cfg := test.NewInsecureTransportConfig().GRPC
-	params := grpc.ServerParams{
-		Shutdowner:   test.NewShutdowner(),
-		Config:       cfg,
+	client := newGreeterClient(t, grpc.ServerParams{
 		MethodPolicy: grpc.NewMethodPolicy(),
 		Options:      []netgrpc.ServerOption{netgrpc.InTapHandle(tapHandle)},
-	}
-
-	srv, err := grpc.NewServer(params)
-	require.NoError(t, err)
-
-	v1.RegisterGreeterServiceServer(srv.ServiceRegistrar(), test.NewService())
-	srv.GetService().Start()
-	t.Cleanup(func() {
-		require.NoError(t, srv.GetService().Stop(context.Background()))
-	})
-
-	conn, err := netgrpc.NewClient(srv.GetService().String(), netgrpc.WithTransportCredentials(netgrpc.NewInsecureCredentials()))
-	require.NoError(t, err)
-	t.Cleanup(func() {
-		require.NoError(t, conn.Close())
-	})
-
-	_, err = v1.NewGreeterServiceClient(conn).SayHello(t.Context(), &v1.SayHelloRequest{Name: "test"})
+	}, test.NewService())
+	_, err := client.SayHello(t.Context(), &v1.SayHelloRequest{Name: "test"})
 
 	require.Error(t, err)
 	require.ErrorContains(t, err, rejected.Error())
@@ -153,17 +134,21 @@ func TestServerRecoversStreamMetadataPanic(t *testing.T) {
 func newPanicMetadataServerClient(t *testing.T) v1.GreeterServiceClient {
 	t.Helper()
 
-	params := grpc.ServerParams{
-		Shutdowner:   test.NewShutdowner(),
-		Config:       test.NewInsecureTransportConfig().GRPC,
+	return newGreeterClient(t, grpc.ServerParams{
 		ID:           &panicOnceIDGenerator{},
 		MethodPolicy: grpc.NewMethodPolicy(),
-	}
+	}, test.NewService())
+}
 
+func newGreeterClient(t *testing.T, params grpc.ServerParams, greeter v1.GreeterServiceServer) v1.GreeterServiceClient {
+	t.Helper()
+
+	params.Shutdowner = test.NewShutdowner()
+	params.Config = test.NewInsecureTransportConfig().GRPC
 	srv, err := grpc.NewServer(params)
 	require.NoError(t, err)
 
-	v1.RegisterGreeterServiceServer(srv.ServiceRegistrar(), test.NewService())
+	v1.RegisterGreeterServiceServer(srv.ServiceRegistrar(), greeter)
 	srv.GetService().Start()
 	t.Cleanup(func() {
 		require.NoError(t, srv.GetService().Stop(context.Background()))
