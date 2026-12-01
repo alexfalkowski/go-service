@@ -64,6 +64,12 @@ type ProviderOption = sdk.TracerProviderOption
 // FlagsSampled is an alias for [trace.FlagsSampled].
 const FlagsSampled = trace.FlagsSampled
 
+// SpanKindClient identifies a span for an outgoing client request.
+const SpanKindClient = trace.SpanKindClient
+
+// SpanKindServer identifies a span for an incoming server request.
+const SpanKindServer = trace.SpanKindServer
+
 // StatusCodeError is the OpenTelemetry span status for an error.
 const StatusCodeError = codes.Error
 

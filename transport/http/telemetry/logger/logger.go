@@ -7,6 +7,7 @@ import (
 	"github.com/alexfalkowski/go-service/v3/net/http"
 	"github.com/alexfalkowski/go-service/v3/net/http/status"
 	"github.com/alexfalkowski/go-service/v3/runtime"
+	"github.com/alexfalkowski/go-service/v3/telemetry"
 	"github.com/alexfalkowski/go-service/v3/telemetry/logger"
 	"github.com/alexfalkowski/go-service/v3/time"
 	snoop "github.com/felixge/httpsnoop"
@@ -21,8 +22,7 @@ type Logger = logger.Logger
 // NewHandler constructs HTTP server logging middleware.
 //
 // The returned handler logs the outcome of each request after next has completed, including duration and
-// response status code. Registered operation paths (health/metrics/etc.) skip ordinary access logs but still
-// log recovered panics.
+// response status code. Registered operation paths (health/metrics/etc.) skip request logging.
 func NewHandler(routePolicy *http.RoutePolicy, logger *Logger) *Handler {
 	return &Handler{routePolicy: routePolicy, logger: logger}
 }
@@ -35,8 +35,7 @@ type Handler struct {
 
 // ServeHTTP logs the request outcome after next completes.
 //
-// Registered operation paths (health/metrics/etc.) bypass ordinary access logging but retain recovered-panic
-// logging.
+// Registered operation paths (health/metrics/etc.) bypass request logging.
 //
 // Logged attributes include:
 //   - system: "http"
@@ -56,11 +55,15 @@ type Handler struct {
 //   - 5xx → error
 //   - otherwise → info
 func (h *Handler) ServeHTTP(res http.ResponseWriter, req *http.Request, next http.HandlerFunc) {
-	message, attrs := serverRequestLog(req, h.routePolicy)
 	ctx := status.WithRequestError(req.Context())
-	start := time.Now()
+	if h.routePolicy.IsOperation(req) {
+		next(res, req.WithContext(ctx))
+		return
+	}
 
-	isOperation := h.routePolicy.IsOperation(req)
+	message, attrs := serverRequestLog(req, h.routePolicy)
+	start := time.Now()
+	logOutcome := !telemetry.IsRequestExcluded(ctx)
 	m := snoop.Metrics{Code: http.StatusOK}
 	defer func() {
 		if value := recover(); value != nil {
@@ -70,7 +73,7 @@ func (h *Handler) ServeHTTP(res http.ResponseWriter, req *http.Request, next htt
 			// stream, not a bug, so it must not be logged as a recovered panic — but the request still
 			// gets its ordinary outcome log line, carrying the diagnostic error finalizeStream recorded.
 			if err, ok := value.(error); ok && errors.Is(err, http.ErrAbortHandler) {
-				if !isOperation {
+				if logOutcome {
 					h.logOutcome(ctx, attrs, message, m)
 				}
 				panic(value)
@@ -80,7 +83,7 @@ func (h *Handler) ServeHTTP(res http.ResponseWriter, req *http.Request, next htt
 			panic(value)
 		}
 	}()
-	if isOperation {
+	if !logOutcome {
 		next(res, req.WithContext(ctx))
 		if err := status.RequestError(ctx); errors.Is(err, runtime.ErrRecovered) {
 			h.logPanic(ctx, attrs, err, time.Since(start).String())

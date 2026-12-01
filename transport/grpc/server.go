@@ -16,14 +16,13 @@ import (
 	grpcmeta "github.com/alexfalkowski/go-service/v3/net/grpc/meta"
 	grpcserver "github.com/alexfalkowski/go-service/v3/net/grpc/server"
 	"github.com/alexfalkowski/go-service/v3/net/grpc/status"
-	"github.com/alexfalkowski/go-service/v3/net/grpc/telemetry"
 	"github.com/alexfalkowski/go-service/v3/os"
 	"github.com/alexfalkowski/go-service/v3/runtime"
-	"github.com/alexfalkowski/go-service/v3/telemetry/metrics"
-	"github.com/alexfalkowski/go-service/v3/telemetry/tracer"
+	"github.com/alexfalkowski/go-service/v3/telemetry"
 	"github.com/alexfalkowski/go-service/v3/token/access"
 	"github.com/alexfalkowski/go-service/v3/transport/grpc/limiter"
 	"github.com/alexfalkowski/go-service/v3/transport/grpc/recovery"
+	grpctelemetry "github.com/alexfalkowski/go-service/v3/transport/grpc/telemetry"
 	"github.com/alexfalkowski/go-service/v3/transport/grpc/telemetry/logger"
 	"github.com/alexfalkowski/go-service/v3/transport/grpc/token"
 	"github.com/alexfalkowski/go-signal/v2"
@@ -62,6 +61,9 @@ type ServerParams struct {
 
 	// Logger enables gRPC server logging interceptors when non-nil.
 	Logger *logger.Logger
+
+	// RequestFilter holds rules for excluding incoming RPCs from transport telemetry.
+	RequestFilter *telemetry.RequestFilter
 
 	// MethodPolicy stores gRPC method behavior used by server middleware.
 	MethodPolicy *grpc.MethodPolicy
@@ -133,8 +135,8 @@ func NewServer(params ServerParams) (*Server, error) {
 		maxReceiveSizeOption(params.Config),
 		opt,
 	}
-	if metrics.IsEnabled() || tracer.IsEnabled() {
-		options = append(options, grpc.StatsHandler(telemetry.NewServerHandler()))
+	if handler := grpctelemetry.NewHandler(params.MethodPolicy, params.RequestFilter); handler != nil {
+		options = append(options, grpc.StatsHandler(handler))
 	}
 	options = append(options, params.Options...)
 

@@ -100,7 +100,8 @@ func NewWorld(tb testing.TB, opts ...WorldOption) *World {
 		HTTPLimiter: httpServerLimiter,
 		Verifier:    os.verifier, Access: os.access, Generator: generator,
 		RegisterHTTP: os.http, RegisterGRPC: os.grpc, RegisterDebug: os.debug,
-		MVC: mvcServer,
+		RequestFilter: os.requestFilter,
+		MVC:           mvcServer,
 	}
 	require.NoError(tb, server.Register())
 

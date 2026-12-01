@@ -21,8 +21,8 @@ type Policy struct {
 
 // Operation marks name as an operation method.
 //
-// Operation methods bypass transport token verification, access control, and
-// logging. Unary operations also bypass metadata extraction and limiting,
+// Operation methods skip server request logs, spans, and metrics. They bypass
+// transport token verification and access control. Unary operations also bypass metadata extraction and limiting,
 // while operation streams retain metadata extraction and stream limiting.
 func (p *Policy) Operation(name string) {
 	p.operations[name] = struct{}{}

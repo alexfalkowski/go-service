@@ -29,7 +29,7 @@ func (f routeOptionFunc) apply(o *routeOptions) {
 // also marks a "POST /admin" registered by a separate HandleRoute call without this option.
 //
 // Supported middleware treats an operation route as exempt from transport token verification, access control,
-// and rate limiting, and omits its per-request outcome log line (a recovered panic is still logged).
+// and rate limiting. Operation routes skip server request logs, spans, and metrics.
 // WithRouteUnauthenticated instead bypasses transport token verification and access control while retaining
 // rate limiting and normal outcome logging; use it only when another boundary protects the route.
 func WithRouteOperation() RouteOption {
@@ -125,6 +125,11 @@ func (r *RoutePolicy) IsOperation(req *Request) bool {
 		if _, ok := r.operations[routePatternPath(req.Pattern)]; ok {
 			return true
 		}
+	}
+
+	// An encoded slash belongs to one segment, but URL.Path loses that distinction.
+	if strings.Contains(strings.ToLower(req.URL.RawPath), "%2f") {
+		return false
 	}
 
 	_, ok := r.operations[req.URL.Path]

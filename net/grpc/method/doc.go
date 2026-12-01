@@ -8,10 +8,10 @@
 //     configured token verification, limiting, and access control.
 //   - Unauthenticated methods retain metadata extraction, logging, and
 //     limiting, but bypass token verification and access control.
-//   - Operation unary methods bypass metadata extraction, logging, token
-//     verification, limiting, and access control.
+//   - Operation unary methods skip server request telemetry and bypass metadata
+//     extraction, token verification, limiting, and access control.
 //   - Operation streams retain metadata extraction and stream limiting, but
-//     bypass logging, token verification, and access control.
+//     skip server request telemetry and bypass token verification and access control.
 //
 // Operation streams intentionally remain limited because long-lived streams,
 // such as gRPC health Watch, can hold server resources. Populate a [Policy]

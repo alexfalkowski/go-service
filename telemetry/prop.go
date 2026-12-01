@@ -21,6 +21,9 @@ var defaultPropagators = []string{propagatorTraceContext, propagatorBaggage}
 // ErrInvalidPropagator is returned when propagation config contains an unsupported name.
 var ErrInvalidPropagator = errors.New("telemetry: invalid propagator")
 
+// HeaderCarrier adapts HTTP headers for context propagation.
+type HeaderCarrier = propagation.HeaderCarrier
+
 // PropagationConfig configures OpenTelemetry context propagation.
 type PropagationConfig struct {
 	// Formats lists the propagators used to extract and inject context.

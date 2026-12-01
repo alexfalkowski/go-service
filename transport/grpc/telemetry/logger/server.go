@@ -6,6 +6,7 @@ import (
 	"github.com/alexfalkowski/go-service/v3/net/grpc"
 	"github.com/alexfalkowski/go-service/v3/net/grpc/method"
 	"github.com/alexfalkowski/go-service/v3/net/grpc/status"
+	"github.com/alexfalkowski/go-service/v3/telemetry"
 	"github.com/alexfalkowski/go-service/v3/telemetry/logger"
 	"github.com/alexfalkowski/go-service/v3/time"
 )
@@ -40,7 +41,7 @@ type Server struct {
 // telemetry.
 func (s *Server) UnaryInterceptor() grpc.UnaryServerInterceptor {
 	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
-		if s.policy.IsOperation(info.FullMethod) {
+		if s.policy.IsOperation(info.FullMethod) || telemetry.IsRequestExcluded(ctx) {
 			return handler(ctx, req)
 		}
 
@@ -82,13 +83,13 @@ func (s *Server) UnaryInterceptor() grpc.UnaryServerInterceptor {
 // telemetry.
 func (s *Server) StreamInterceptor() grpc.StreamServerInterceptor {
 	return func(srv any, stream grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
-		if s.policy.IsOperation(info.FullMethod) {
+		ctx := stream.Context()
+		if s.policy.IsOperation(info.FullMethod) || telemetry.IsRequestExcluded(ctx) {
 			return handler(srv, stream)
 		}
 
 		service, method := grpc.ParseServiceMethod(info.FullMethod)
 		start := time.Now()
-		ctx := stream.Context()
 		err := handler(srv, stream)
 
 		attrs := make([]logger.Attr, 0, 5)

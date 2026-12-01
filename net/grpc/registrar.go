@@ -18,8 +18,8 @@ func (r *Registrar) RegisterService(desc *ServiceDesc, impl any) {
 
 // RegisterOperationService marks every method in desc as an operation and registers the service.
 //
-// Operation methods bypass transport token verification, access control, and
-// logging. Unary operations also bypass metadata extraction and limiting,
+// Operation methods skip server request logs, spans, and metrics. They bypass
+// transport token verification and access control. Unary operations also bypass metadata extraction and limiting,
 // while operation streams retain metadata extraction and stream limiting. Use
 // this for operational services such as the standard gRPC health service, not
 // for ordinary application RPCs.

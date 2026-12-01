@@ -89,7 +89,7 @@ func TestRouterMatchesParameterizedOperationPath(t *testing.T) {
 		res.WriteHeader(http.StatusNoContent)
 	}), http.WithRouteOperation())
 
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/operations/ready", http.NoBody)
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/operations/team%2Fblue", http.NoBody)
 	res := httptest.NewRecorder()
 
 	mux.ServeHTTP(res, req)
@@ -102,19 +102,27 @@ func TestRouterRetainsLiteralOperationFallbackAfterNonOperationMatch(t *testing.
 	mux := http.NewServeMux()
 	policy := http.NewRoutePolicy()
 	router := http.NewRouter(mux, policy)
-	router.HandleRoute("GET /health", http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}), http.WithRouteOperation())
-	router.HandleRoute("POST /{id}", http.HandlerFunc(func(res http.ResponseWriter, _ *http.Request) {
+	router.HandleRoute("GET /colors/blue", http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}), http.WithRouteOperation())
+	router.HandleRoute("POST /{id...}", http.HandlerFunc(func(res http.ResponseWriter, _ *http.Request) {
 		res.WriteHeader(http.StatusNoContent)
 	}))
 
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/health", http.NoBody)
-	res := httptest.NewRecorder()
+	for _, tc := range []struct {
+		path      string
+		operation bool
+	}{
+		{"/colors/blue", true},
+		{"/colors%2Fblue", false},
+		{"/colors%2fblue", false},
+	} {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, tc.path, http.NoBody)
+		res := httptest.NewRecorder()
+		mux.ServeHTTP(res, req)
 
-	mux.ServeHTTP(res, req)
-
-	require.Equal(t, "POST /{id}", req.Pattern)
-	require.Equal(t, http.StatusNoContent, res.Code)
-	require.True(t, policy.IsOperation(req))
+		require.Equal(t, "POST /{id...}", req.Pattern)
+		require.Equal(t, http.StatusNoContent, res.Code)
+		require.Equal(t, tc.operation, policy.IsOperation(req), tc.path)
+	}
 }
 
 func TestRoutePolicyFallsBackForEachRouteProperty(t *testing.T) {
