@@ -2,6 +2,7 @@ package rpc
 
 import (
 	"github.com/alexfalkowski/go-service/v3/context"
+	"github.com/alexfalkowski/go-service/v3/encoding/proto"
 	"github.com/alexfalkowski/go-service/v3/errors"
 	http "github.com/alexfalkowski/go-service/v3/net/http/client"
 	"github.com/alexfalkowski/go-service/v3/net/http/meta"
@@ -37,6 +38,8 @@ type Client struct {
 }
 
 // Post issues an RPC-style HTTP POST request to c.url+path.
+// It preserves the caller's RPC method and URL template for telemetry. When both are absent,
+// it infers an RPC method from a path such as "/greet.v1.Greeter/SayHello".
 //
 // Request/response validation:
 //   - returns ErrInvalidRequest when req is nil
@@ -56,11 +59,23 @@ func (c *Client) Post(ctx context.Context, path string, req, res any) error {
 		return ErrInvalidResponse
 	}
 
-	if route, err := url.Parse(path); err == nil {
-		method := strings.Concat("/", strings.TrimPrefix(route.EscapedPath(), "/"))
-		ctx = meta.WithRPCMethod(ctx, method)
+	opts := http.Options{ContentType: c.contentType, Accept: c.accept, Request: req, Response: res}
+	return c.client.Post(withInferredRPCMethod(ctx, path), c.url+path, opts)
+}
+
+func withInferredRPCMethod(ctx context.Context, path string) context.Context {
+	if !strings.IsEmpty(meta.RPCMethod(ctx)) || !strings.IsEmpty(meta.URLTemplate(ctx)) {
+		return ctx
 	}
 
-	opts := http.Options{ContentType: c.contentType, Accept: c.accept, Request: req, Response: res}
-	return c.client.Post(ctx, c.url+path, opts)
+	route, err := url.Parse(path)
+	if err != nil {
+		return ctx
+	}
+	fullMethod := strings.Concat("/", strings.TrimPrefix(route.EscapedPath(), "/"))
+	service, method, ok := url.SplitPath(fullMethod)
+	if ok && proto.FullName(service).IsValid() && proto.Name(method).IsValid() {
+		return meta.WithRPCMethod(ctx, fullMethod)
+	}
+	return ctx
 }

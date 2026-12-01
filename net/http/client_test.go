@@ -1,19 +1,27 @@
 package http_test
 
 import (
+	"net/http/httptrace"
 	"testing"
 
 	"github.com/alexfalkowski/go-service/v3/internal/test"
 	"github.com/alexfalkowski/go-service/v3/io"
 	"github.com/alexfalkowski/go-service/v3/net/http"
+	"github.com/alexfalkowski/go-service/v3/net/http/meta"
 	"github.com/alexfalkowski/go-service/v3/strings"
 	"github.com/alexfalkowski/go-service/v3/telemetry/tracer"
 	"github.com/stretchr/testify/require"
 )
 
-func TestClientRecordsSpanWithRemoteParent(t *testing.T) {
+func TestClientRecordsNetworkChildSpans(t *testing.T) {
 	exporter := test.EnableIsolatedSpanExporter(t)
-	client := http.NewClient(test.RoundTripperFunc(func(*http.Request) (*http.Response, error) {
+	client := http.NewClient(test.RoundTripperFunc(func(req *http.Request) (*http.Response, error) {
+		// A custom transport can serialize the request before acquiring a connection.
+		require.NoError(t, req.Write(io.Discard))
+		clientTrace := httptrace.ContextClientTrace(req.Context())
+		require.NotNil(t, clientTrace)
+		clientTrace.DNSStart(httptrace.DNSStartInfo{Host: req.URL.Hostname()})
+		clientTrace.DNSDone(httptrace.DNSDoneInfo{})
 		return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
 	}), 0)
 	parent := tracer.NewSpanContext(tracer.SpanContextConfig{
@@ -29,10 +37,82 @@ func TestClientRecordsSpanWithRemoteParent(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, res.Body.Close())
 
-	spans := exporter.Spans()
-	require.Len(t, spans, 1)
-	require.Equal(t, tracer.SpanKindClient, spans[0].SpanKind())
-	require.Equal(t, parent, spans[0].Parent())
+	spans := make(map[string]tracer.ReadOnlySpan)
+	for _, span := range exporter.Spans() {
+		spans[span.Name()] = span
+	}
+	request := spans["GET"]
+	require.NotNil(t, request)
+	require.Equal(t, tracer.SpanKindClient, request.SpanKind())
+	require.Equal(t, parent, request.Parent())
+	for _, name := range []string{"http.headers", "http.send", "http.dns"} {
+		child := spans[name]
+		require.NotNil(t, child, name)
+		require.Equal(t, request.SpanContext(), child.Parent(), name)
+	}
+}
+
+func TestClientNamesSpansByOperation(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		method    string
+		path      string
+		template  string
+		rpcMethod string
+		want      []string
+	}{
+		{
+			name: "without hints", method: http.MethodGet, path: "/repos/team/project?filter=active",
+			want: []string{"GET"},
+		},
+		{
+			name: "with a template", method: http.MethodGet, path: "/repos/team/project", template: "/repos/{owner}/{repo}",
+			want: []string{"GET /repos/{owner}/{repo}"},
+		},
+		{
+			name: "RPC method takes precedence", method: http.MethodPost, path: "/greet.v1.GreeterService/SayHello",
+			template: "/{service}/{method}", rpcMethod: "/greet.v1.GreeterService/SayHello",
+			want: []string{"POST /greet.v1.GreeterService/SayHello"},
+		},
+		{
+			name: "invalid RPC hint uses the template", method: http.MethodPost, path: "/repos/team/project",
+			template: "/repos/{owner}/{repo}", rpcMethod: "/invalid",
+			want: []string{"POST /repos/{owner}/{repo}"},
+		},
+		{
+			name: "redirect uses only the redirected method", method: http.MethodPost, path: "/redirect", template: "/redirect",
+			want: []string{"POST /redirect", "GET"},
+		},
+		{
+			name: "non-standard method", method: "PROPFIND", path: "/repos/team/project",
+			want: []string{"HTTP"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			exporter := test.EnableIsolatedSpanExporter(t)
+			client := http.NewClient(test.RoundTripperFunc(func(req *http.Request) (*http.Response, error) {
+				if req.URL.Path == "/redirect" {
+					return &http.Response{StatusCode: http.StatusFound, Header: http.Header{"Location": {"/target"}}, Body: http.NoBody}, nil
+				}
+				return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
+			}), 0)
+			ctx := meta.WithURLTemplate(t.Context(), tc.template)
+			ctx = meta.WithRPCMethod(ctx, tc.rpcMethod)
+			req, err := http.NewRequestWithContext(ctx, tc.method, "http://example.com"+tc.path, http.NoBody)
+			require.NoError(t, err)
+
+			res, err := client.Do(req)
+			require.NoError(t, err)
+			require.NoError(t, res.Body.Close())
+
+			spans := exporter.Spans()
+			names := make([]string, len(spans))
+			for i, span := range spans {
+				names[i] = span.Name()
+			}
+			require.Equal(t, tc.want, names)
+		})
+	}
 }
 
 func TestClosingRoundTripperClosesBodyWhenRequested(t *testing.T) {

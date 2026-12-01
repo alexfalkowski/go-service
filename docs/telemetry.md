@@ -279,6 +279,22 @@ telemetry:
 > When `sampler` is omitted, go-service preserves the OpenTelemetry SDK default
 > sampler and SDK sampler environment handling.
 
+### HTTP and gRPC spans
+
+HTTP server spans use the method and matched route, such as `GET /repos/{owner}/{repo}`.
+Outbound HTTP span names start with the HTTP method. A valid RPC method supplied by
+`net/http/meta.WithRPCMethod` takes precedence over a `net/http/meta.WithURLTemplate`
+hint for the rest of the name. With neither hint,
+the HTTP RPC client infers a name from a two-segment path whose service and method
+are RPC identifiers, such as `/greet.v1.Greeter/SayHello`. For a parameterized
+route, pass a template such as `/jobs/{id}/retry` to group calls across job IDs.
+Other requests and redirects use the HTTP method alone, such as `GET`.
+For non-standard HTTP methods, the method label is `HTTP`.
+
+HTTP client network timings such as DNS, connection setup, and TLS appear as
+child spans under the outbound request. gRPC spans use the fully qualified RPC method,
+such as `greet.v1.GreeterService/SayHello`.
+
 ## Filter incoming request telemetry
 
 Registered HTTP and gRPC operations, such as health checks and the Prometheus

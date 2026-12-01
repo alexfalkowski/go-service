@@ -1,10 +1,14 @@
 package telemetry
 
 import (
-	"context"
+	"cmp"
 	"net/http"
 	"net/http/httptrace"
 
+	"github.com/alexfalkowski/go-service/v3/context"
+	"github.com/alexfalkowski/go-service/v3/net/http/internal/meta"
+	"github.com/alexfalkowski/go-service/v3/net/url"
+	"github.com/alexfalkowski/go-service/v3/strings"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/httptrace/otelhttptrace"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.opentelemetry.io/otel/trace"
@@ -16,6 +20,38 @@ type Option = otelhttp.Option
 // WithTracerProvider selects the provider used to create HTTP spans.
 func WithTracerProvider(provider trace.TracerProvider) Option {
 	return otelhttp.WithTracerProvider(provider)
+}
+
+// WithSpanNameFormatter sets the name of each HTTP span using format.
+// Server instrumentation can call format again after routing to include the matched pattern.
+func WithSpanNameFormatter(format func(operation string, req *http.Request) string) Option {
+	return otelhttp.WithSpanNameFormatter(format)
+}
+
+// ClientSpanName formats an outbound span name from the HTTP method and an optional RPC method or URL template.
+// Redirects use the method alone because their context carries the original request's hints.
+func ClientSpanName(_ string, req *http.Request) string {
+	method := strings.ToUpper(cmp.Or(req.Method, http.MethodGet))
+	switch method {
+	case http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch,
+		http.MethodDelete, http.MethodConnect, http.MethodOptions, http.MethodTrace:
+	default:
+		method = "HTTP"
+	}
+
+	if req.Response != nil {
+		return method
+	}
+
+	ctx := req.Context()
+	rpc := meta.RPCMethod(ctx)
+	if _, _, ok := url.SplitPath(rpc); ok {
+		return strings.Concat(method, strings.Space, rpc)
+	}
+	if template := meta.URLTemplate(ctx); !strings.IsEmpty(template) {
+		return strings.Concat(method, strings.Space, template)
+	}
+	return method
 }
 
 // NewClientTrace returns a [net/http/httptrace.ClientTrace] that is integrated with

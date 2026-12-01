@@ -131,6 +131,11 @@ func ToLower(s string) string {
 	return strings.ToLower(s)
 }
 
+// ToUpper wraps [strings.ToUpper] without changing its semantics.
+func ToUpper(s string) string {
+	return strings.ToUpper(s)
+}
+
 // Trim returns a slice of s with all leading and trailing Unicode code points
 // contained in cutset removed.
 //
