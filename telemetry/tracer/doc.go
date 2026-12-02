@@ -23,6 +23,14 @@
 // Instrumentation that relies on the global provider (directly or indirectly) will create
 // spans using this provider.
 //
+// # Manual spans
+//
+// Use [NewTracer] with [GetProvider] to obtain a [Tracer] scoped to a service
+// name and version. Call Tracer.Start with the request context to create a
+// child span, pass the returned context to downstream work, and call Span.End
+// when the work finishes. [WithSpanKind] and [WithAttributes] describe the
+// operation. Use [WithNewRoot] when the operation requires its own trace.
+//
 // # Metadata on spans
 //
 // The provider installs a span processor that copies request/service metadata

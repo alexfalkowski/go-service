@@ -7,8 +7,6 @@ import (
 	"github.com/alexfalkowski/go-service/v3/telemetry"
 	"github.com/alexfalkowski/go-service/v3/telemetry/metrics"
 	"github.com/alexfalkowski/go-service/v3/telemetry/tracer"
-	"go.opentelemetry.io/otel"
-	"go.opentelemetry.io/otel/propagation"
 )
 
 // NewHandler wraps next with HTTP server instrumentation. Operation routes and
@@ -18,10 +16,10 @@ import (
 // Supply the server's mux and route policy.
 func NewHandler(next http.Handler, mux *http.ServeMux, policy *http.RoutePolicy, filter *telemetry.RequestFilter) http.Handler {
 	instrumented := next
-	var propagator propagation.TextMapPropagator
+	var propagator telemetry.TextMapPropagator
 	if metrics.IsEnabled() || tracer.IsEnabled() {
 		instrumented = httptelemetry.NewHandler(next, "http.server")
-		propagator = otel.GetTextMapPropagator()
+		propagator = telemetry.GetPropagator()
 	}
 
 	return http.HandlerFunc(func(res http.ResponseWriter, req *http.Request) {
@@ -37,7 +35,7 @@ func NewHandler(next http.Handler, mux *http.ServeMux, policy *http.RoutePolicy,
 
 		if telemetry.IsRequestExcluded(ctx) {
 			if propagator != nil {
-				ctx = propagator.Extract(ctx, propagation.HeaderCarrier(req.Header))
+				ctx = propagator.Extract(ctx, telemetry.HeaderCarrier(req.Header))
 			}
 			next.ServeHTTP(res, req.WithContext(ctx))
 			return
