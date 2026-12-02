@@ -4,8 +4,8 @@ import "github.com/alexfalkowski/go-signal/v2"
 
 // Module wires tracer registration into [github.com/alexfalkowski/go-signal/v2].
 //
-// It registers [Register], which configures and installs a global OpenTelemetry
-// TracerProvider when tracing is enabled.
+// It installs the global tracer provider during [signal.BeforeRegister] so the
+// configured exporter starts before hooks added by [signal.Register] emit spans.
 var Module = signal.Module(
-	signal.Register(Register),
+	signal.BeforeRegister(Register),
 )
