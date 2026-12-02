@@ -11,6 +11,7 @@ import (
 	"github.com/alexfalkowski/go-service/v3/meta"
 	"github.com/alexfalkowski/go-service/v3/net/http"
 	"github.com/alexfalkowski/go-service/v3/strings"
+	"github.com/alexfalkowski/go-service/v3/telemetry/attributes"
 	"github.com/alexfalkowski/go-service/v3/telemetry/header"
 	"github.com/alexfalkowski/go-service/v3/telemetry/internal/otlp"
 	"github.com/alexfalkowski/go-service/v3/telemetry/tracer"
@@ -80,6 +81,46 @@ func TestMetaSpanProcessorStampsChildSpans(t *testing.T) {
 		values[string(attr.Key)] = attr.Value.AsString()
 	}
 	require.Equal(t, "request-id", values[meta.RequestIDKey])
+}
+
+func TestNewTracerExportsConfiguredSpan(t *testing.T) {
+	exporter := test.EnableIsolatedSpanExporter(t)
+	instrumentation := tracer.NewTracer(test.Name, test.Version, tracer.GetProvider())
+	ctx := withSampledRemoteParent(t.Context())
+	parent := tracer.SpanContextFromContext(ctx)
+	queue := attributes.Key("job.queue").String("billing")
+	attempt := attributes.Key("job.attempt").Int(1)
+
+	_, span := instrumentation.Start(ctx, "process job",
+		tracer.WithSpanKind(tracer.SpanKindConsumer),
+		tracer.WithAttributes(queue),
+		tracer.WithNewRoot(),
+	)
+	span.AddLink(tracer.Link{SpanContext: parent})
+	span.AddEvent("job received", tracer.WithAttributes(attempt))
+	span.SetStatus(tracer.StatusCodeOK, "")
+	span.End()
+
+	spans := exporter.Spans()
+	require.Len(t, spans, 1)
+	recorded := spans[0]
+	require.Equal(t, "process job", recorded.Name())
+	require.Equal(t, test.Name.String(), recorded.InstrumentationScope().Name)
+	require.Equal(t, test.Version.String(), recorded.InstrumentationScope().Version)
+	require.Equal(t, tracer.SpanKindConsumer, recorded.SpanKind())
+	require.Contains(t, recorded.Attributes(), queue)
+	require.False(t, recorded.Parent().IsValid(), "a new root span has no parent")
+	require.NotEqual(t, parent.TraceID(), recorded.SpanContext().TraceID())
+	require.Len(t, recorded.Links(), 1)
+	require.Equal(t, parent, recorded.Links()[0].SpanContext)
+	require.Len(t, recorded.Events(), 1)
+	require.Equal(t, "job received", recorded.Events()[0].Name)
+	require.Contains(t, recorded.Events()[0].Attributes, attempt)
+	require.Equal(t, tracer.StatusCodeOK, recorded.Status().Code)
+}
+
+func TestNewTracerWithoutProvider(t *testing.T) {
+	require.Nil(t, tracer.NewTracer(test.Name, test.Version, nil))
 }
 
 func TestIsEnabledReflectsInstalledTracerProvider(t *testing.T) {

@@ -9,16 +9,16 @@ import (
 	"github.com/alexfalkowski/go-service/v3/net/http/internal/meta"
 	"github.com/alexfalkowski/go-service/v3/net/url"
 	"github.com/alexfalkowski/go-service/v3/strings"
+	"github.com/alexfalkowski/go-service/v3/telemetry/tracer"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/httptrace/otelhttptrace"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
-	"go.opentelemetry.io/otel/trace"
 )
 
 // Option configures OpenTelemetry HTTP instrumentation.
 type Option = otelhttp.Option
 
 // WithTracerProvider selects the provider used to create HTTP spans.
-func WithTracerProvider(provider trace.TracerProvider) Option {
+func WithTracerProvider(provider tracer.Provider) Option {
 	return otelhttp.WithTracerProvider(provider)
 }
 

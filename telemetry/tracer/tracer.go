@@ -34,6 +34,15 @@ type SpanExporter = sdk.SpanExporter
 // Provider is an alias for [trace.TracerProvider].
 type Provider = trace.TracerProvider
 
+// Tracer is an alias for [trace.Tracer].
+type Tracer = trace.Tracer
+
+// NoopTracer is an alias for [noop.Tracer], whose zero value creates non-recording spans.
+type NoopTracer = noop.Tracer
+
+// TracerOption is an alias for [trace.TracerOption].
+type TracerOption = trace.TracerOption
+
 // SpanContext is an alias for [trace.SpanContext].
 type SpanContext = trace.SpanContext
 
@@ -42,6 +51,24 @@ type SpanContextConfig = trace.SpanContextConfig
 
 // Span is an alias for [go.opentelemetry.io/otel/trace.Span].
 type Span = trace.Span
+
+// SpanStartOption is an alias for [trace.SpanStartOption].
+type SpanStartOption = trace.SpanStartOption
+
+// SpanEndOption is an alias for [trace.SpanEndOption].
+type SpanEndOption = trace.SpanEndOption
+
+// EventOption is an alias for [trace.EventOption].
+type EventOption = trace.EventOption
+
+// SpanStartEventOption is an alias for [trace.SpanStartEventOption].
+type SpanStartEventOption = trace.SpanStartEventOption
+
+// SpanKind is an alias for [trace.SpanKind].
+type SpanKind = trace.SpanKind
+
+// Link is an alias for [trace.Link].
+type Link = trace.Link
 
 // StatusCode is an alias for [go.opentelemetry.io/otel/codes.Code].
 type StatusCode = codes.Code
@@ -64,14 +91,32 @@ type ProviderOption = sdk.TracerProviderOption
 // FlagsSampled is an alias for [trace.FlagsSampled].
 const FlagsSampled = trace.FlagsSampled
 
+// SpanKindUnspecified is the zero value of [SpanKind].
+const SpanKindUnspecified = trace.SpanKindUnspecified
+
+// SpanKindInternal identifies a span for an operation within an application.
+const SpanKindInternal = trace.SpanKindInternal
+
 // SpanKindClient identifies a span for an outgoing client request.
 const SpanKindClient = trace.SpanKindClient
 
 // SpanKindServer identifies a span for an incoming server request.
 const SpanKindServer = trace.SpanKindServer
 
+// SpanKindProducer identifies a span for producing a message.
+const SpanKindProducer = trace.SpanKindProducer
+
+// SpanKindConsumer identifies a span for consuming a message.
+const SpanKindConsumer = trace.SpanKindConsumer
+
+// StatusCodeUnset is the default OpenTelemetry span status.
+const StatusCodeUnset = codes.Unset
+
 // StatusCodeError is the OpenTelemetry span status for an error.
 const StatusCodeError = codes.Error
+
+// StatusCodeOK is the OpenTelemetry span status for explicit success.
+const StatusCodeOK = codes.Ok
 
 // ContextWithRemoteSpanContext returns a copy of parent with sc set as the
 // current remote span context.
@@ -96,6 +141,31 @@ func SpanContextFromContext(ctx context.Context) SpanContext {
 // SpanFromContext returns the span currently active in ctx.
 func SpanFromContext(ctx context.Context) Span {
 	return trace.SpanFromContext(ctx)
+}
+
+// NewTracer returns a tracer from provider using name and version as its
+// instrumentation scope. A nil provider returns nil.
+func NewTracer(name env.Name, version env.Version, provider Provider) Tracer {
+	if provider == nil {
+		return nil
+	}
+
+	return provider.Tracer(name.String(), trace.WithInstrumentationVersion(version.String()))
+}
+
+// WithAttributes attaches attributes to a new span or span event.
+func WithAttributes(attrs ...attributes.KeyValue) SpanStartEventOption {
+	return trace.WithAttributes(attrs...)
+}
+
+// WithSpanKind sets the role of a new span in its trace.
+func WithSpanKind(kind SpanKind) SpanStartOption {
+	return trace.WithSpanKind(kind)
+}
+
+// WithNewRoot makes a span start a new trace even when its context has a parent span.
+func WithNewRoot() SpanStartOption {
+	return trace.WithNewRoot()
 }
 
 // NewProvider constructs an OpenTelemetry SDK tracer provider.
