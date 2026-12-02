@@ -3,8 +3,11 @@ package telemetry
 import (
 	"database/sql"
 	"database/sql/driver"
+	"fmt"
 
 	"github.com/XSAM/otelsql"
+	"github.com/alexfalkowski/go-service/v3/errors"
+	"github.com/alexfalkowski/go-service/v3/internal/telemetry"
 	"github.com/alexfalkowski/go-service/v3/telemetry/attributes"
 	"github.com/alexfalkowski/go-service/v3/telemetry/metrics"
 	"github.com/alexfalkowski/go-service/v3/telemetry/tracer"
@@ -86,19 +89,65 @@ type InstrumentErrorAttributesGetter = otelsql.InstrumentErrorAttributesGetter
 
 // Open opens a [database/sql.DB] handle with OpenTelemetry instrumentation.
 //
-// Raw SQL query text capture is disabled by default. Callers that need raw
-// statements in spans may opt in with [WithSpanOptions].
+// Spans include SQL query text by default for diagnostics. Literal values in
+// statements can appear in exported traces. Set DisableQuery through
+// [WithSpanOptions] to omit the query text attribute.
+//
+// A driver returned by [InstrumentDriver] uses its registration options.
+// Supplying options to Open for that driver returns an error. To set options
+// for one PostgreSQL pool, open the underlying "pgx/v5" driver.
 func Open(driverName, dataSourceName string, opts ...Option) (*sql.DB, error) {
-	return otelsql.Open(driverName, dataSourceName, optionsWithDefaults(opts)...)
+	db, err := sql.Open(driverName, dataSourceName)
+	if err != nil {
+		return nil, err
+	}
+
+	d := db.Driver()
+	if IsDriverInstrumented(d) {
+		if len(opts) == 0 {
+			return db, nil
+		}
+
+		err := fmt.Errorf("sql: driver %q is already instrumented, set telemetry options at registration or use the underlying driver", driverName)
+		return nil, errors.Join(err, db.Close())
+	}
+
+	if err := db.Close(); err != nil {
+		return nil, err
+	}
+
+	d = InstrumentDriver(d, opts...)
+	if dc, ok := d.(driver.DriverContext); ok {
+		connector, err := dc.OpenConnector(dataSourceName)
+		if err != nil {
+			return nil, err
+		}
+
+		return sql.OpenDB(connector), nil
+	}
+
+	return sql.OpenDB(dsnConnector{driver: d, dsn: dataSourceName}), nil
 }
 
-// WrapDriver wraps a [database/sql/driver.Driver] with OpenTelemetry
-// instrumentation.
+// InstrumentDriver returns a driver that records SQL spans and operation metrics.
 //
-// Raw SQL query text capture is disabled by default. Callers that need raw
-// statements in spans may opt in with [WithSpanOptions].
-func WrapDriver(driver driver.Driver, opts ...Option) driver.Driver {
-	return otelsql.WrapDriver(driver, optionsWithDefaults(opts)...)
+// Spans include SQL query text by default, as with [Open].
+func InstrumentDriver(d driver.Driver, opts ...Option) driver.Driver {
+	d = otelsql.WrapDriver(d, options(opts)...)
+	if dc, ok := d.(driver.DriverContext); ok {
+		return otelDriverContext{Driver: d, dc: dc}
+	}
+	return otelDriver{Driver: d}
+}
+
+// IsDriverInstrumented reports whether d was returned by [InstrumentDriver].
+func IsDriverInstrumented(d driver.Driver) bool {
+	switch d.(type) {
+	case otelDriver, otelDriverContext:
+		return true
+	default:
+		return false
+	}
 }
 
 // WithAttributes adds static attributes to SQL telemetry spans and metrics.
@@ -148,13 +197,15 @@ func WithDisableSkipErrMeasurement(disable bool) Option {
 }
 
 // WithTracerProvider sets the provider for SQL spans via [otelsql.WithTracerProvider].
+// Spans skip recording for contexts marked with a telemetry exclusion.
 func WithTracerProvider(provider tracer.Provider) Option {
-	return otelsql.WithTracerProvider(provider)
+	return otelsql.WithTracerProvider(telemetry.NewRequestTracerProvider(provider))
 }
 
 // WithMeterProvider sets the provider for SQL metrics via [otelsql.WithMeterProvider].
+// Operation measurements skip contexts marked with a telemetry exclusion.
 func WithMeterProvider(provider metrics.MeterProvider) Option {
-	return otelsql.WithMeterProvider(provider)
+	return otelsql.WithMeterProvider(telemetry.NewRequestMeterProvider(provider))
 }
 
 // RegisterDBStatsMetrics registers OpenTelemetry DB stats metrics for db.
@@ -164,9 +215,12 @@ func RegisterDBStatsMetrics(db *sql.DB, opts ...Option) (metrics.Registration, e
 	return otelsql.RegisterDBStatsMetrics(db, opts...)
 }
 
-func optionsWithDefaults(opts []Option) []Option {
-	options := make([]Option, 0, len(opts)+1)
-	options = append(options, WithSpanOptions(SpanOptions{DisableQuery: true}))
+func options(opts []Option) []Option {
+	options := make([]Option, 0, len(opts)+2)
+	options = append(options,
+		WithTracerProvider(tracer.GetProvider()),
+		WithMeterProvider(metrics.GetMeterProvider()),
+	)
 	options = append(options, opts...)
 
 	return options

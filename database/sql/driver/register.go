@@ -2,6 +2,7 @@ package driver
 
 import (
 	"database/sql"
+	"fmt"
 
 	"github.com/alexfalkowski/go-service/v3/database/sql/telemetry"
 	"github.com/alexfalkowski/go-service/v3/runtime"
@@ -15,8 +16,10 @@ import (
 // to be called during process initialization (for example from an init hook or DI registration).
 //
 // Telemetry:
-//   - The driver is wrapped using [telemetry.WrapDriver] when tracing or metrics are enabled.
-//   - If opts is empty, the DB system name attribute is set to the provided name ([attributes.DBSystemNameKey]).
+//   - Register preserves the options of a driver returned by [telemetry.InstrumentDriver].
+//     Passing additional options for that driver returns an error before registration.
+//   - For other drivers, Register installs instrumentation when tracing or metrics are enabled.
+//     If opts is empty, it uses name as the DB system name.
 //
 // Errors:
 //   - If the underlying [sql.Register] panics (for example, due to registering the same name more than once),
@@ -28,8 +31,13 @@ func Register(name string, driver Driver, opts ...telemetry.Option) (err error) 
 		}
 	}()
 
-	if metrics.IsEnabled() || tracer.IsEnabled() {
-		driver = telemetry.WrapDriver(driver, options(name, opts)...)
+	switch {
+	case telemetry.IsDriverInstrumented(driver):
+		if len(opts) > 0 {
+			return fmt.Errorf("sql: driver %q is already instrumented, set telemetry options when calling InstrumentDriver", name)
+		}
+	case metrics.IsEnabled() || tracer.IsEnabled():
+		driver = telemetry.InstrumentDriver(driver, options(name, opts)...)
 	}
 
 	sql.Register(name, driver)

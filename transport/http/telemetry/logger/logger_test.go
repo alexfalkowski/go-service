@@ -362,6 +362,9 @@ func TestRoundTripperLogsRPCClientMethod(t *testing.T) {
 	httpClient := test.NewContentClient(client.WithRoundTripper(rt))
 	rpcClient := rpc.NewClient("https://example.com/api/", httpClient)
 	var res test.Response
+	ctx := telemetry.WithRequestExcluded(t.Context())
+	require.NoError(t, rpcClient.Post(ctx, "greet.v1.Greeter/SayHello", &test.Request{Name: "Bob"}, &res))
+	require.Empty(t, logs.String(), "excluded HTTP client request logs")
 
 	err := rpcClient.Post(t.Context(), "greet.v1.Greeter/SayHello?name=Bob", &test.Request{Name: "Bob"}, &res)
 

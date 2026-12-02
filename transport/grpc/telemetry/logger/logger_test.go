@@ -135,9 +135,16 @@ func TestClientUnaryInterceptorLogsRequests(t *testing.T) {
 		require.NoError(t, conn.Close())
 	}()
 
-	err = interceptor(t.Context(), "/greet.v1.GreeterService/SayHello", nil, nil, conn, func(context.Context, string, any, any, *grpc.ClientConn, ...grpc.CallOption) error {
+	invoke := func(context.Context, string, any, any, *grpc.ClientConn, ...grpc.CallOption) error {
 		return status.Error(codes.Unavailable, "unavailable")
-	})
+	}
+	const method = "/greet.v1.GreeterService/SayHello"
+	ctx := telemetry.WithRequestExcluded(t.Context())
+	err = interceptor(ctx, method, nil, nil, conn, invoke)
+	require.Equal(t, codes.Unavailable, status.Code(err), "excluded unary call still runs")
+	require.Empty(t, logs.String(), "excluded unary call logs")
+
+	err = interceptor(t.Context(), method, nil, nil, conn, invoke)
 
 	require.Error(t, err)
 	require.Equal(t, codes.Unavailable, status.Code(err))
@@ -163,7 +170,15 @@ func TestClientStreamInterceptorLogs(t *testing.T) {
 		return nil, status.Error(codes.InvalidArgument, "invalid")
 	}
 
-	stream, err := interceptor(t.Context(), &grpc.StreamDesc{ServerStreams: true}, conn, "/greet.v1.GreeterService/SayStreamHello", streamer)
+	const method = "/greet.v1.GreeterService/SayStreamHello"
+	desc := &grpc.StreamDesc{ServerStreams: true}
+	ctx := telemetry.WithRequestExcluded(t.Context())
+	stream, err := interceptor(ctx, desc, conn, method, streamer)
+	require.Nil(t, stream)
+	require.Equal(t, codes.InvalidArgument, status.Code(err), "excluded stream preserves the opening error")
+	require.Empty(t, logs.String(), "excluded stream logs")
+
+	stream, err = interceptor(t.Context(), desc, conn, method, streamer)
 
 	require.Nil(t, stream)
 	require.Error(t, err)

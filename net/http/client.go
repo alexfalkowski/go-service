@@ -5,7 +5,8 @@ import (
 	"net/http/httptrace"
 
 	"github.com/alexfalkowski/go-service/v3/context"
-	"github.com/alexfalkowski/go-service/v3/net/http/telemetry"
+	httptelemetry "github.com/alexfalkowski/go-service/v3/net/http/telemetry"
+	"github.com/alexfalkowski/go-service/v3/telemetry"
 	"github.com/alexfalkowski/go-service/v3/telemetry/metrics"
 	"github.com/alexfalkowski/go-service/v3/telemetry/tracer"
 	"github.com/alexfalkowski/go-service/v3/time"
@@ -34,21 +35,29 @@ func (s ClosingRoundTripper) RoundTrip(req *Request) (*Response, error) {
 // transport. Client span names use the HTTP method and the destination URL unless an RPC method or
 // route template takes precedence. When tracing is enabled, the transport uses the service's tracer
 // provider and records HTTP network timings as child spans.
+// Requests marked by [telemetry.WithRequestExcluded] skip client instrumentation while preserving propagation.
 //
 // The provided timeout is assigned to [http.Client.Timeout] (total time limit for requests, including
 // connection time, redirects, and reading the response body).
 func NewClient(rt http.RoundTripper, timeout time.Duration) *http.Client {
 	var transport http.RoundTripper
 	if metrics.IsEnabled() || tracer.IsEnabled() {
-		options := []telemetry.Option{telemetry.WithSpanNameFormatter(telemetry.ClientSpanName)}
+		options := []httptelemetry.Option{httptelemetry.WithSpanNameFormatter(httptelemetry.ClientSpanName)}
 		if tracer.IsEnabled() {
-			options = append(options, telemetry.WithTracerProvider(tracer.GetProvider()))
-			options = append(options, telemetry.WithClientTrace(func(ctx context.Context) *httptrace.ClientTrace {
-				return telemetry.NewClientTrace(ctx)
+			options = append(options, httptelemetry.WithTracerProvider(tracer.GetProvider()))
+			options = append(options, httptelemetry.WithClientTrace(func(ctx context.Context) *httptrace.ClientTrace {
+				return httptelemetry.NewClientTrace(ctx)
 			}))
 		}
 
-		transport = telemetry.NewTransport(rt, options...)
+		if rt == nil {
+			rt = http.DefaultTransport
+		}
+		transport = clientTransport{
+			rt:           rt,
+			instrumented: httptelemetry.NewTransport(rt, options...),
+			propagator:   telemetry.GetPropagator(),
+		}
 	} else {
 		transport = rt
 	}
@@ -57,4 +66,21 @@ func NewClient(rt http.RoundTripper, timeout time.Duration) *http.Client {
 		Transport: transport,
 		Timeout:   timeout.Duration(),
 	}
+}
+
+type clientTransport struct {
+	rt           http.RoundTripper
+	instrumented http.RoundTripper
+	propagator   telemetry.TextMapPropagator
+}
+
+func (t clientTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	ctx := req.Context()
+	if !telemetry.IsRequestExcluded(ctx) {
+		return t.instrumented.RoundTrip(req)
+	}
+
+	req = req.Clone(ctx)
+	t.propagator.Inject(ctx, telemetry.HeaderCarrier(req.Header))
+	return t.rt.RoundTrip(req)
 }

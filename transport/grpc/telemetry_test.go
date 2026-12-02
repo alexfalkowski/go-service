@@ -13,6 +13,8 @@ import (
 	grpctelemetry "github.com/alexfalkowski/go-service/v3/net/grpc/telemetry"
 	"github.com/alexfalkowski/go-service/v3/net/http"
 	"github.com/alexfalkowski/go-service/v3/telemetry"
+	"github.com/alexfalkowski/go-service/v3/telemetry/metrics"
+	"github.com/alexfalkowski/go-service/v3/telemetry/tracer"
 	"github.com/alexfalkowski/go-service/v3/time"
 	transportgrpc "github.com/alexfalkowski/go-service/v3/transport/grpc"
 	"github.com/alexfalkowski/go-signal/v2/signaltest"
@@ -81,6 +83,50 @@ func TestRPCServerSkipsSpansAndMetrics(t *testing.T) {
 			}, time.Second.Duration(), (10 * time.Millisecond).Duration())
 		})
 	}
+}
+
+func TestRPCClientSkipsSpansAndMetrics(t *testing.T) {
+	t.Setenv("OTEL_SEMCONV_STABILITY_OPT_IN", "")
+	reader := test.EnableMetricsReader(t)
+	exporter := test.EnableSpanExporter(t)
+	params := transportgrpc.ServerParams{ID: uuid.NewGenerator(), MethodPolicy: grpc.NewMethodPolicy()}
+	client := newGreeterClient(t, params, test.NewService(), grpc.WithStatsHandler(grpctelemetry.NewClientHandler()))
+
+	ctx := telemetry.WithRequestExcluded(t.Context())
+	request := &v1.SayHelloRequest{Name: "test"}
+	resp, err := client.SayHello(ctx, request)
+	require.NoError(t, err)
+	require.Equal(t, "Hello test", resp.GetMessage())
+	for _, span := range exporter.Spans() {
+		require.NotEqual(t, tracer.SpanKindClient, span.SpanKind(), "excluded RPC client span")
+	}
+	var excluded metrics.ResourceMetrics
+	require.NoError(t, reader.Collect(t.Context(), &excluded))
+	for _, scope := range excluded.ScopeMetrics {
+		for _, measurement := range scope.Metrics {
+			require.NotContains(t, measurement.Name, "rpc.client.", "excluded RPC client metrics")
+		}
+	}
+
+	resp, err = client.SayHello(t.Context(), request)
+	require.NoError(t, err)
+	require.Equal(t, "Hello test", resp.GetMessage())
+	var spans []string
+	for _, span := range exporter.Spans() {
+		if span.SpanKind() == tracer.SpanKindClient {
+			spans = append(spans, span.Name())
+		}
+	}
+	require.Len(t, spans, 1, "ordinary RPC still exports its client span")
+	var included metrics.ResourceMetrics
+	require.NoError(t, reader.Collect(t.Context(), &included))
+	var measurements []string
+	for _, scope := range included.ScopeMetrics {
+		for _, measurement := range scope.Metrics {
+			measurements = append(measurements, measurement.Name)
+		}
+	}
+	require.Contains(t, measurements, "rpc.client.call.duration", "ordinary RPC still exports client duration")
 }
 
 type quietGreeter struct{ test.Service }

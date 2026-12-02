@@ -128,7 +128,8 @@ type RoundTripper struct {
 	http.RoundTripper
 }
 
-// RoundTrip delegates to the underlying RoundTripper and logs the request outcome.
+// RoundTrip delegates to the underlying RoundTripper and logs the request outcome
+// unless the request context excludes telemetry.
 //
 // Logged attributes include:
 //   - system: "http"
@@ -146,9 +147,13 @@ type RoundTripper struct {
 //
 // If resp is nil and err does not carry a status code, it is treated as HTTP 500 for level selection.
 func (r *RoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+	ctx := req.Context()
+	if telemetry.IsRequestExcluded(ctx) {
+		return r.RoundTripper.RoundTrip(req)
+	}
+
 	message, attrs := clientRequestLog(req)
 	start := time.Now()
-	ctx := req.Context()
 	resp, err := r.RoundTripper.RoundTrip(req)
 
 	attrs = append(attrs, logger.String(meta.DurationKey, time.Since(start).String()))
