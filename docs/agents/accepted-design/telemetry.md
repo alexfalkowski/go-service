@@ -61,22 +61,25 @@ and carry the same mandatory weight.
   or operability gap; operators change verbosity through `telemetry.logger.level`
   config. Report only concrete bugs where the configured level is ignored or a
   public API promises runtime level mutation.
-- SQL OpenTelemetry query text capture is disabled by the supported
-  `database/sql/pg` DI wiring, and ping spans are disabled by the upstream
-  zero-value `otelsql.SpanOptions`. Do not flag lower-level manual
-  `database/sql/telemetry.WithSpanOptions` use solely because a caller could
-  replace those defaults unless a supported config/DI path exposes that option,
-  raw SQL text is emitted by repository code, or the public API starts promising
-  safe merging of arbitrary span options.
+- SQL OpenTelemetry spans intentionally include statement text in
+  `db.query.text` by default, including through `database/sql/pg` DI wiring.
+  Statement text helps diagnose database operations and can expose literal
+  values written directly in the query. Callers configuring instrumentation
+  directly can set `DisableQuery` through `database/sql/telemetry.WithSpanOptions`
+  to omit that attribute. The upstream zero-value `otelsql.SpanOptions`
+  disables ping spans.
+- When callers supply tracer or meter providers through upstream `otelsql` or
+  `otelgrpc` options, those providers own filtering for their signal. The
+  go-service defaults and SQL provider helpers honor request exclusions.
 - SQL OpenTelemetry error recording intentionally preserves upstream `otelsql`
   error events and span status. Those events use `err.Error()` as
   `exception.message`, and PostgreSQL may echo bound parameter values in error
-  text even while raw query capture is disabled. Trace telemetry is privileged
+  text even when `DisableQuery` is set. Trace telemetry is privileged
   operator diagnostic data and should be protected by backend access controls.
   Do not flag upstream SQL error messages solely because they may contain bound
-  values; report only concrete local bugs such as raw query text, credentials,
-  or DSNs emitted independently by repository code, ignored explicit telemetry
-  options, or a public API promise of sanitized SQL span errors.
+  values. Report concrete local bugs such as ignored explicit telemetry
+  options, credentials or DSNs emitted independently by repository code, or
+  violations of a documented sanitization promise.
 - HTTP telemetry logs include the concrete request URL path for client and
   server debugging. The message uses the matched server or caller-supplied
   client route template when available. Explicitly identified HTTP RPCs can

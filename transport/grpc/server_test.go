@@ -140,7 +140,7 @@ func newPanicMetadataServerClient(t *testing.T) v1.GreeterServiceClient {
 	}, test.NewService())
 }
 
-func newGreeterClient(t *testing.T, params grpc.ServerParams, greeter v1.GreeterServiceServer) v1.GreeterServiceClient {
+func newGreeterClient(t *testing.T, params grpc.ServerParams, greeter v1.GreeterServiceServer, opts ...netgrpc.DialOption) v1.GreeterServiceClient {
 	t.Helper()
 
 	params.Shutdowner = test.NewShutdowner()
@@ -154,7 +154,8 @@ func newGreeterClient(t *testing.T, params grpc.ServerParams, greeter v1.Greeter
 		require.NoError(t, srv.GetService().Stop(context.Background()))
 	})
 
-	conn, err := netgrpc.NewClient(srv.GetService().String(), netgrpc.WithTransportCredentials(netgrpc.NewInsecureCredentials()))
+	opts = append([]netgrpc.DialOption{netgrpc.WithTransportCredentials(netgrpc.NewInsecureCredentials())}, opts...)
+	conn, err := netgrpc.NewClient(srv.GetService().String(), opts...)
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		require.NoError(t, conn.Close())

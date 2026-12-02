@@ -4,11 +4,14 @@ import (
 	"net/http/httptrace"
 	"testing"
 
+	"github.com/alexfalkowski/go-service/v3/context"
 	"github.com/alexfalkowski/go-service/v3/internal/test"
 	"github.com/alexfalkowski/go-service/v3/io"
 	"github.com/alexfalkowski/go-service/v3/net/http"
 	"github.com/alexfalkowski/go-service/v3/net/http/meta"
 	"github.com/alexfalkowski/go-service/v3/strings"
+	"github.com/alexfalkowski/go-service/v3/telemetry"
+	"github.com/alexfalkowski/go-service/v3/telemetry/metrics"
 	"github.com/alexfalkowski/go-service/v3/telemetry/tracer"
 	"github.com/stretchr/testify/require"
 )
@@ -49,6 +52,49 @@ func TestClientRecordsNetworkChildSpans(t *testing.T) {
 		child := spans[name]
 		require.NotNil(t, child, name)
 		require.Equal(t, request.SpanContext(), child.Parent(), name)
+	}
+}
+
+func TestClientPropagatesExcludedRequestsWithoutRecording(t *testing.T) {
+	reader := test.EnableMetricsReader(t)
+	exporter := test.EnableSpanExporter(t)
+	propagator, err := telemetry.NewPropagator(nil)
+	require.NoError(t, err)
+
+	const traceparent = "00-00000000000000000000000000000001-0000000000000002-01"
+	client := http.NewClient(test.RoundTripperFunc(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Path == "/excluded" {
+			require.Equal(t, traceparent, req.Header.Get("Traceparent"))
+			require.Equal(t, "region=west", req.Header.Get("Baggage"))
+			require.Nil(t, httptrace.ContextClientTrace(req.Context()))
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
+	}), 0)
+	ctx := propagator.Extract(telemetry.WithRequestExcluded(t.Context()), telemetry.HeaderCarrier{
+		"Traceparent": {traceparent}, "Baggage": {"region=west"},
+	})
+	for _, tc := range []struct {
+		name string
+		ctx  context.Context
+	}{
+		{name: "excluded", ctx: ctx},
+		{name: "included", ctx: t.Context()},
+	} {
+		req, err := http.NewRequestWithContext(tc.ctx, http.MethodGet, "https://example.com/"+tc.name, http.NoBody)
+		require.NoError(t, err, tc.name)
+		res, err := client.Do(req)
+		require.NoError(t, err, tc.name)
+		require.NoError(t, res.Body.Close(), tc.name)
+		require.Empty(t, req.Header, "outbound propagation must not mutate caller headers")
+		var result metrics.ResourceMetrics
+		require.NoError(t, reader.Collect(t.Context(), &result), tc.name)
+		if tc.name == "excluded" {
+			require.Empty(t, exporter.Spans(), "excluded HTTP request spans")
+			require.Empty(t, result.ScopeMetrics, "excluded HTTP request metrics")
+		} else {
+			require.Len(t, exporter.Spans(), 1, "ordinary HTTP request span")
+			require.NotEmpty(t, result.ScopeMetrics, "ordinary HTTP request metrics")
+		}
 	}
 }
 

@@ -9,7 +9,12 @@ import (
 	pgx "github.com/jackc/pgx/v5/stdlib"
 )
 
-// Register registers the pgx stdlib [database/sql] driver under the name "pg".
+// Driver returns the default pgx driver without go-service instrumentation.
+func Driver() driver.Driver {
+	return pgx.GetDefaultDriver()
+}
+
+// Register registers [Driver] under the name "pg".
 //
 // The registration is performed via [github.com/alexfalkowski/go-service/v3/database/sql/driver.Register], which wraps
 // the underlying driver with OpenTelemetry instrumentation via
@@ -18,7 +23,7 @@ import (
 //
 // Register is typically called during process initialization via DI wiring (see [Module]).
 func Register() {
-	_ = driver.Register("pg", pgx.GetDefaultDriver(), options()...)
+	_ = driver.Register("pg", Driver(), options()...)
 }
 
 // Connect opens PostgreSQL writer/reader connection pools.

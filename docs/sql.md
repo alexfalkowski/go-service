@@ -13,6 +13,17 @@ Enablement is presence-based: a nil `sql` block or a nil `sql.pg` block disables
 When migrating an existing configuration, rename `url` to `source` in each DSN
 entry. In Go, use `DSN.Source` and `DSN.Resolve`.
 
+SQL spans include statement text in `db.query.text` for diagnostics. Literal
+values written directly in a statement can appear in exported traces. Callers
+that configure SQL instrumentation directly can set `SpanOptions.DisableQuery`
+through `database/sql/telemetry.WithSpanOptions` to omit that attribute.
+Replace calls to `sqltelemetry.WrapDriver` with `sqltelemetry.InstrumentDriver` using the same arguments.
+When registering a driver returned by `InstrumentDriver`, `driver.Register`
+preserves those settings and returns an error if given additional options.
+With an instrumented `pg` driver, `database/sql/telemetry.Open` reuses the
+registration settings and returns an error if given additional options. Use
+the underlying `pgx/v5` driver name to configure telemetry for one pool.
+
 SQL wiring creates `database/sql` pool handles and applies pool settings, but it
 does not ping PostgreSQL during construction. Call `DBs.Ping`, `DBs.PingWriter`,
 or `DBs.PingReader` with an SLO-appropriate

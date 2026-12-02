@@ -165,19 +165,19 @@ func RequireNoSQLSpanQueryText(tb testing.TB, spans []tracer.ReadOnlySpan, query
 	}
 }
 
-// RequireSQLSpanQueryText requires at least one SQL span attribute to contain query.
+// RequireSQLSpanQueryText requires at least one SQL span to record query in db.query.text.
 func RequireSQLSpanQueryText(tb testing.TB, spans []tracer.ReadOnlySpan, query string) {
 	tb.Helper()
 
 	for _, span := range spans {
 		for _, attr := range span.Attributes() {
-			if strings.Contains(attr.Value.AsString(), query) {
+			if attr.Key == "db.query.text" && attr.Value.AsString() == query {
 				return
 			}
 		}
 	}
 
-	require.Failf(tb, "missing raw query text", "expected a SQL span attribute to contain %q", query)
+	require.Failf(tb, "missing query text", "expected db.query.text to equal %q", query)
 }
 
 // SetupAccounts creates the shared accounts table fixture and returns a context plus cleanup.

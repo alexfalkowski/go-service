@@ -320,11 +320,25 @@ signal.Register(func(filter *telemetry.RequestFilter) {
 
 An excluded request still runs through the transport and its handler. When
 tracing or metrics are enabled, the configured propagator still extracts
-incoming trace context and baggage for the handler and its downstream calls. Custom
-rules suppress routine outcome logs, server spans, and request metrics. Rules
-can run concurrently after startup. Application instrumentation can use
-`telemetry.IsRequestExcluded(ctx)` to honor the decision for work performed
-in the request.
+incoming trace context and baggage for the handler and its downstream calls.
+Rules can run concurrently after startup.
+
+Built-in HTTP, gRPC, SQL, and Redis client instrumentation honors the exclusion
+when calls use the marked context. This skips client spans, operation metrics,
+and routine HTTP and gRPC outcome logs. HTTP and gRPC clients still propagate
+trace context and baggage, and shared pool statistics and driver diagnostics
+continue to describe the running clients. Redis pool dials that run in a
+background context still emit dial spans and timings.
+
+The default SQL and gRPC providers honor the exclusion. The go-service SQL
+`WithTracerProvider` and `WithMeterProvider` helpers also apply it to the
+providers they receive. Callers who supply providers through upstream
+`otelsql` or `otelgrpc` options own the exclusion policy for that signal.
+
+Background health checks started by go-service carry the same exclusion for
+their startup and periodic runs. Custom checkers should pass their `Check`
+context to client calls. Application instrumentation can use
+`telemetry.IsRequestExcluded(ctx)` to honor the same policy.
 
 ## Telemetry libraries used
 

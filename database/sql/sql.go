@@ -154,8 +154,9 @@ func OpenDB(c driver.Connector) *DB {
 
 // Register wraps [driver.Register] using its default telemetry options.
 //
-// Registration panics are returned as errors, and drivers are wrapped with telemetry
+// Register preserves existing go-service SQL instrumentation and instruments other drivers
 // when tracing or metrics are enabled. For custom telemetry options, use [driver.Register].
+// Registration panics are returned as errors.
 func Register(name string, d driver.Driver) error {
 	return driver.Register(name, d)
 }

@@ -24,6 +24,9 @@ var ErrInvalidPropagator = errors.New("telemetry: invalid propagator")
 // HeaderCarrier adapts HTTP headers for context propagation.
 type HeaderCarrier = propagation.HeaderCarrier
 
+// TextMapPropagator injects and extracts context through a text map carrier.
+type TextMapPropagator = propagation.TextMapPropagator
+
 // PropagationConfig configures OpenTelemetry context propagation.
 type PropagationConfig struct {
 	// Formats lists the propagators used to extract and inject context.
@@ -33,13 +36,18 @@ type PropagationConfig struct {
 	Formats []string `yaml:"formats,omitempty" json:"formats,omitempty" toml:"formats,omitempty" validate:"omitempty,dive,oneof=tracecontext baggage b3 b3multi none"`
 }
 
+// GetPropagator returns the global OpenTelemetry propagator.
+func GetPropagator() TextMapPropagator {
+	return otel.GetTextMapPropagator()
+}
+
 // RegisterPropagation configures the global OpenTelemetry TextMapPropagator.
-func RegisterPropagation(propagator propagation.TextMapPropagator) {
+func RegisterPropagation(propagator TextMapPropagator) {
 	otel.SetTextMapPropagator(propagator)
 }
 
 // NewPropagator constructs an OpenTelemetry propagator from cfg.
-func NewPropagator(cfg *PropagationConfig) (propagation.TextMapPropagator, error) {
+func NewPropagator(cfg *PropagationConfig) (TextMapPropagator, error) {
 	propagators, err := newPropagators(propagationFormats(cfg))
 	if err != nil {
 		return nil, err

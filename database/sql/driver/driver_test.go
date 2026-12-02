@@ -85,6 +85,13 @@ func TestRegisterReturnsDuplicateRegistrationError(t *testing.T) {
 	require.Error(t, err)
 }
 
+func TestRegisterRejectsOptionsForInstrumentedDriver(t *testing.T) {
+	d := telemetry.InstrumentDriver(test.BenchmarkSQLDriver{})
+	err := driver.Register(t.Name(), d, telemetry.WithAttributes(attributes.DBSystemNamePostgreSQL))
+	require.ErrorContains(t, err, "already instrumented")
+	require.NotContains(t, sql.Drivers(), t.Name())
+}
+
 func TestRegisterWrapsDriverWhenTelemetryIsEnabled(t *testing.T) {
 	test.EnableMetricsReader(t)
 	exporter := test.EnableSpanExporter(t)

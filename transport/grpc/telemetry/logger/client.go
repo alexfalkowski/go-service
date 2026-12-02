@@ -7,6 +7,7 @@ import (
 	"github.com/alexfalkowski/go-service/v3/meta"
 	"github.com/alexfalkowski/go-service/v3/net/grpc"
 	"github.com/alexfalkowski/go-service/v3/net/grpc/status"
+	"github.com/alexfalkowski/go-service/v3/telemetry"
 	"github.com/alexfalkowski/go-service/v3/telemetry/logger"
 	"github.com/alexfalkowski/go-service/v3/time"
 )
@@ -22,6 +23,7 @@ type Client struct {
 }
 
 // UnaryInterceptor returns a gRPC unary client interceptor that logs the RPC outcome.
+// Calls whose contexts exclude telemetry skip logging.
 //
 // Logged attributes include:
 //   - system: "grpc"
@@ -43,6 +45,10 @@ type Client struct {
 // contain credentials, tokens, request data, or other secrets.
 func (c *Client) UnaryInterceptor() grpc.UnaryClientInterceptor {
 	return func(ctx context.Context, fullMethod string, req, resp any, conn *grpc.ClientConn, invoker grpc.UnaryInvoker, opts ...grpc.CallOption) error {
+		if telemetry.IsRequestExcluded(ctx) {
+			return invoker(ctx, fullMethod, req, resp, conn, opts...)
+		}
+
 		service, method := grpc.ParseServiceMethod(fullMethod)
 		start := time.Now()
 		err := invoker(ctx, fullMethod, req, resp, conn, opts...)
@@ -63,6 +69,7 @@ func (c *Client) UnaryInterceptor() grpc.UnaryClientInterceptor {
 }
 
 // StreamInterceptor returns a gRPC stream client interceptor that logs stream creation and terminal failures.
+// Calls whose contexts exclude telemetry skip logging for the life of the stream.
 //
 // It logs whether the client stream was opened successfully. When the stream opens successfully, the returned
 // stream is wrapped so later RecvMsg and SendMsg failures are logged as terminal stream-operation failures.
@@ -87,6 +94,10 @@ func (c *Client) UnaryInterceptor() grpc.UnaryClientInterceptor {
 // contain credentials, tokens, request data, or other secrets.
 func (c *Client) StreamInterceptor() grpc.StreamClientInterceptor {
 	return func(ctx context.Context, desc *grpc.StreamDesc, conn *grpc.ClientConn, fullMethod string, streamer grpc.Streamer, opts ...grpc.CallOption) (grpc.ClientStream, error) {
+		if telemetry.IsRequestExcluded(ctx) {
+			return streamer(ctx, desc, conn, fullMethod, opts...)
+		}
+
 		service, method := grpc.ParseServiceMethod(fullMethod)
 		start := time.Now()
 		stream, err := streamer(ctx, desc, conn, fullMethod, opts...)

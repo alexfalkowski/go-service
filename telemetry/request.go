@@ -50,14 +50,13 @@ func (f *RequestFilter) Excludes(req Request) bool {
 	return false
 }
 
-// WithRequestExcluded marks a request context so downstream instrumentation
-// can honor the transport's telemetry exclusion.
+// WithRequestExcluded marks ctx so go-service instrumentation can skip routine
+// telemetry for the request and work that uses its context, including health checks.
 func WithRequestExcluded(ctx context.Context) context.Context {
 	return context.WithValue(ctx, requestExcludedKey{}, true)
 }
 
-// IsRequestExcluded reports whether the service excluded this request. Use
-// it to apply the same decision to work started from the request context.
+// IsRequestExcluded reports whether ctx carries a request telemetry exclusion.
 func IsRequestExcluded(ctx context.Context) bool {
 	return ctx.Value(requestExcludedKey{}) != nil
 }

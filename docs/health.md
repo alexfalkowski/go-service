@@ -17,6 +17,10 @@ orchestrators can stop sending new traffic before the listener fully stops.
 
 Built-in checker helpers under `health/checker` include DB connectivity checks and
 cache connectivity checks for pingable cache drivers such as Redis and ttlcache.
+Checks started by the go-service health lifecycle skip routine operation
+telemetry from built-in client instrumentation. Pass the injected application
+clients to your checkers and use the context supplied to `Check` for dependency
+calls. Check results still feed the configured health observers.
 
 `module.Server` installs the HTTP/gRPC health transports, but services own the
 checks and observer mapping. Create go-health `server.Registration` values,

@@ -1,6 +1,9 @@
 package telemetry
 
 import (
+	"github.com/alexfalkowski/go-service/v3/internal/telemetry"
+	"github.com/alexfalkowski/go-service/v3/telemetry/metrics"
+	"github.com/alexfalkowski/go-service/v3/telemetry/tracer"
 	"github.com/redis/go-redis/extra/redisotel/v9"
 	"github.com/redis/go-redis/v9"
 )
@@ -11,10 +14,12 @@ import (
 // statement capture disabled.
 //
 // The provided client is modified in place to emit tracing data for supported
-// Redis operations. The wrapper does not change upstream behavior or error
-// semantics.
+// Redis operations. Contexts marked with a telemetry exclusion skip recording.
 func InstrumentTracing(client redis.UniversalClient) error {
-	return redisotel.InstrumentTracing(client, redisotel.WithDBStatement(false))
+	return redisotel.InstrumentTracing(client,
+		redisotel.WithDBStatement(false),
+		redisotel.WithTracerProvider(telemetry.NewRequestTracerProvider(tracer.GetProvider())),
+	)
 }
 
 // InstrumentMetrics instruments a Redis client for OpenTelemetry metrics.
@@ -22,8 +27,11 @@ func InstrumentTracing(client redis.UniversalClient) error {
 // This is a thin wrapper around [redisotel.InstrumentMetrics] that unregisters
 // observable callbacks when closeChan is closed.
 //
-// The provided client is modified in place to emit Redis client metrics. The
-// wrapper does not change upstream behavior or error semantics.
+// The provided client is modified in place to emit Redis client metrics.
+// Operation measurements skip contexts marked with a telemetry exclusion.
 func InstrumentMetrics(client redis.UniversalClient, closeChan chan struct{}) error {
-	return redisotel.InstrumentMetrics(client, redisotel.WithCloseChan(closeChan))
+	return redisotel.InstrumentMetrics(client,
+		redisotel.WithCloseChan(closeChan),
+		redisotel.WithMeterProvider(telemetry.NewRequestMeterProvider(metrics.GetMeterProvider())),
+	)
 }
