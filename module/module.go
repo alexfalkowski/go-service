@@ -79,8 +79,6 @@ var Server = signal.Module(
 	config.Module,
 	telemetry.Module,
 	cache.Module,
-	// Providers constructed by feature.Module can load HTTP client TLS files.
-	signal.Register(http.Register),
 	feature.Module,
 	sql.Module,
 	limiter.Module,
@@ -100,7 +98,7 @@ var Server = signal.Module(
 //   - [sql.Module] (SQL database wiring; currently PostgreSQL)
 //   - [limiter.Module] (rate limiter key map wiring)
 //
-// Client registers filesystem access for outbound HTTP client TLS. Enable server transports,
+// Client registers filesystem access for outbound HTTP client TLS with [signal.BeforeRegister]. Enable server transports,
 // debug endpoints, HTTP/gRPC health endpoints, or HTTP hook transport adapters by composing additional
 // modules, such as [transport.Module] or [github.com/alexfalkowski/go-service/v3/transport/http/hooks.Module],
 // on top of Client if needed.
@@ -111,8 +109,7 @@ var Client = signal.Module(
 	config.Module,
 	telemetry.Module,
 	cache.Module,
-	// Providers constructed by feature.Module can load HTTP client TLS files.
-	signal.Register(http.Register),
+	signal.BeforeRegister(http.Register),
 	feature.Module,
 	hooks.Module,
 	sql.Module,

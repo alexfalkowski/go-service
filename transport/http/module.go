@@ -36,10 +36,10 @@ import (
 //   - server construction ([NewServer])
 //   - operational endpoints (Prometheus metrics and health)
 //
-// This module also registers [Register], which injects the filesystem dependency used by this package
-// (required when constructing TLS configuration from source strings).
+// This module uses [signal.BeforeRegister] to run [Register] so constructors invoked during registration
+// can resolve TLS sources from the configured filesystem.
 var Module = signal.Module(
-	signal.Register(Register),
+	signal.BeforeRegister(Register),
 	signal.Constructor(http.NewServeMux),
 	signal.Constructor(http.NewRoutePolicy),
 	signal.Constructor(http.NewRouter),
