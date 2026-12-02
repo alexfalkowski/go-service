@@ -49,13 +49,12 @@ func Options() []signal.Option {
 		module.Server,
 		signal.Decorate(decorateConfig),
 		signal.Constructor(registrations),
-		signal.Register(healthRegister), signal.Register(healthObserver),
-		signal.Register(livenessObserver), signal.Register(readinessObserver),
-		signal.Register(grpcObserver), signal.Register(invokeServiceRegistrar),
+		signal.Register(healthRegister), signal.Register(invokeServiceRegistrar),
 		signal.Register(shutdown), signal.Register(invokeFeatureClient), signal.Register(invokeWebhooks), signal.Register(invokeConfigs),
 		signal.Register(invokeMeter), signal.Register(invokeNetwork), signal.Register(invokeCache),
 		signal.Register(invokeCrypt), signal.Register(invokeEnvironment), signal.Register(invokeTokens),
 		signal.Register(invokeAccessController), signal.Register(invokeDB),
+		signal.AfterRegister(healthObserver, livenessObserver, readinessObserver, grpcObserver),
 	}
 }
 
