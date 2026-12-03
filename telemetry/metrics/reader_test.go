@@ -33,6 +33,10 @@ func TestConfigRejectsNegativeHTTPTimeout(t *testing.T) {
 	require.Error(t, test.Validator.Struct(&metrics.Config{HTTPTimeout: -time.Second}))
 }
 
+func TestConfigRejectsNegativeMaxExportBatchSize(t *testing.T) {
+	require.Error(t, test.Validator.Struct(&metrics.Config{MaxExportBatchSize: -1}))
+}
+
 func TestReaderShutdownIgnoresAlreadyShutdownReader(t *testing.T) {
 	lc := signaltest.NewLifecycle(t)
 	reader, err := metrics.NewReader(metrics.ReaderParams{
@@ -197,6 +201,23 @@ func TestOTLPOverGRPCReaderWithTLSHeaders(t *testing.T) {
 		Headers: header.Map{
 			http.AuthorizationKey: "Bearer token",
 		},
+	}
+
+	reader, err := metrics.NewReader(metrics.ReaderParams{Lifecycle: lc, Config: cfg, FS: test.FS, Name: test.Name})
+	require.NoError(t, err)
+	require.NotNil(t, reader)
+	require.NoError(t, reader.Shutdown(t.Context()))
+}
+
+func TestOTLPOverGRPCReaderWithBatchTuning(t *testing.T) {
+	lc := signaltest.NewLifecycle(t)
+	cfg := &metrics.Config{
+		Kind:               "otlp",
+		Protocol:           "grpc",
+		Endpoint:           "localhost:4317",
+		Interval:           time.Second,
+		Timeout:            time.Second,
+		MaxExportBatchSize: 256,
 	}
 
 	reader, err := metrics.NewReader(metrics.ReaderParams{Lifecycle: lc, Config: cfg, FS: test.FS, Name: test.Name})

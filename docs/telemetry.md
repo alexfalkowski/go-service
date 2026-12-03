@@ -199,6 +199,7 @@ telemetry:
     http_timeout: 10s
     interval: 30s
     timeout: 5s
+    max_export_batch_size: 1000
     headers:
       Authorization: env:OTLP_METRICS_AUTH
 ```
@@ -207,6 +208,10 @@ telemetry:
 an OTLP/HTTP request. When `interval` or `timeout` is unset or zero, the
 OpenTelemetry SDK default is used; `http_timeout` defaults to `10s`. A nonzero
 `interval` must use whole-second precision.
+
+`max_export_batch_size` caps the number of metric data points per OTLP export
+request over HTTP or gRPC. Omit it or set it to zero to keep the OpenTelemetry
+SDK default of unlimited points per batch. Negative values are invalid.
 
 ### Histogram buckets
 
