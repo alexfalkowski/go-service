@@ -8,6 +8,26 @@ updates:
       prefix: "feat"
       prefix-development: "build"
       include: "scope"
+    groups:
+      opentelemetry:
+        patterns:
+          - "go.opentelemetry.io/*"
+          - "github.com/XSAM/otelsql"
+          - "github.com/open-feature/go-sdk-contrib/hooks/open-telemetry"
+          - "github.com/prometheus/otlptranslator"
+      grpc:
+        patterns:
+          - "google.golang.org/grpc"
+          - "google.golang.org/protobuf"
+          - "google.golang.org/genproto/googleapis/*"
+          - "github.com/grpc-ecosystem/*"
+      network-time:
+        patterns:
+          - "github.com/beevik/ntp"
+          - "github.com/beevik/nts"
+      redis:
+        patterns:
+          - "github.com/redis/go-redis/*"
   - package-ecosystem: "gitsubmodule"
     directory: "/"
     schedule:
