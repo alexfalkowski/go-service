@@ -36,6 +36,10 @@
 // DBSystemNameKey and DBSystemNamePostgreSQL instead of importing semconv
 // directly.
 //
+// Filesystem instrumentation uses [NewFilesystemLimitObservable] and
+// [NewFilesystemUsageObservable] with the filesystem keys and state values
+// from the same semantic conventions version as [SchemaURL].
+//
 // # Notes
 //
 // This package does not define new attribute keys. Most helpers are direct aliases

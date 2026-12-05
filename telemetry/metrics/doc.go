@@ -6,7 +6,7 @@
 //
 //   - NewReader constructs an OpenTelemetry SDK metric reader/exporter based on Config.
 //   - NewMeterProvider constructs an SDK MeterProvider, installs it globally via
-//     otel.SetMeterProvider, and starts runtime, host metric instrumentation.
+//     otel.SetMeterProvider, and starts runtime, host, and Linux filesystem instrumentation.
 //   - NewMeter returns a metric.Meter scoped to the service name and instrumentation
 //     version and is nil-safe when the provider is nil.
 //

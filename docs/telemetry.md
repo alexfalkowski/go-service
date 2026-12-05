@@ -20,7 +20,8 @@ telemetry:
 and traces. They are not source strings. Fixed go-service identity attributes
 such as `host.id`, `service.instance.id`, `service.name`, `service.version`,
 and `deployment.environment.name` take precedence if the same key is
-configured.
+configured. OTLP logs, metrics, and traces carry the OpenTelemetry semantic
+conventions v1.45.0 resource schema URL.
 
 ## Metadata
 
@@ -165,6 +166,36 @@ Supported metrics kinds:
 
 - `prometheus`
 - `otlp`
+
+### Filesystem metrics on Linux
+
+With metrics enabled, go-service measures writable directory mounts that Linux
+lists with a `/dev/` source in the service process's mount table. This includes
+Kubernetes block storage volumes mounted that way. The configured Prometheus
+or OTLP exporter carries these metrics without any extra settings.
+
+`system.filesystem.limit` reports total bytes. `system.filesystem.usage`
+reports bytes in the `free`, `reserved`, and `used` states. For capacity alerts,
+use the `free` state, which reflects space available to an unprivileged process.
+Group the metrics by `system.filesystem.mountpoint` and service instance. Each
+reading describes the capacity Linux reports for the mounted directory, which
+can reflect a filesystem project quota. Replicas that share a volume can report
+the same capacity, so summing their readings can overcount it. The SDK limits
+each instrument to 2,000 data points by default. Each mount uses three usage
+points. Once the limit is reached, additional series share an
+`otel.metric.overflow=true` point with no mountpoint label.
+
+Collection skips FUSE filesystems (including block-backed `fuseblk`), read-only
+mounts, file mounts, and mounts that cannot be read for that sample. The usual
+container overlay, memory-backed, virtual, and network mounts have no `/dev/`
+source and are also skipped. Mount and device paths containing invalid UTF-8
+are exported as Go-quoted strings with byte escapes. Non-Linux processes omit
+these metrics.
+
+A collection waits up to 100 ms for a filesystem scan. If the scan is still
+running, the exporter can use the last completed scan for up to two minutes
+from its start. After that, filesystem series are omitted until a fresh scan
+completes. Other instruments continue to report during a stalled scan.
 
 ### Prometheus
 
