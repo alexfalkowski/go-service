@@ -4,8 +4,10 @@ import (
 	"github.com/alexfalkowski/go-service/v3/context"
 	"github.com/alexfalkowski/go-service/v3/strings"
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/sdk/resource"
-	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
+	semconv "go.opentelemetry.io/otel/semconv/v1.45.0"
+	"go.opentelemetry.io/otel/semconv/v1.45.0/systemconv"
 	"go.opentelemetry.io/otel/trace"
 )
 
@@ -15,6 +17,42 @@ import (
 // [resource.NewWithAttributes] to declare which semantic-convention schema
 // version the provided attributes follow.
 const SchemaURL = semconv.SchemaURL
+
+// SystemDeviceNameKey identifies the device that backs a filesystem.
+const SystemDeviceNameKey = semconv.SystemDeviceNameKey
+
+// SystemFilesystemMountpointKey identifies the directory where a filesystem is mounted.
+const SystemFilesystemMountpointKey = semconv.SystemFilesystemMountpointKey
+
+// SystemFilesystemModeKey identifies a filesystem's mount mode.
+const SystemFilesystemModeKey = semconv.SystemFilesystemModeKey
+
+// SystemFilesystemTypeKey identifies the type of a filesystem, such as ext4.
+const SystemFilesystemTypeKey = semconv.SystemFilesystemTypeKey
+
+// SystemFilesystemStateKey identifies the space usage state of a filesystem measurement.
+const SystemFilesystemStateKey = semconv.SystemFilesystemStateKey
+
+// SystemFilesystemStateFree labels space available to an unprivileged process.
+var SystemFilesystemStateFree = semconv.SystemFilesystemStateFree
+
+// SystemFilesystemStateReserved labels free space reserved by the filesystem.
+var SystemFilesystemStateReserved = semconv.SystemFilesystemStateReserved
+
+// SystemFilesystemStateUsed labels space in use on the filesystem.
+var SystemFilesystemStateUsed = semconv.SystemFilesystemStateUsed
+
+// NewFilesystemLimitObservable creates the standard system.filesystem.limit instrument
+// with [systemconv.NewFilesystemLimitObservable].
+func NewFilesystemLimitObservable(meter metric.Meter, opts ...metric.Int64ObservableUpDownCounterOption) (systemconv.FilesystemLimitObservable, error) {
+	return systemconv.NewFilesystemLimitObservable(meter, opts...)
+}
+
+// NewFilesystemUsageObservable creates the standard system.filesystem.usage instrument
+// with [systemconv.NewFilesystemUsageObservable].
+func NewFilesystemUsageObservable(meter metric.Meter, opts ...metric.Int64ObservableUpDownCounterOption) (systemconv.FilesystemUsageObservable, error) {
+	return systemconv.NewFilesystemUsageObservable(meter, opts...)
+}
 
 // Key aliases [attribute.Key] for callers that want to work with OpenTelemetry
 // attribute keys through this package without importing attribute directly.

@@ -5,6 +5,7 @@ import (
 	"github.com/alexfalkowski/go-service/v3/env"
 	"github.com/alexfalkowski/go-service/v3/errors"
 	"github.com/alexfalkowski/go-service/v3/telemetry/attributes"
+	"github.com/alexfalkowski/go-service/v3/telemetry/metrics/fs"
 	"github.com/alexfalkowski/go-signal/v2"
 	"github.com/alexfalkowski/go-sync"
 	"go.opentelemetry.io/contrib/instrumentation/host"
@@ -24,7 +25,7 @@ var (
 type MeterProviderParams struct {
 	signal.In
 
-	// Lifecycle is used to start runtime instrumentation and to shut down the meter
+	// Lifecycle is used to start instrumentation and to shut down the meter
 	// provider with the application.
 	Lifecycle signal.Lifecycle
 
@@ -61,7 +62,7 @@ type MeterProviderParams struct {
 //  2. Constructs an SDK *[go.opentelemetry.io/otel/sdk/metric.MeterProvider] with the provided reader.
 //  3. Installs it globally via [go.opentelemetry.io/otel.SetMeterProvider].
 //  4. Registers lifecycle hooks:
-//     - OnStart: starts runtime instrumentation using this provider
+//     - OnStart: starts runtime, host, and Linux filesystem instrumentation using this provider
 //     - OnStop: shuts down the provider
 //
 // Provider shutdown errors are intentionally ignored to avoid blocking other stop hooks.
@@ -93,6 +94,7 @@ func NewMeterProvider(params MeterProviderParams) MeterProvider {
 			err := errors.Join(
 				runtime.Start(runtime.WithMeterProvider(provider)),
 				host.Start(host.WithMeterProvider(provider)),
+				fs.Start(provider),
 			)
 
 			return prefix(err)
