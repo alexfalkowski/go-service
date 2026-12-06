@@ -47,7 +47,8 @@
 // For "otlp", [Config.Interval] and [Config.Timeout] configure the periodic
 // reader export cadence. Zero values preserve the OpenTelemetry SDK defaults.
 // [Config.MaxExportBatchSize] caps the number of metric data points per export
-// request for both OTLP transports. A zero value leaves the batch size unlimited.
+// request for both OTLP transports. A zero value lets the OpenTelemetry SDK
+// read the cap from OTEL_METRIC_EXPORT_MAX_BATCH_SIZE.
 // [Config.Protocol] selects the OTLP transport protocol. The empty value uses
 // OTLP/HTTP. Set "grpc" to use OTLP/gRPC with a host:port endpoint.
 // [Config.HTTPTimeout] bounds OTLP/HTTP export requests, and [Config.TLS]

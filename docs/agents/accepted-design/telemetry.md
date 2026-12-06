@@ -88,14 +88,14 @@ and carry the same mandatory weight.
   Do not flag path logging as a query/header/body leakage issue unless the logger starts recording
   `RawQuery`, `RequestURI`, headers, cookies, or bodies, or a specific route
   places secrets in path segments contrary to service policy.
-- OpenTelemetry HTTP client instrumentation is delegated to upstream
-  `otelhttp.NewTransport`, which currently records semantic-convention URL
-  attributes from the request URL and may include `RawQuery` in `url.full`.
-  Treat this as a documented third-party instrumentation behavior, not a local
-  `net/http` finding. Do not flag it unless this repository adds local URL
-  attribute construction, logging/export code that records queries directly, or
-  a supported upstream option that can sanitize this behavior without mutating
-  the outbound request.
+- Upstream `otelhttp` records the client `url.full` and server `url.query`
+  span attributes with a fixed set of query values redacted. Other query values
+  can appear in those attributes. Attribute sanitization belongs to upstream
+  unless go-service builds the attributes itself or can use a supported
+  sanitization option that preserves the request. The go-service
+  `ClientSpanName` formatter includes the full query string in destination-URL
+  span names, including on redirects. The [telemetry guide](../../telemetry.md#http-and-grpc-spans)
+  describes both behaviors.
 - gRPC telemetry logging intentionally records raw error values for operator
   diagnostics. Client-facing safety is handled by gRPC status/error rendering;
   logs are backend observability data and should be protected by deployment log

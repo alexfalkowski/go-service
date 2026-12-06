@@ -94,8 +94,10 @@ type Config struct {
 
 	// MaxExportBatchSize is the maximum number of metric data points per OTLP export request.
 	//
-	// A zero value keeps the OpenTelemetry SDK default of unlimited points per
-	// batch. Negative values are invalid. This field only applies when Kind is "otlp".
+	// A positive value overrides OTEL_METRIC_EXPORT_MAX_BATCH_SIZE. A zero value
+	// uses a positive integer from that environment variable when available and
+	// leaves batches unlimited otherwise. Negative values are invalid. This field
+	// only applies when Kind is "otlp".
 	MaxExportBatchSize int `yaml:"max_export_batch_size,omitempty" json:"max_export_batch_size,omitempty" toml:"max_export_batch_size,omitempty" validate:"gte=0"`
 }
 
