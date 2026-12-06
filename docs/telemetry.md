@@ -167,6 +167,23 @@ Supported metrics kinds:
 - `prometheus`
 - `otlp`
 
+### Dashboard migration for OpenTelemetry Contrib v0.73.0
+
+- To keep collecting HTTP body-size metrics, list the names you use in the
+  comma-separated `OTEL_GO_X_HTTP_METRICS_OPTIN` environment variable. It accepts
+  `http.client.request.body.size`, `http.server.request.body.size`, and
+  `http.server.response.body.size`.
+- To keep `url.scheme` on HTTP client metrics, include `url.scheme` in
+  `OTEL_GO_X_HTTP_METRIC_ATTRIBUTES_OPTIN`.
+- Update gRPC span and metric queries from `rpc.response.status_code` to
+  `rpc.status_code`.
+- For host memory usage and utilization, use `system.memory.state=available`
+  in place of `system.memory.state=free`. The `available` state includes
+  reclaimable memory.
+
+See the [OpenTelemetry Contrib release notes](https://github.com/open-telemetry/opentelemetry-go-contrib/releases/tag/v1.48.0)
+for the full set of instrumentation changes.
+
 ### Filesystem metrics on Linux
 
 With metrics enabled, go-service measures writable directory mounts that Linux
@@ -241,8 +258,11 @@ OpenTelemetry SDK default is used; `http_timeout` defaults to `10s`. A nonzero
 `interval` must use whole-second precision.
 
 `max_export_batch_size` caps the number of metric data points per OTLP export
-request over HTTP or gRPC. Omit it or set it to zero to keep the OpenTelemetry
-SDK default of unlimited points per batch. Negative values are invalid.
+request over HTTP or gRPC. A positive value overrides the OpenTelemetry SDK's
+`OTEL_METRIC_EXPORT_MAX_BATCH_SIZE` environment variable. If the YAML field is
+omitted or zero, the SDK uses a positive integer from the environment variable
+when available. Batches have no point limit when neither setting provides a
+positive value. Negative YAML values are invalid.
 
 ### Histogram buckets
 
@@ -327,10 +347,15 @@ route, pass a template such as `/jobs/{id}/retry` to group calls across job IDs.
 Other requests use the method and destination URL, such as
 `GET https://api.github.com/installation/repositories?per_page=100`. The span
 name includes the query string and omits URL user information and fragments.
-Query values are visible in these names, and distinct URLs produce distinct
-names. A URL template groups initial requests under a stable name. Redirects
-always use the URL of the current hop, including its query string.
+A URL template groups initial requests under a stable name. Redirects always
+use the URL of the current hop.
 For non-standard HTTP methods, the method label is `HTTP`.
+
+The upstream `otelhttp` instrumentation redacts values for `X-Amz-Signature`,
+`X-Amz-Credential`, `X-Amz-Security-Token`, `sig`, and `X-Goog-Signature` in
+the client `url.full` and server `url.query` span attributes. It matches keys
+case-sensitively. Other query values can appear in those attributes. URL-based
+span names can still contain the original values for the redacted keys.
 
 HTTP client network timings such as DNS, connection setup, and TLS appear as
 child spans under the outbound request. gRPC spans use the fully qualified RPC method,
