@@ -94,19 +94,18 @@ func WithClientTrace(f func(context.Context) *httptrace.ClientTrace) otelhttp.Op
 
 // NewTransport returns an [http.RoundTripper] instrumented with OpenTelemetry.
 //
-// It wraps the provided base transport (for example [http.DefaultTransport]) and
+// It wraps the provided transport (for example [http.DefaultTransport]) and
 // produces client-side spans and/or metrics for outbound HTTP requests according
 // to the provided options and the OpenTelemetry SDK configuration in your
 // application.
 //
-// The returned value is *[otelhttp.Transport], which implements [http.RoundTripper]
-// and can be installed on an [http.Client].
+// A nil rt uses [http.DefaultTransport].
 //
 // This function delegates to [otelhttp.NewTransport]. For exact semantics and
 // supported [otelhttp.Option] values, consult the upstream otelhttp documentation
 // for the version you vend.
-func NewTransport(base http.RoundTripper, opts ...Option) *otelhttp.Transport {
-	return otelhttp.NewTransport(base, opts...)
+func NewTransport(rt http.RoundTripper, opts ...Option) http.RoundTripper {
+	return otelhttp.NewTransport(rt, opts...)
 }
 
 // NewHandler returns an [http.Handler] that is instrumented with OpenTelemetry.
