@@ -9,7 +9,6 @@ import (
 	"github.com/alexfalkowski/go-service/v3/database/sql"
 	"github.com/alexfalkowski/go-service/v3/debug"
 	"github.com/alexfalkowski/go-service/v3/encoding"
-	"github.com/alexfalkowski/go-service/v3/encoding/stream"
 	"github.com/alexfalkowski/go-service/v3/env"
 	"github.com/alexfalkowski/go-service/v3/feature"
 	"github.com/alexfalkowski/go-service/v3/health"
@@ -30,6 +29,7 @@ import (
 // It wires common, transport-agnostic dependencies that many subsystems build upon:
 //   - [env.Module] (ID/UserAgent/UserID constructors; Name and Version are supplied by CLI wiring or custom callers)
 //   - [compress.Module] (compression registry and default codecs)
+//   - [compressstream.Module] (streaming compression registry and default codecs)
 //   - [encoding.Module] (encoding registry and default encoders)
 //   - [stream.Module] (streaming encoding registry and default streaming encoders/decoders)
 //   - [crypto.Module] (crypto primitives and helpers)
@@ -45,7 +45,6 @@ var Library = signal.Module(
 	env.Module,
 	compress.Module,
 	encoding.Module,
-	stream.Module,
 	crypto.Module,
 	bytes.Module,
 	time.Module,

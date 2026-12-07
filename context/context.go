@@ -50,6 +50,12 @@ var Canceled = context.Canceled
 //nolint:errname
 var DeadlineExceeded = context.DeadlineExceeded
 
+// AfterFunc wraps [context.AfterFunc] to run f in its own goroutine when ctx is canceled.
+// The returned stop function reports whether it prevented f from starting.
+func AfterFunc(ctx Context, f func()) func() bool {
+	return context.AfterFunc(ctx, f)
+}
+
 // Background returns an empty, non-cancelable context.
 //
 // This is a thin wrapper around [context.Background]. Use it as the top-level parent for main,
