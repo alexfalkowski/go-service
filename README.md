@@ -292,6 +292,22 @@ Compression kinds used by subsystems that support compression:
 - `s2`
 - `snappy`
 
+For files or other byte streams, import `compress/stream` and select a codec
+with `stream.Map.Get(kind)`. `module.Library` provides the streaming registry
+through DI, and `stream.NewMap()` constructs one directly. `Get` returns `nil`
+for an unavailable kind. Use `compress.Map` for byte-slice codecs.
+
+Call `Compress(ctx, dst, src)` or `Decompress(ctx, dst, src)` on the streaming
+codec to copy with bounded memory. Both calls leave `src` and `dst` open.
+Cancellation is checked during copying, and interrupting blocked I/O depends on
+the reader or writer. An error can leave partial output in `dst`.
+
+Both APIs use standard Zstandard frames. The streaming decoder reads self-contained
+`.zst` frames with windows up to 256 MB (256,000,000 bytes). See the [Zstandard frame specification](https://www.rfc-editor.org/rfc/rfc8878.html).
+
+S2 and Snappy streams use their respective framing formats, while their
+byte-slice methods use block formats. The `none` codec copies bytes unchanged.
+
 ---
 
 ## 🧾 Encoders

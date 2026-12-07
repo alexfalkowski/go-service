@@ -2,7 +2,8 @@
 //
 // This package defines a small interface ([Compressor]) for compressing and
 // decompressing `[]byte` payloads, plus a registry ([Map]) used to select an
-// implementation by kind at runtime.
+// implementation by kind at runtime. For compression between readers and
+// writers, see [github.com/alexfalkowski/go-service/v3/compress/stream].
 //
 // The size passed to [Compressor.Compress] limits the uncompressed input. The
 // size passed to [Compressor.Decompress] limits the decompressed output. When a
