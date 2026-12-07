@@ -1,12 +1,9 @@
 # Accepted Design
 
-These entries are mandatory, not advisory. They record accepted designs,
-intentional tradeoffs, and support boundaries that agents repeatedly re-flag as
-bugs. Before recording a finding, review candidate, audit entry, or proposed
-change, agents MUST read this index and every area file below that is relevant
-to their scope, and MUST NOT report a finding in these areas without
-accounting for the entry that covers it. When a scope spans several areas or
-relevance is unclear, read every candidate area file.
+The decisions below carry the same weight as the root [AGENTS.md](../../AGENTS.md).
+Follow the [shared decision guidance](../../bin/AGENTS.md#downstream-repository-defaults).
+When the scope spans several areas or relevance is unclear, read every
+candidate area file.
 
 - [`accepted-design/transport.md`](accepted-design/transport.md): HTTP/gRPC transport stacks, TLS setup and runtime TLS material, `transport.Module` composition, forwarding headers and request IDs, gRPC user-agent, retry and load-control ordering, HTTP status/route/content-type contracts, unary `Accept` negotiation, gRPC client options, limiters and limiter keys, CORS, HTTP and gRPC streaming, gRPC reflection and service names, terminal response-write errors, webhooks, CloudEvents, and `net/...` helper placement.
 - [`accepted-design/telemetry.md`](accepted-design/telemetry.md): OpenTelemetry propagation, OTLP endpoints and headers, Prometheus metrics, process-global telemetry providers and logger state, telemetry shutdown hooks, log level, SQL OpenTelemetry, HTTP/gRPC telemetry logging and instrumentation, `telemetry/header` secrets, and OpenFeature trace attributes.
