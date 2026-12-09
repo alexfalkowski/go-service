@@ -36,6 +36,14 @@
 // errors fail rendering before the response body is written. Without a catalog,
 // Localizer is nil and localization does not change response headers.
 //
+// # Error views
+//
+// [Action.OnError] can select a view for a controller error or request deadline.
+// It returns an [Error] with the HTTP status and an optional page model of the
+// same type used by [Action.Handle]. The selected view receives the page model
+// as [Template.Model] when supplied, or the error response itself when the page
+// model is nil. Standard error views can read .Model.Code and .Model.Message.
+//
 // # Static assets
 //
 // Provide [Assets] through [ServerParams.Assets]. [NewServer] mounts the assets at startup when MVC is

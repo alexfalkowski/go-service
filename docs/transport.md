@@ -212,17 +212,20 @@ Put the controller function in `Handle` and return its view and model on success
 On failure, `Handle` can use `return nil, nil, err` because MVC ignores the
 returned view and model.
 To migrate a controller that previously returned an error view, move that view
-selection into `OnError`. The error handler returns a view and a client-safe
-`mvc.Error` containing the HTTP `Code` and `Message` for the response.
+selection into `OnError`. For an `mvc.Action[M]`, the handler returns a view and
+a client-safe `*mvc.Error[M]`. MVC sends `Error.Code` as the HTTP status and
+passes `Error.Model` to the template as `.Model` when it is set.
 
 ```go
 server.Get("/search", mvc.Action[SearchPage]{
 	Handle: search,
-	OnError: func(_ context.Context, err error) (*mvc.View, *mvc.Error) {
+	OnError: func(ctx context.Context, err error) (*mvc.View, *mvc.Error[SearchPage]) {
 		if errors.Is(err, context.DeadlineExceeded) {
-			return timeoutView, &mvc.Error{
-				Code:    http.StatusServiceUnavailable,
-				Message: "Request timed out",
+			return fullView, &mvc.Error[SearchPage]{
+				Code: http.StatusServiceUnavailable,
+				Model: &SearchPage{
+					Query: meta.Request(ctx).URL.Query().Get("q"),
+				},
 			}
 		}
 		return nil, nil
@@ -230,22 +233,33 @@ server.Get("/search", mvc.Action[SearchPage]{
 })
 ```
 
-Here `search` returns `(*mvc.View, *SearchPage, error)`, and `timeoutView` is
-constructed during route registration. `OnError` can select different views for
-different errors and set response headers through `net/http/meta`. An omitted
-handler or a nil return value uses the status mapped from the error and an empty
-body. MVC clears the controller's `Content-Length` before invoking `OnError`
-and clears any pending length when sending an empty error response.
+Here `search` returns `(*mvc.View, *SearchPage, error)`, and `fullView` is the
+normal search view constructed during route registration. The timeout response
+renders the selected query with no results and sends HTTP 503. `meta` is the
+`net/http/meta` package.
+
+For a standard error view, leave `Error.Model` nil. MVC then passes the
+`*mvc.Error[M]` itself as `.Model`, so the template can read `.Model.Code` and
+`.Model.Message`. Update existing `OnError` callbacks to use the action's model
+type as the type argument, including callbacks that only set `Code` and
+`Message`. A `NotFound` controller that uses `mvc.Error` as its template model
+can use `*mvc.Error[any]`.
+
+`OnError` can select different views for different errors and set response
+headers through `net/http/meta`. If the handler is omitted or returns a nil view
+or error response, MVC sends the status mapped from the error and an empty body.
+MVC clears the controller's `Content-Length` before invoking `OnError` and
+clears any pending length when sending an empty error response.
 
 MVC checks the request context at render entry. A request deadline takes
 precedence over a successful result or an unrelated controller error. An error
-handler can render the timeout view with the original request metadata and
+handler can render its selected view with the original request metadata and
 language preferences. A canceled request receives an empty 499. If you set
 `options.write_timeout`, allow enough time for the controller to finish and the
 page to reach the client.
 
-Use `.Model.Message` for client-visible error text. The `mvcModelError` template
-metadata contains the raw error string and can expose diagnostic details.
+Use client-safe text in the view model. The `mvcModelError` template metadata
+contains the raw error string and can expose diagnostic details.
 
 ## HTTP MVC assets
 
