@@ -3,7 +3,11 @@
 These entries are part of the [accepted design index](../accepted-design.md)
 and carry the same mandatory weight.
 
-- MVC controller errors render a client-safe `mvc.Error` model; `mvcModelError` metadata intentionally remains the raw error string for compatibility and must not be rendered unless diagnostic detail exposure is acceptable.
+- MVC actions bind their controller to an optional error handler. MVC selects
+  the failure at render entry so the same handler can choose a view for a
+  controller error or a newly expired request deadline. Handlers supply a
+  client-safe `mvc.Error` model. The `mvcModelError` metadata retains the raw
+  error string for diagnostic use. See [MVC errors](../../transport.md#http-mvc-errors).
 - MVC views should be constructed during startup or route registration so
   missing, unreadable, or malformed templates fail fast before serving traffic.
   Do not flag `mvc.NewFullView`, `mvc.NewPartialView`, or `mvc.NewViewPair`

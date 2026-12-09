@@ -401,8 +401,15 @@ func TestRouteErrorIncludesSafeModelAndRawMetaInTemplate(t *testing.T) {
 		Layout: mvc.NewLayout("views/full.tmpl", "views/partial.tmpl"),
 	})
 
-	require.True(t, server.Get("/hello", func(_ context.Context) (*mvc.View, *test.Page, error) {
-		return server.NewFullView("views/error.tmpl"), &test.Model, status.BadRequestError(io.ErrInvalid)
+	view := server.NewFullView("views/error.tmpl")
+	require.True(t, server.Get("/hello", mvc.Action[test.Page]{
+		Handle: func(_ context.Context) (*mvc.View, *test.Page, error) {
+			return nil, nil, io.ErrInvalid
+		},
+		OnError: func(_ context.Context, err error) (*mvc.View, *mvc.Error) {
+			require.ErrorIs(t, err, io.ErrInvalid)
+			return view, &mvc.Error{Code: http.StatusBadRequest, Message: "http: bad request"}
+		},
 	}))
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/hello", http.NoBody)
@@ -432,8 +439,15 @@ func TestRouteWritesStatusWhenRenderFails(t *testing.T) {
 		Layout: mvc.NewLayout("views/full.tmpl", "views/partial.tmpl"),
 	})
 
-	require.True(t, server.Get("/hello", func(_ context.Context) (*mvc.View, *test.Page, error) {
-		return server.NewFullView("views/bad.tmpl"), &test.Model, nil
+	view := server.NewFullView("views/bad.tmpl")
+	require.True(t, server.Get("/hello", mvc.Action[test.Page]{
+		Handle: func(_ context.Context) (*mvc.View, *test.Page, error) {
+			return view, &test.Model, nil
+		},
+		OnError: func(_ context.Context, _ error) (*mvc.View, *mvc.Error) {
+			require.FailNow(t, "template execution failures should use the default render error response")
+			return nil, nil
+		},
 	}))
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/hello", http.NoBody)
@@ -467,8 +481,11 @@ func TestRouteRenderErrorDoesNotUseNotFoundController(t *testing.T) {
 	require.True(t, server.NotFound(func(_ context.Context) (*mvc.View, *test.Page) {
 		return server.NewFullView("views/error.tmpl"), nil
 	}))
-	require.True(t, server.Get("/hello", func(_ context.Context) (*mvc.View, *test.Page, error) {
-		return server.NewFullView("views/bad.tmpl"), &test.Model, nil
+	view := server.NewFullView("views/bad.tmpl")
+	require.True(t, server.Get("/hello", mvc.Action[test.Page]{
+		Handle: func(_ context.Context) (*mvc.View, *test.Page, error) {
+			return view, &test.Model, nil
+		},
 	}))
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/hello", http.NoBody)
@@ -496,8 +513,15 @@ func TestRouteErrorWritesRenderStatusWhenErrorViewFails(t *testing.T) {
 		Layout: mvc.NewLayout("views/full.tmpl", "views/partial.tmpl"),
 	})
 
-	require.True(t, server.Get("/hello", func(_ context.Context) (*mvc.View, *test.Page, error) {
-		return server.NewFullView("views/bad.tmpl"), &test.Model, status.BadRequestError(io.ErrInvalid)
+	view := server.NewFullView("views/bad.tmpl")
+	require.True(t, server.Get("/hello", mvc.Action[test.Page]{
+		Handle: func(_ context.Context) (*mvc.View, *test.Page, error) {
+			return nil, nil, status.BadRequestError(io.ErrInvalid)
+		},
+		OnError: func(ctx context.Context, _ error) (*mvc.View, *mvc.Error) {
+			meta.Response(ctx).Header().Set(http.ContentLengthKey, "42")
+			return view, &mvc.Error{Code: http.StatusBadRequest}
+		},
 	}))
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/hello", http.NoBody)
@@ -510,6 +534,7 @@ func TestRouteErrorWritesRenderStatusWhenErrorViewFails(t *testing.T) {
 
 	require.Equal(t, http.StatusInternalServerError, res.Code)
 	test.RequireEmptyResponseBody(t, res)
+	require.Empty(t, res.Header().Get(http.ContentLengthKey))
 	require.ErrorIs(t, status.RequestError(ctx), io.ErrInvalid)
 }
 
@@ -542,6 +567,17 @@ func TestNotFoundHandlesNotFound(t *testing.T) {
 	require.Equal(t, http.StatusNotFound, res.Code)
 	require.Equal(t, "text/html; charset=utf-8", res.Header().Get(http.ContentTypeKey))
 	test.RequireResponseBodyContains(t, res, "404 Not Found")
+
+	ctx, cancel := context.WithCancel(status.WithRequestError(t.Context()))
+	cancel()
+	res = httptest.NewRecorder()
+	res.Header().Set(http.ContentLengthKey, "42")
+	server.NewHandler(mux).ServeHTTP(res, req.WithContext(ctx))
+
+	require.Equal(t, http.StatusClientClosedRequest, res.Code)
+	require.ErrorIs(t, status.RequestError(ctx), context.Canceled)
+	test.RequireEmptyResponseBody(t, res)
+	require.Empty(t, res.Header().Get(http.ContentLengthKey))
 }
 
 func TestNotFoundIncludesRequestMeta(t *testing.T) {
@@ -731,8 +767,11 @@ func TestNotFoundDoesNotReplaceMethodNotAllowed(t *testing.T) {
 	require.True(t, server.NotFound(func(_ context.Context) (*mvc.View, *mvc.Error) {
 		return server.NewFullView("views/error.tmpl"), &mvc.Error{Code: http.StatusNotFound}
 	}))
-	require.True(t, server.Get("/hello", func(_ context.Context) (*mvc.View, *test.Page, error) {
-		return server.NewFullView("views/hello.tmpl"), &test.Model, nil
+	view := server.NewFullView("views/hello.tmpl")
+	require.True(t, server.Get("/hello", mvc.Action[test.Page]{
+		Handle: func(_ context.Context) (*mvc.View, *test.Page, error) {
+			return view, &test.Model, nil
+		},
 	}))
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/hello", http.NoBody)
@@ -777,8 +816,11 @@ func TestGetAppliesRouteOptions(t *testing.T) {
 		Layout:      test.Layout,
 	})
 
-	require.True(t, server.Get("/hello", func(_ context.Context) (*mvc.View, *test.Page, error) {
-		return server.NewFullView("views/hello.tmpl"), &test.Page{}, nil
+	view := server.NewFullView("views/hello.tmpl")
+	require.True(t, server.Get("/hello", mvc.Action[test.Page]{
+		Handle: func(_ context.Context) (*mvc.View, *test.Page, error) {
+			return view, &test.Page{}, nil
+		},
 	}, mvc.WithRouteUnauthenticated()))
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/hello", http.NoBody)

@@ -7,6 +7,7 @@ import (
 	"testing/fstest"
 
 	"github.com/alexfalkowski/go-service/v3/context"
+	"github.com/alexfalkowski/go-service/v3/errors"
 	"github.com/alexfalkowski/go-service/v3/i18n"
 	"github.com/alexfalkowski/go-service/v3/internal/test"
 	"github.com/alexfalkowski/go-service/v3/meta"
@@ -21,22 +22,13 @@ import (
 func TestRouteLocalizesViews(t *testing.T) {
 	t.Parallel()
 
-	catalog, err := i18n.NewCatalog(language.English, test.FileSystem, "locales/*.yaml")
-	require.NoError(t, err)
-
-	mux := http.NewServeMux()
-	server := mvc.NewServer(mvc.ServerParams{
-		Router:      newTestRouter(mux),
-		FunctionMap: mvc.NewFunctionMap(mvc.FunctionMapParams{Logger: slog.Default()}),
-		FileSystem:  test.FileSystem,
-		Pool:        test.Pool,
-		Layout:      test.Layout,
-		Catalog:     catalog,
-	})
+	server, mux := newLocalizedServer(t)
 	full, partial := server.NewViewPair("views/localized.tmpl")
 	for path, view := range map[string]*mvc.View{"/full": full, "/partial": partial} {
-		require.True(t, server.Get(path, func(_ context.Context) (*mvc.View, *localizedPage, error) {
-			return view, &localizedPage{Name: "<b>Alex</b>", Count: 2}, nil
+		require.True(t, server.Get(path, mvc.Action[localizedPage]{
+			Handle: func(_ context.Context) (*mvc.View, *localizedPage, error) {
+				return view, &localizedPage{Name: "<b>Alex</b>", Count: 2}, nil
+			},
 		}))
 	}
 
@@ -102,21 +94,16 @@ func TestRouteLocalizesViews(t *testing.T) {
 }
 
 func TestRouteLocalizesErrorViews(t *testing.T) {
-	catalog, err := i18n.NewCatalog(language.English, test.FileSystem, "locales/*.yaml")
-	require.NoError(t, err)
-
-	mux := http.NewServeMux()
-	server := mvc.NewServer(mvc.ServerParams{
-		Router:      newTestRouter(mux),
-		FunctionMap: mvc.NewFunctionMap(mvc.FunctionMapParams{Logger: slog.Default()}),
-		FileSystem:  test.FileSystem,
-		Pool:        test.Pool,
-		Layout:      test.Layout,
-		Catalog:     catalog,
-	})
+	server, mux := newLocalizedServer(t)
 	view := server.NewFullView("views/localized_error.tmpl")
-	require.True(t, server.Get("/error", func(_ context.Context) (*mvc.View, *test.Page, error) {
-		return view, nil, status.BadRequestError(test.ErrFailed)
+	require.True(t, server.Get("/error", mvc.Action[test.Page]{
+		Handle: func(_ context.Context) (*mvc.View, *test.Page, error) {
+			return nil, nil, test.ErrFailed
+		},
+		OnError: func(_ context.Context, err error) (*mvc.View, *mvc.Error) {
+			require.ErrorIs(t, err, test.ErrFailed)
+			return view, &mvc.Error{Code: http.StatusBadRequest, Message: "invalid request"}
+		},
 	}))
 	require.True(t, server.NotFound(func(_ context.Context) (*mvc.View, *mvc.Error) {
 		return view, &mvc.Error{Code: http.StatusNotFound}
@@ -137,9 +124,16 @@ func TestRouteLocalizesErrorViews(t *testing.T) {
 	}
 
 	t.Run("expired request deadline", func(t *testing.T) {
-		require.True(t, server.Get("/timeout", func(ctx context.Context) (*mvc.View, *test.Page, error) {
-			require.ErrorIs(t, ctx.Err(), context.DeadlineExceeded)
-			return view, nil, status.ServiceUnavailableError(ctx.Err())
+		controllerErr := status.ServiceUnavailableError(context.DeadlineExceeded)
+		require.True(t, server.Get("/timeout", mvc.Action[test.Page]{
+			Handle: func(ctx context.Context) (*mvc.View, *test.Page, error) {
+				require.ErrorIs(t, ctx.Err(), context.DeadlineExceeded)
+				return nil, nil, controllerErr
+			},
+			OnError: func(_ context.Context, err error) (*mvc.View, *mvc.Error) {
+				require.Same(t, controllerErr, err)
+				return view, &mvc.Error{Code: http.StatusServiceUnavailable, Message: "request_timed_out"}
+			},
 		}))
 
 		ctx := meta.WithAttributes(t.Context(), meta.WithRequestID(meta.String("timeout-request")))
@@ -154,27 +148,118 @@ func TestRouteLocalizesErrorViews(t *testing.T) {
 		require.Equal(t, http.StatusServiceUnavailable, res.Code)
 		require.Equal(t, "de", res.Header().Get(http.ContentLanguageKey))
 		test.RequireResponseBodyContains(t, res, "<h1>Meine Aufgabenliste</h1>")
-		test.RequireResponseBodyContains(t, res, `<p data-request-id="timeout-request">503 http: service unavailable</p>`)
+		test.RequireResponseBodyContains(t, res, `<p data-request-id="timeout-request">503 Zeitlimit für Anfrage erreicht</p>`)
 	})
+}
 
-	t.Run("client disconnect after query deadline", func(t *testing.T) {
-		ctx, disconnect := context.WithCancel(t.Context())
-		defer disconnect()
-		require.True(t, server.Get("/disconnect", func(ctx context.Context) (*mvc.View, *test.Page, error) {
+func TestRouteHandlesDeadlineAtRenderEntry(t *testing.T) {
+	const errorReasonHeader, successLocationHeader = "X-Error-Reason", "X-Success-Location"
+	server, mux := newLocalizedServer(t)
+	full, partial := server.NewViewPair("views/localized_error.tmpl")
+	success := server.NewFullView("views/hello.tmpl")
+	timeoutModel := &mvc.Error{Code: http.StatusServiceUnavailable, Message: "request_timed_out"}
+	timeoutView := func(view *mvc.View) mvc.ErrorHandler {
+		return func(ctx context.Context, err error) (*mvc.View, *mvc.Error) {
+			if !errors.Is(err, context.DeadlineExceeded) {
+				return nil, nil
+			}
+			headers := httpmeta.Response(ctx).Header()
+			headers.Del(successLocationHeader)
+			headers.Set(errorReasonHeader, "timeout")
+			return view, timeoutModel
+		}
+	}
+	badRequest := status.BadRequestError(test.ErrFailed)
+	controllerTimeout := status.ServiceUnavailableError(context.DeadlineExceeded)
+	for _, tt := range []struct {
+		name          string
+		controllerErr error
+		onError       mvc.ErrorHandler
+		code          int
+		fullPage      bool
+		expire        bool
+	}{
+		{name: "controller-timeout", controllerErr: controllerTimeout, onError: timeoutView(full), code: http.StatusServiceUnavailable, fullPage: true},
+		{name: "full-page-after-success", onError: timeoutView(full), code: http.StatusServiceUnavailable, fullPage: true, expire: true},
+		{name: "fragment-after-invalid-request", controllerErr: badRequest, onError: timeoutView(partial), code: http.StatusServiceUnavailable, expire: true},
+		{name: "no-handler-after-success", code: http.StatusGatewayTimeout, expire: true},
+		{name: "no-handler-after-invalid-request", controllerErr: badRequest, code: http.StatusGatewayTimeout, expire: true},
+		{name: "handler-declines-invalid-request", controllerErr: badRequest, onError: timeoutView(full), code: http.StatusBadRequest},
+		{name: "handler-returns-only-view", controllerErr: badRequest, onError: incompleteErrorHandler(full, nil), code: http.StatusBadRequest},
+		{name: "handler-returns-only-model", controllerErr: badRequest, onError: incompleteErrorHandler(nil, timeoutModel), code: http.StatusBadRequest},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := status.WithRequestError(t.Context())
+			deadline := &renderDeadlineContext{Context: ctx, done: make(chan struct{})}
+			path := "/handoff/" + tt.name
+			require.True(t, server.Get(path, mvc.Action[test.Page]{
+				Handle: func(ctx context.Context) (*mvc.View, *test.Page, error) {
+					require.NoError(t, ctx.Err())
+					headers := httpmeta.Response(ctx).Header()
+					headers.Set(successLocationHeader, "/next")
+					headers.Set(http.ContentLengthKey, "1")
+					deadline.expire = tt.expire
+					return success, &test.Model, tt.controllerErr
+				},
+				OnError: tt.onError,
+			}))
+
+			req := httptest.NewRequestWithContext(deadline, http.MethodGet, path, http.NoBody)
+			req.Header.Set(http.AcceptLanguageKey, "de")
+			res := httptest.NewRecorder()
+			mux.ServeHTTP(res, req)
+
+			require.Equal(t, tt.code, res.Code)
+			require.Empty(t, res.Header().Get(http.ContentLengthKey))
+			if tt.controllerErr != nil {
+				require.ErrorIs(t, status.RequestError(ctx), tt.controllerErr)
+			} else {
+				require.ErrorIs(t, status.RequestError(ctx), context.DeadlineExceeded)
+			}
+			if tt.code != http.StatusServiceUnavailable {
+				test.RequireEmptyResponseBody(t, res)
+				require.Empty(t, res.Header().Get(errorReasonHeader))
+				return
+			}
+			require.Equal(t, "timeout", res.Header().Get(errorReasonHeader))
+			require.NotContains(t, res.Header(), successLocationHeader)
+			require.Equal(t, "de", res.Header().Get(http.ContentLanguageKey))
+			test.RequireResponseBodyContains(t, res, "503 Zeitlimit für Anfrage erreicht")
+			if tt.fullPage {
+				test.RequireResponseBodyContains(t, res, "<!DOCTYPE html>")
+			} else {
+				test.RequireResponseBodyNotContains(t, res, "<!DOCTYPE html>")
+			}
+		})
+	}
+}
+
+func TestRouteSkipsErrorHandlerOnClientDisconnect(t *testing.T) {
+	server, mux := newLocalizedServer(t)
+	ctx, disconnect := context.WithCancel(t.Context())
+	defer disconnect()
+	require.True(t, server.Get("/disconnect", mvc.Action[test.Page]{
+		Handle: func(ctx context.Context) (*mvc.View, *test.Page, error) {
 			queryCtx, cancel := context.WithTimeout(ctx, 0)
 			defer cancel()
+			httpmeta.Response(ctx).Header().Set(http.ContentLengthKey, "42")
 			require.ErrorIs(t, queryCtx.Err(), context.DeadlineExceeded)
 			disconnect()
-			return view, nil, status.ServiceUnavailableError(queryCtx.Err())
-		}))
-		req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/disconnect", http.NoBody)
-		res := httptest.NewRecorder()
+			return nil, nil, queryCtx.Err()
+		},
+		OnError: func(_ context.Context, _ error) (*mvc.View, *mvc.Error) {
+			require.FailNow(t, "client disconnect should bypass the error handler")
+			return nil, nil
+		},
+	}))
+	req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/disconnect", http.NoBody)
+	res := httptest.NewRecorder()
 
-		server.NewHandler(mux).ServeHTTP(res, req)
+	server.NewHandler(mux).ServeHTTP(res, req)
 
-		require.Equal(t, http.StatusClientClosedRequest, res.Code)
-		test.RequireEmptyResponseBody(t, res)
-	})
+	require.Equal(t, http.StatusClientClosedRequest, res.Code)
+	require.Empty(t, res.Header().Get(http.ContentLengthKey))
+	test.RequireEmptyResponseBody(t, res)
 }
 
 func TestRouteRejectsLocalizationErrors(t *testing.T) {
@@ -204,8 +289,10 @@ func TestRouteRejectsLocalizationErrors(t *testing.T) {
 				Catalog: catalog,
 			})
 			view := server.NewFullView("page.tmpl")
-			require.True(t, server.Get("/hello", func(_ context.Context) (*mvc.View, *map[string]string, error) {
-				return view, &map[string]string{}, nil
+			require.True(t, server.Get("/hello", mvc.Action[map[string]string]{
+				Handle: func(_ context.Context) (*mvc.View, *map[string]string, error) {
+					return view, &map[string]string{}, nil
+				},
 			}))
 			ctx := status.WithRequestError(t.Context())
 			req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/hello", http.NoBody)
@@ -247,4 +334,54 @@ func TestViewRenderLocalizesWithoutRequest(t *testing.T) {
 type localizedPage struct {
 	Name  string
 	Count int
+}
+
+func incompleteErrorHandler(view *mvc.View, model *mvc.Error) mvc.ErrorHandler {
+	return func(ctx context.Context, _ error) (*mvc.View, *mvc.Error) {
+		httpmeta.Response(ctx).Header().Set(http.ContentLengthKey, "42")
+		return view, model
+	}
+}
+
+func newLocalizedServer(t *testing.T) (*mvc.Server, *http.ServeMux) {
+	t.Helper()
+
+	catalog, err := i18n.NewCatalog(language.English, test.FileSystem, "locales/*.yaml")
+	require.NoError(t, err)
+
+	mux := http.NewServeMux()
+	server := mvc.NewServer(mvc.ServerParams{
+		Router:      newTestRouter(mux),
+		FunctionMap: mvc.NewFunctionMap(mvc.FunctionMapParams{Logger: slog.Default()}),
+		FileSystem:  test.FileSystem,
+		Pool:        test.Pool,
+		Layout:      test.Layout,
+		Catalog:     catalog,
+	})
+	return server, mux
+}
+
+type renderDeadlineContext struct {
+	context.Context
+	done   chan struct{}
+	expire bool
+}
+
+// Done closes when Err first observes the armed deadline.
+func (c *renderDeadlineContext) Done() <-chan struct{} {
+	return c.done
+}
+
+// Err expires the request on the first observation after the controller arms it.
+func (c *renderDeadlineContext) Err() error {
+	if c.expire {
+		close(c.done)
+		c.expire = false
+	}
+	select {
+	case <-c.done:
+		return context.DeadlineExceeded
+	default:
+		return c.Context.Err()
+	}
 }

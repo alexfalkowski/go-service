@@ -1,4 +1,5 @@
 page_title: Meine Aufgabenliste
+request_timed_out: Zeitlimit für Anfrage erreicht
 greeting: Hallo, {{.Name}}!
 tasks:
   one: '{{.PluralCount}} Aufgabe'

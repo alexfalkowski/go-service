@@ -151,17 +151,7 @@ func TestServerMaxReceiveSizeWithUnknownLength(t *testing.T) {
 }
 
 func TestServerRecoversPanic(t *testing.T) {
-	capture := &test.CaptureHandler{}
-	original := slog.Default()
-	t.Cleanup(func() {
-		slog.SetDefault(original)
-	})
-	log, err := logger.NewLogger(logger.LoggerParams{
-		Config: &logger.Config{Kind: "json"},
-		Limit:  1024,
-	})
-	require.NoError(t, err)
-	log.Logger = slog.New(capture)
+	log, capture := newPanicTestLogger(t)
 	world := test.NewWorld(t, test.WithWorldHTTP(), test.WithWorldLogger(log))
 	world.HandleRoute("GET /panic", http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		panic("test panic")
@@ -219,11 +209,26 @@ func TestServerRecoversPanic(t *testing.T) {
 	require.Equal(t, "hello!", body)
 }
 
+func newPanicTestLogger(t *testing.T) (*logger.Logger, *test.CaptureHandler) {
+	t.Helper()
+
+	original := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(original) })
+	log, err := logger.NewLogger(logger.LoggerParams{
+		Config: &logger.Config{Kind: "json"},
+		Limit:  1024,
+	})
+	require.NoError(t, err)
+	capture := &test.CaptureHandler{}
+	log.Logger = slog.New(capture)
+	return log, capture
+}
+
 func requirePanicLog(t *testing.T, capture *test.CaptureHandler, panicMessage, route string) {
 	t.Helper()
 
 	for _, record := range capture.Snapshot() {
-		if record.Message != "http: panic" {
+		if record.Message != "http: panic" || record.Attrs["http.route"].String() != route {
 			continue
 		}
 
@@ -234,12 +239,11 @@ func requirePanicLog(t *testing.T, capture *test.CaptureHandler, panicMessage, r
 
 		require.Equal(t, slog.LevelError, record.Level)
 		require.Equal(t, "http", record.Attrs["system"].String())
-		require.Equal(t, route, record.Attrs["http.route"].String())
 		require.Equal(t, "get", record.Attrs["http.request.method"].String())
 		require.NotEmpty(t, record.Attrs["request_id"].String())
 
 		return
 	}
 
-	require.Failf(t, "panic log not found", "panic message: %q", panicMessage)
+	require.Failf(t, "panic log not found", "route: %q, panic message: %q", route, panicMessage)
 }

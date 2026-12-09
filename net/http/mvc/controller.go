@@ -2,25 +2,26 @@ package mvc
 
 import "github.com/alexfalkowski/go-service/v3/context"
 
-// Controller executes an MVC action and returns a View, a model, and an error.
-//
-// Controllers are invoked by the routing helpers in this package (see Route/Get/Post/etc.). Those helpers
-// populate the request context with the HTTP request and response writer before calling the Controller.
-//
-// Return values:
-//   - view: the view that should be rendered. It is typically prebuilt during startup or route registration
-//     via NewFullView/NewPartialView or NewViewPair.
-//   - model: the model passed to the template when rendering succeeds.
-//   - err: an error indicating the controller failed.
-//
-// Error behavior in server wiring:
-// When a controller returns a non-nil err, the handler produced by Route writes a status code derived from the
-// error (via net/http/status.Code) and renders the returned view using a client-safe Error model.
-// The `mvcModelError` metadata value contains the raw error string for compatibility; templates that render it
-// can expose diagnostic details.
-// Implementations should therefore return a non-nil view when they want to render an error page. If view is nil,
-// rendering returns ErrMissingView and the route writes the status derived from that error instead.
+// Action binds a controller and its error handler to an MVC route.
+type Action[Model any] struct {
+	// Handle is the required controller that selects a view and model for a successful request.
+	Handle Controller[Model]
+
+	// OnError optionally selects a response for the failure observed at render entry.
+	// A nil handler uses the default status-only response.
+	OnError ErrorHandler
+}
+
+// Controller handles a request and returns the view and model for success.
+// MVC uses the error alone when the controller fails. Construct views during
+// startup or route registration with [Server.NewFullView], [Server.NewPartialView], or [Server.NewViewPair].
 type Controller[Model any] func(ctx context.Context) (*View, *Model, error)
+
+// ErrorHandler selects a view and client-safe model for a controller error or request deadline.
+// Return a view and a model with an HTTP status code to handle the failure. A nil view
+// or model selects the default status-only response. The handler may set response
+// headers through net/http/meta before MVC writes the status and body.
+type ErrorHandler func(ctx context.Context, err error) (*View, *Error)
 
 // NotFoundController returns the view and model used to render an MVC not-found response.
 //

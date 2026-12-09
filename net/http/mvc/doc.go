@@ -1,6 +1,6 @@
 // Package mvc provides a small MVC-style HTML rendering layer for go-service HTTP servers.
 //
-// This package provides helpers to register controller-driven routes that render HTML templates.
+// This package provides helpers to register [Action] values that render HTML templates.
 // [Server] (constructed via [NewServer], typically via dependency injection) holds the HTTP router,
 // template function map, filesystem, and layout used by those helpers.
 //

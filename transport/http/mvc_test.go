@@ -10,9 +10,12 @@ import (
 	"github.com/alexfalkowski/go-service/v3/io"
 	"github.com/alexfalkowski/go-service/v3/net/http"
 	"github.com/alexfalkowski/go-service/v3/net/http/media"
+	"github.com/alexfalkowski/go-service/v3/net/http/meta"
 	"github.com/alexfalkowski/go-service/v3/net/http/mvc"
 	"github.com/alexfalkowski/go-service/v3/net/http/status"
+	"github.com/alexfalkowski/go-service/v3/runtime"
 	"github.com/alexfalkowski/go-service/v3/strings"
+	"github.com/alexfalkowski/go-service/v3/telemetry"
 	"github.com/alexfalkowski/go-service/v3/time"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/net/html"
@@ -23,15 +26,17 @@ func TestRouteRendersSuccessfulView(t *testing.T) {
 
 	full, _ := world.MVCServer.NewViewPair("views/hello.tmpl")
 
-	controller := func(_ context.Context) (*mvc.View, *test.Page, error) {
-		return full, &test.Model, nil
+	action := mvc.Action[test.Page]{
+		Handle: func(_ context.Context) (*mvc.View, *test.Page, error) {
+			return full, &test.Model, nil
+		},
 	}
 
-	world.MVCServer.Delete("/hello", controller)
-	world.MVCServer.Get("/hello", controller)
-	world.MVCServer.Post("/hello", controller)
-	world.MVCServer.Put("/hello", controller)
-	world.MVCServer.Patch("/hello", controller)
+	world.MVCServer.Delete("/hello", action)
+	world.MVCServer.Get("/hello", action)
+	world.MVCServer.Post("/hello", action)
+	world.MVCServer.Put("/hello", action)
+	world.MVCServer.Patch("/hello", action)
 
 	header := http.Header{}
 	header.Set(http.ContentTypeKey, media.HTML)
@@ -53,8 +58,10 @@ func TestRoutePartialViewSuccess(t *testing.T) {
 
 	_, partial := world.MVCServer.NewViewPair("views/hello.tmpl")
 
-	world.MVCServer.Get("/hello", func(_ context.Context) (*mvc.View, *test.Page, error) {
-		return partial, &test.Model, nil
+	world.MVCServer.Get("/hello", mvc.Action[test.Page]{
+		Handle: func(_ context.Context) (*mvc.View, *test.Page, error) {
+			return partial, &test.Model, nil
+		},
 	})
 
 	header := http.Header{}
@@ -76,8 +83,14 @@ func TestRouteRendersErrorView(t *testing.T) {
 	world := test.NewStartedWorld(t, test.WithWorldTelemetry("otlp"), test.WithWorldRoundTripper(http.DefaultTransport), test.WithWorldHTTP())
 
 	view := world.MVCServer.NewFullView("views/error.tmpl")
-	world.MVCServer.Get("/hello", func(_ context.Context) (*mvc.View, *test.Page, error) {
-		return view, &test.Model, status.ServiceUnavailableError(test.ErrInternal)
+	world.MVCServer.Get("/hello", mvc.Action[test.Page]{
+		Handle: func(_ context.Context) (*mvc.View, *test.Page, error) {
+			return nil, nil, test.ErrInternal
+		},
+		OnError: func(_ context.Context, err error) (*mvc.View, *mvc.Error) {
+			code := status.Code(err)
+			return view, &mvc.Error{Code: code, Message: status.DefaultMessage(code)}
+		},
 	})
 
 	header := http.Header{}
@@ -109,13 +122,19 @@ func TestRouteRendersErrorView(t *testing.T) {
 			cfg.HTTP.Timeout, cfg.HTTP.Options = tt.timeout, tt.options
 			world := test.NewWorld(t, test.WithWorldTransportConfig(cfg), test.WithWorldHTTP())
 			view := world.MVCServer.NewFullView("views/error.tmpl")
-			world.MVCServer.Get("/timeout", func(ctx context.Context) (*mvc.View, *test.Page, error) {
-				<-ctx.Done()
-				return view, nil, status.ServiceUnavailableError(ctx.Err())
+			world.MVCServer.Get("/timeout", mvc.Action[test.Page]{
+				Handle: func(ctx context.Context) (*mvc.View, *test.Page, error) {
+					meta.Response(ctx).Header().Set(http.ContentLengthKey, "1")
+					<-ctx.Done()
+					return nil, nil, ctx.Err()
+				},
+				OnError: func(_ context.Context, _ error) (*mvc.View, *mvc.Error) {
+					return view, &mvc.Error{Code: http.StatusServiceUnavailable, Message: "http: service unavailable"}
+				},
 			})
 			world.Start()
 
-			res, body, err := world.GetBody(t.Context(), world.PathServerURL("http", "timeout"), http.Header{})
+			res, body, err := world.GetBody(t.Context(), world.PathServerURL("http", "timeout"), http.Header{http.AcceptEncodingKey: {"identity"}})
 			if !tt.wantPage {
 				require.ErrorIs(t, err, io.EOF)
 				return
@@ -125,6 +144,56 @@ func TestRouteRendersErrorView(t *testing.T) {
 			require.Equal(t, http.StatusServiceUnavailable, res.StatusCode)
 			require.Contains(t, body, "<h1>")
 			require.Contains(t, body, "http: service unavailable")
+		})
+	}
+}
+
+func TestRouteLogsErrorHandlerPanic(t *testing.T) {
+	log, capture := newPanicTestLogger(t)
+	filter := telemetry.NewRequestFilter()
+	filter.Exclude(func(req telemetry.Request) bool { return req.Pattern == "GET /quiet" })
+	world := test.NewWorld(t, test.WithWorldHTTP(), test.WithWorldLogger(log), test.WithWorldRequestFilter(filter))
+	routes := []struct {
+		path          string
+		controllerErr error
+	}{
+		{path: "/page", controllerErr: test.ErrFailed},
+		{path: "/quiet", controllerErr: test.ErrFailed},
+		{path: "/recovered", controllerErr: runtime.ConvertRecover("controller failed")},
+	}
+	for _, route := range routes {
+		world.MVCServer.Get(route.path, mvc.Action[test.Page]{
+			Handle: func(context.Context) (*mvc.View, *test.Page, error) {
+				return nil, nil, route.controllerErr
+			},
+			OnError: func(context.Context, error) (*mvc.View, *mvc.Error) {
+				panic("error handler failed")
+			},
+		})
+	}
+	world.Start()
+
+	for _, route := range routes {
+		t.Run(route.path, func(t *testing.T) {
+			res, body, err := world.GetBody(t.Context(), world.PathServerURL("http", route.path), http.Header{})
+			require.NoError(t, err)
+			require.Equal(t, http.StatusInternalServerError, res.StatusCode)
+			require.Equal(t, "http: internal server error", body)
+			requirePanicLog(t, capture, "error handler failed", route.path)
+
+			var accessErrors []error
+			for _, record := range capture.Snapshot() {
+				if record.Message == "http: get "+route.path {
+					err, _ := record.Attrs["error"].Any().(error)
+					accessErrors = append(accessErrors, err)
+				}
+			}
+			if route.path == "/quiet" {
+				require.Empty(t, accessErrors)
+			} else {
+				require.Len(t, accessErrors, 1)
+				require.ErrorIs(t, accessErrors[0], route.controllerErr)
+			}
 		})
 	}
 }
@@ -266,9 +335,12 @@ func TestNewServerRejectsMissingViews(t *testing.T) {
 		Layout:      test.Layout,
 	})
 
-	require.False(t, noFileSystem.Get("/hello", func(_ context.Context) (*mvc.View, *test.Page, error) {
-		return nil, &test.Model, nil
-	}))
+	action := mvc.Action[test.Page]{
+		Handle: func(_ context.Context) (*mvc.View, *test.Page, error) {
+			return nil, &test.Model, nil
+		},
+	}
+	require.False(t, noFileSystem.Get("/hello", action))
 	require.False(t, noFileSystem.NotFound(func(_ context.Context) (*mvc.View, *test.Page) {
 		return nil, nil
 	}))
@@ -282,9 +354,7 @@ func TestNewServerRejectsMissingViews(t *testing.T) {
 		Pool:        test.Pool,
 	})
 
-	require.False(t, noLayout.Get("/hello", func(_ context.Context) (*mvc.View, *test.Page, error) {
-		return nil, &test.Model, nil
-	}))
+	require.False(t, noLayout.Get("/hello", action))
 	require.False(t, noLayout.NotFound(func(_ context.Context) (*mvc.View, *test.Page) {
 		return nil, nil
 	}))

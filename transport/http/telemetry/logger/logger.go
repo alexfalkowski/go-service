@@ -46,9 +46,9 @@ type Handler struct {
 //   - code: HTTP response status code
 //   - error: the request diagnostic error, when present
 //
-// Recovered panics are logged at error level with their original diagnostic error. An aborted committed
-// stream (see [http.ErrAbortHandler]) is the one exception: it still produces the ordinary outcome log line
-// above, not a panic log, since the response was already committed.
+// Recovered panics are logged at error level with their original diagnostic error. If recovery writes
+// a 500 after a handler recorded an earlier error, the ordinary outcome log retains the earlier error.
+// An aborted committed stream (see [http.ErrAbortHandler]) produces only the ordinary outcome log.
 //
 // Log level is derived from the status code:
 //   - 4xx → warn
@@ -85,7 +85,7 @@ func (h *Handler) ServeHTTP(res http.ResponseWriter, req *http.Request, next htt
 	}()
 	if !logOutcome {
 		next(res, req.WithContext(ctx))
-		if err := status.RequestError(ctx); errors.Is(err, runtime.ErrRecovered) {
+		if err := status.RequestPanic(ctx); err != nil {
 			h.logPanic(ctx, attrs, err, time.Since(start).String())
 		}
 
@@ -93,20 +93,18 @@ func (h *Handler) ServeHTTP(res http.ResponseWriter, req *http.Request, next htt
 	}
 
 	m.CaptureMetrics(res, func(res http.ResponseWriter) { next(res, req.WithContext(ctx)) })
-	if err := status.RequestError(ctx); errors.Is(err, runtime.ErrRecovered) {
-		attrs = append(attrs, logger.String(meta.DurationKey, m.Duration.String()), logger.Int(meta.CodeKey, m.Code))
-		h.logPanic(ctx, attrs, err, "")
-		return
+	if err := status.RequestPanic(ctx); err != nil {
+		h.logPanic(ctx, append(attrs, logger.Int(meta.CodeKey, m.Code)), err, m.Duration.String())
+		if errors.Is(status.RequestError(ctx), err) {
+			return
+		}
 	}
 
 	h.logOutcome(ctx, attrs, message, m)
 }
 
 func (h *Handler) logPanic(ctx context.Context, attrs []logger.Attr, err error, duration string) {
-	if duration != "" {
-		attrs = append(attrs, logger.String(meta.DurationKey, duration))
-	}
-
+	attrs = append(attrs, logger.String(meta.DurationKey, duration))
 	h.logger.LogAttrs(ctx, logger.LevelError, logger.NewMessage("http: panic", err), attrs...)
 }
 

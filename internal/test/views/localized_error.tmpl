@@ -1,4 +1,4 @@
 {{ define "content" }}
 <h1>{{ .Localizer.Text "page_title" }}</h1>
-<p data-request-id="{{ .Meta.request_id }}">{{ .Model.Code }} {{ .Model.Message }}</p>
+<p data-request-id="{{ .Meta.request_id }}">{{ .Model.Code }} {{ if eq .Model.Code 503 }}{{ .Localizer.Text .Model.Message }}{{ else }}{{ .Model.Message }}{{ end }}</p>
 {{ end }}

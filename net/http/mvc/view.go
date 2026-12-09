@@ -156,7 +156,10 @@ func (v *View) Render(ctx context.Context, model any) error {
 	buffer := v.pool.Get()
 	defer v.pool.Put(buffer)
 
-	if err := v.render(ctx, buffer, model, nil); err != nil {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := v.render(ctx, buffer, model); err != nil {
 		return err
 	}
 
@@ -164,14 +167,7 @@ func (v *View) Render(ctx context.Context, model any) error {
 	return err
 }
 
-func (v *View) render(ctx context.Context, writer io.Writer, model any, controllerErr error) error {
-	if err := ctx.Err(); err != nil {
-		timeoutPage := errors.Is(err, context.DeadlineExceeded) && errors.Is(controllerErr, context.DeadlineExceeded)
-		if !timeoutPage {
-			return err
-		}
-	}
-
+func (v *View) render(ctx context.Context, writer io.Writer, model any) error {
 	template := &Template{
 		Meta:      meta.Strings(ctx),
 		Model:     model,
@@ -181,31 +177,24 @@ func (v *View) render(ctx context.Context, writer io.Writer, model any, controll
 	return v.template.ExecuteTemplate(writer, v.name, template)
 }
 
-func (s *Server) writeView(ctx context.Context, res http.ResponseWriter, view *View, model any, code int, controllerErr error) {
-	if err := s.renderView(ctx, res, view, model, code, controllerErr); err != nil {
-		res.WriteHeader(status.Code(err))
-	}
-}
-
-func (s *Server) renderView(ctx context.Context, res http.ResponseWriter, view *View, model any, code int, controllerErr error) error {
+func writeView(ctx context.Context, res http.ResponseWriter, buffer *bytes.Buffer, view *View, model any, code int) {
 	if view == nil {
 		status.RecordError(ctx, ErrMissingView)
-		return ErrMissingView
+		writeEmptyResponse(res, http.StatusInternalServerError)
+		return
 	}
 
-	buffer := s.pool.Get()
-	defer s.pool.Put(buffer)
-
-	if err := view.render(ctx, buffer, model, controllerErr); err != nil {
+	if err := view.render(ctx, buffer, model); err != nil {
 		status.RecordError(ctx, err)
-		return err
+		writeEmptyResponse(res, status.Code(err))
+		return
 	}
 
-	writeBuffer(res, code, buffer)
-	return nil
-}
-
-func writeBuffer(res http.ResponseWriter, code int, buffer *bytes.Buffer) {
 	res.WriteHeader(code)
 	_, _ = buffer.WriteTo(res)
+}
+
+func writeEmptyResponse(res http.ResponseWriter, code int) {
+	res.Header().Del(http.ContentLengthKey)
+	res.WriteHeader(code)
 }

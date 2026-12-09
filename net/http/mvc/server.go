@@ -129,51 +129,50 @@ func (s *Server) NotFound[Model any](controller NotFoundController[Model]) bool 
 	return true
 }
 
-// Delete registers an HTTP DELETE route that invokes controller.
-func (s *Server) Delete[Model any](pattern string, controller Controller[Model], opts ...RouteOption) bool {
-	return s.Route(strings.Join(strings.Space, http.MethodDelete, pattern), controller, opts...)
+// Delete registers an HTTP DELETE route for action.
+func (s *Server) Delete[Model any](pattern string, action Action[Model], opts ...RouteOption) bool {
+	return s.Route(strings.Join(strings.Space, http.MethodDelete, pattern), action, opts...)
 }
 
-// Get registers an HTTP GET route that invokes controller.
-func (s *Server) Get[Model any](pattern string, controller Controller[Model], opts ...RouteOption) bool {
-	return s.Route(strings.Join(strings.Space, http.MethodGet, pattern), controller, opts...)
+// Get registers an HTTP GET route for action.
+func (s *Server) Get[Model any](pattern string, action Action[Model], opts ...RouteOption) bool {
+	return s.Route(strings.Join(strings.Space, http.MethodGet, pattern), action, opts...)
 }
 
-// Post registers an HTTP POST route that invokes controller.
-func (s *Server) Post[Model any](pattern string, controller Controller[Model], opts ...RouteOption) bool {
-	return s.Route(strings.Join(strings.Space, http.MethodPost, pattern), controller, opts...)
+// Post registers an HTTP POST route for action.
+func (s *Server) Post[Model any](pattern string, action Action[Model], opts ...RouteOption) bool {
+	return s.Route(strings.Join(strings.Space, http.MethodPost, pattern), action, opts...)
 }
 
-// Put registers an HTTP PUT route that invokes controller.
-func (s *Server) Put[Model any](pattern string, controller Controller[Model], opts ...RouteOption) bool {
-	return s.Route(strings.Join(strings.Space, http.MethodPut, pattern), controller, opts...)
+// Put registers an HTTP PUT route for action.
+func (s *Server) Put[Model any](pattern string, action Action[Model], opts ...RouteOption) bool {
+	return s.Route(strings.Join(strings.Space, http.MethodPut, pattern), action, opts...)
 }
 
-// Patch registers an HTTP PATCH route that invokes controller.
-func (s *Server) Patch[Model any](pattern string, controller Controller[Model], opts ...RouteOption) bool {
-	return s.Route(strings.Join(strings.Space, http.MethodPatch, pattern), controller, opts...)
+// Patch registers an HTTP PATCH route for action.
+func (s *Server) Patch[Model any](pattern string, action Action[Model], opts ...RouteOption) bool {
+	return s.Route(strings.Join(strings.Space, http.MethodPatch, pattern), action, opts...)
 }
 
-// Route registers a handler for pattern that invokes controller and renders the returned view.
+// Route registers an MVC action for pattern and renders its response.
 //
 // It returns false when MVC is not defined (see IsDefined).
 // Options apply MVC route registration policy.
 //
 // The handler sets the response Content-Type to HTML and stores the request and response writer in the
-// request context (via net/http/meta) before invoking the controller.
+// request context (via net/http/meta) before invoking the action.
 //
-// If controller returns an error, the handler renders the returned view using a safe Error model and writes the
-// corresponding status code (see [github.com/alexfalkowski/go-service/v3/net/http/status.Code]) only after rendering succeeds. The raw error remains
-// available as `mvcModelError` metadata for compatibility; templates that render it can expose diagnostic details.
-// If rendering itself fails, the handler writes the render error status instead.
-//
-// If the request deadline has expired and the controller error matches [context.DeadlineExceeded],
-// the handler renders the error view with the request metadata and language preferences.
+// At render entry, an expired request supplies [context.DeadlineExceeded] to the action's error handler.
+// A controller error that already matches [context.DeadlineExceeded] is passed through with its wrapping.
+// A canceled request receives an empty 499 response. Other errors go to the action's error handler when set.
+// If it declines, MVC writes an empty response with the status derived from the error. If template execution
+// fails, MVC writes the render error status.
 //
 // Controller errors and rendering failures are recorded as request-scoped operator diagnostics via
 // [github.com/alexfalkowski/go-service/v3/net/http/status.RecordError], surfaced through the HTTP access log.
-// When more than one error occurs, the first error is retained.
-func (s *Server) Route[Model any](pattern string, controller Controller[Model], opts ...RouteOption) bool {
+// The first error is retained. The error passed to the error handler is also available as raw `mvcModelError`
+// metadata. Use [Error.Message] for client-facing templates.
+func (s *Server) Route[Model any](pattern string, action Action[Model], opts ...RouteOption) bool {
 	if !s.IsDefined() {
 		return false
 	}
@@ -189,24 +188,47 @@ func (s *Server) Route[Model any](pattern string, controller Controller[Model], 
 		ctx := req.Context()
 		ctx = meta.WithRequestResponse(ctx, req, res)
 
-		view, model, err := controller(ctx)
-		if err != nil {
-			status.RecordError(ctx, err)
-
-			code := status.Code(err)
-			message := errors.SafeMessage(err, status.DefaultMessage(code))
-			model := &Error{Code: code, Message: message}
-
-			ctx = meta.WithAttributes(ctx, meta.NewPair("mvcModelError", meta.Error(err)))
-			s.writeView(ctx, res, view, model, model.Code, err)
-			return
-		}
-
-		s.writeView(ctx, res, view, model, http.StatusOK, nil)
+		view, model, err := action.Handle(ctx)
+		s.writeAction(ctx, res, view, model, err, action.OnError)
 	}
 
 	s.router.HandleRoute(pattern, http.HandlerFunc(handler), options.httpOptions()...)
 	return true
+}
+
+func (s *Server) writeAction(ctx context.Context, res http.ResponseWriter, view *View, model any, err error, onError ErrorHandler) {
+	status.RecordError(ctx, err)
+
+	buffer := s.pool.Get()
+	defer s.pool.Put(buffer)
+
+	requestErr := ctx.Err()
+	switch {
+	case errors.Is(requestErr, context.DeadlineExceeded):
+		status.RecordError(ctx, requestErr)
+		if !errors.Is(err, context.DeadlineExceeded) {
+			err = requestErr
+		}
+	case requestErr != nil:
+		status.RecordError(ctx, requestErr)
+		writeEmptyResponse(res, status.Code(requestErr))
+		return
+	}
+
+	if err == nil {
+		writeView(ctx, res, buffer, view, model, http.StatusOK)
+		return
+	}
+
+	if onError != nil {
+		res.Header().Del(http.ContentLengthKey)
+		ctx = meta.WithAttributes(ctx, meta.NewPair("mvcModelError", meta.Error(err)))
+		if view, model := onError(ctx, err); view != nil && model != nil {
+			writeView(ctx, res, buffer, view, model, model.Code)
+			return
+		}
+	}
+	writeEmptyResponse(res, status.Code(err))
 }
 
 func (s *Server) writeNotFound(req *http.Request, res http.ResponseWriter) {
@@ -217,5 +239,12 @@ func (s *Server) writeNotFound(req *http.Request, res http.ResponseWriter) {
 	ctx = meta.WithAttributes(ctx, meta.NewPair("mvcModelError", meta.Error(err)))
 
 	view, model := s.notFoundController(ctx)
-	s.writeView(ctx, res, view, model, http.StatusNotFound, nil)
+	buffer := s.pool.Get()
+	defer s.pool.Put(buffer)
+	if err := ctx.Err(); view != nil && err != nil {
+		status.RecordError(ctx, err)
+		writeEmptyResponse(res, status.Code(err))
+		return
+	}
+	writeView(ctx, res, buffer, view, model, http.StatusNotFound)
 }

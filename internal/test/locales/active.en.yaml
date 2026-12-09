@@ -1,4 +1,5 @@
 page_title: My task list
+request_timed_out: Request timed out
 greeting: Hello, {{.Name}}!
 tasks:
   one: '{{.PluralCount}} task'
