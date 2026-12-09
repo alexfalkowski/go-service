@@ -9,8 +9,9 @@ import (
 	"github.com/alexfalkowski/go-service/v3/context"
 	"github.com/alexfalkowski/go-service/v3/i18n"
 	"github.com/alexfalkowski/go-service/v3/internal/test"
+	"github.com/alexfalkowski/go-service/v3/meta"
 	"github.com/alexfalkowski/go-service/v3/net/http"
-	"github.com/alexfalkowski/go-service/v3/net/http/meta"
+	httpmeta "github.com/alexfalkowski/go-service/v3/net/http/meta"
 	"github.com/alexfalkowski/go-service/v3/net/http/mvc"
 	"github.com/alexfalkowski/go-service/v3/net/http/status"
 	"github.com/stretchr/testify/require"
@@ -134,6 +135,46 @@ func TestRouteLocalizesErrorViews(t *testing.T) {
 			test.RequireResponseBodyContains(t, res, "Meine Aufgabenliste")
 		})
 	}
+
+	t.Run("expired request deadline", func(t *testing.T) {
+		require.True(t, server.Get("/timeout", func(ctx context.Context) (*mvc.View, *test.Page, error) {
+			require.ErrorIs(t, ctx.Err(), context.DeadlineExceeded)
+			return view, nil, status.ServiceUnavailableError(ctx.Err())
+		}))
+
+		ctx := meta.WithAttributes(t.Context(), meta.WithRequestID(meta.String("timeout-request")))
+		ctx, cancel := context.WithTimeout(ctx, 0)
+		defer cancel()
+		req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/timeout", http.NoBody)
+		req.Header.Set(http.AcceptLanguageKey, "de")
+		res := httptest.NewRecorder()
+
+		server.NewHandler(mux).ServeHTTP(res, req)
+
+		require.Equal(t, http.StatusServiceUnavailable, res.Code)
+		require.Equal(t, "de", res.Header().Get(http.ContentLanguageKey))
+		test.RequireResponseBodyContains(t, res, "<h1>Meine Aufgabenliste</h1>")
+		test.RequireResponseBodyContains(t, res, `<p data-request-id="timeout-request">503 http: service unavailable</p>`)
+	})
+
+	t.Run("client disconnect after query deadline", func(t *testing.T) {
+		ctx, disconnect := context.WithCancel(t.Context())
+		defer disconnect()
+		require.True(t, server.Get("/disconnect", func(ctx context.Context) (*mvc.View, *test.Page, error) {
+			queryCtx, cancel := context.WithTimeout(ctx, 0)
+			defer cancel()
+			require.ErrorIs(t, queryCtx.Err(), context.DeadlineExceeded)
+			disconnect()
+			return view, nil, status.ServiceUnavailableError(queryCtx.Err())
+		}))
+		req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/disconnect", http.NoBody)
+		res := httptest.NewRecorder()
+
+		server.NewHandler(mux).ServeHTTP(res, req)
+
+		require.Equal(t, http.StatusClientClosedRequest, res.Code)
+		test.RequireEmptyResponseBody(t, res)
+	})
 }
 
 func TestRouteRejectsLocalizationErrors(t *testing.T) {
@@ -194,7 +235,7 @@ func TestViewRenderLocalizesWithoutRequest(t *testing.T) {
 	})
 	view := server.NewPartialView("views/localized.tmpl")
 	res := httptest.NewRecorder()
-	ctx := meta.WithRequestResponse(mvc.WithLanguage(t.Context(), "de"), nil, res)
+	ctx := httpmeta.WithRequestResponse(mvc.WithLanguage(t.Context(), "de"), nil, res)
 
 	err = view.Render(ctx, &localizedPage{Name: "Alex", Count: 1})
 

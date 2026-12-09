@@ -110,9 +110,9 @@ type ServerParams struct {
 // The server is built using Negroni and composes middleware in this order inside that instrumentation wrapper
 // (first listed runs first):
 //   - metadata extraction/injection, route-pattern resolution, and response headers ([github.com/alexfalkowski/go-service/v3/net/http/meta])
-//   - the unary request timeout from `params.Config.GetTimeout()`; routes marked request- or
-//     response-streaming in `params.RoutePolicy` are exempt and keep their stream-specific lifecycle
-//     controls instead
+//   - the unary request timeout from `params.Config.GetTimeout()` and, when write_timeout is omitted,
+//     a socket write deadline [time.DefaultTimeout] later. Routes marked request- or response-streaming
+//     in `params.RoutePolicy` keep their stream-specific deadlines.
 //   - optional logging ([github.com/alexfalkowski/go-service/v3/transport/http/telemetry/logger]) when `params.Logger` is non-nil
 //   - panic recovery that converts a downstream panic into a safe `500 Internal Server Error` response when the
 //     response has not already been committed
@@ -155,7 +155,8 @@ func NewServer(params ServerParams) (*Server, error) {
 
 	neg := NewChainedHandlers()
 	neg.Use(httpmeta.NewHandler(params.UserAgent, params.Version, params.ID, params.Mux, params.Limit))
-	neg.Use(&timeoutHandler{routePolicy: params.RoutePolicy, timeout: params.Config.GetTimeout()})
+	_, explicitWriteTimeout := params.Config.Options["write_timeout"]
+	neg.Use(&timeoutHandler{routePolicy: params.RoutePolicy, timeout: params.Config.GetTimeout(), defaultWriteTimeout: !explicitWriteTimeout})
 
 	if params.Logger != nil {
 		neg.Use(logger.NewHandler(params.RoutePolicy, params.Logger))
@@ -221,8 +222,9 @@ func (s *Server) GetService() *httpserver.Service {
 }
 
 type timeoutHandler struct {
-	routePolicy *http.RoutePolicy
-	timeout     time.Duration
+	routePolicy         *http.RoutePolicy
+	timeout             time.Duration
+	defaultWriteTimeout bool
 }
 
 func (h *timeoutHandler) ServeHTTP(res http.ResponseWriter, req *http.Request, next http.HandlerFunc) {
@@ -234,6 +236,10 @@ func (h *timeoutHandler) ServeHTTP(res http.ResponseWriter, req *http.Request, n
 	ctx, cancel := context.WithTimeout(req.Context(), h.timeout)
 	defer cancel()
 
+	if h.defaultWriteTimeout {
+		deadline, _ := ctx.Deadline()
+		_ = http.NewResponseController(res).SetWriteDeadline(deadline.Add(time.DefaultTimeout.Duration()))
+	}
 	next(res, req.WithContext(ctx))
 }
 
