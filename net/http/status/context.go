@@ -1,11 +1,16 @@
 package status
 
-import "github.com/alexfalkowski/go-service/v3/context"
+import (
+	"github.com/alexfalkowski/go-service/v3/context"
+	"github.com/alexfalkowski/go-service/v3/errors"
+	"github.com/alexfalkowski/go-service/v3/runtime"
+)
 
 const requestErrorKey = context.Key("http-status-request-error")
 
 type requestError struct {
-	err error
+	err      error
+	panicErr error
 }
 
 // WithRequestError returns a context that captures the request diagnostic error.
@@ -28,12 +33,30 @@ func RequestError(ctx context.Context) error {
 	return state.err
 }
 
+// RequestPanic returns the most recent recorded error that wraps [runtime.ErrRecovered],
+// or nil if the request has no recorded panic.
+func RequestPanic(ctx context.Context) error {
+	state, _ := ctx.Value(requestErrorKey).(*requestError)
+	if state == nil {
+		return nil
+	}
+
+	return state.panicErr
+}
+
 // RecordError captures err for request-scoped operator diagnostics without writing a response.
 //
-// It retains the first error recorded through ctx and does nothing when ctx was not prepared with
-// [WithRequestError].
+// It retains the first error for [RequestError] and the latest recovered panic for [RequestPanic].
+// It does nothing when ctx was not prepared with [WithRequestError].
 func RecordError(ctx context.Context, err error) {
-	if state, _ := ctx.Value(requestErrorKey).(*requestError); state != nil && state.err == nil {
+	state, _ := ctx.Value(requestErrorKey).(*requestError)
+	if err == nil || state == nil {
+		return
+	}
+	if state.err == nil {
 		state.err = err
+	}
+	if errors.Is(err, runtime.ErrRecovered) {
+		state.panicErr = err
 	}
 }

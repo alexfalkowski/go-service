@@ -42,8 +42,10 @@ func BenchmarkMVC(b *testing.B) {
 		world := newHTTPBenchmarkWorld(b)
 		view := world.MVCServer.NewFullView("views/hello.tmpl")
 
-		world.MVCServer.Get("/hello", func(_ context.Context) (*mvc.View, *test.Page, error) {
-			return view, &test.Model, nil
+		world.MVCServer.Get("/hello", mvc.Action[test.Page]{
+			Handle: func(_ context.Context) (*mvc.View, *test.Page, error) {
+				return view, &test.Model, nil
+			},
 		})
 
 		startHTTPBenchmarkWorld(b, world)

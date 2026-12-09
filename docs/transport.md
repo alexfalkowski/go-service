@@ -207,11 +207,45 @@ with `http.route` on the server or with `server.address` and `url.template` or `
 
 ## HTTP MVC errors
 
-When an MVC controller returns an error, `mvc.Server.Route` renders the returned view with a client-safe `mvc.Error` model. The model contains the HTTP status `Code` and safe client-visible `Message`.
+Pass an `mvc.Action` to `Route`, `Get`, `Post`, `Put`, `Patch`, or `Delete`.
+Put the controller function in `Handle` and return its view and model on success.
+On failure, `Handle` can use `return nil, nil, err` because MVC ignores the
+returned view and model.
+To migrate a controller that previously returned an error view, move that view
+selection into `OnError`. The error handler returns a view and a client-safe
+`mvc.Error` containing the HTTP `Code` and `Message` for the response.
 
-When both the request and the controller report a deadline expiry, MVC can still render the error page with the original request metadata and language preferences. If you set `options.write_timeout`, allow enough time for the controller to finish and the page to reach the client.
+```go
+server.Get("/search", mvc.Action[SearchPage]{
+	Handle: search,
+	OnError: func(_ context.Context, err error) (*mvc.View, *mvc.Error) {
+		if errors.Is(err, context.DeadlineExceeded) {
+			return timeoutView, &mvc.Error{
+				Code:    http.StatusServiceUnavailable,
+				Message: "Request timed out",
+			}
+		}
+		return nil, nil
+	},
+})
+```
 
-The raw error string remains available to templates as `mvcModelError` metadata for compatibility. Rendering that metadata can expose diagnostic details, so prefer `.Model.Message` for client-visible error pages.
+Here `search` returns `(*mvc.View, *SearchPage, error)`, and `timeoutView` is
+constructed during route registration. `OnError` can select different views for
+different errors and set response headers through `net/http/meta`. An omitted
+handler or a nil return value uses the status mapped from the error and an empty
+body. MVC clears the controller's `Content-Length` before invoking `OnError`
+and clears any pending length when sending an empty error response.
+
+MVC checks the request context at render entry. A request deadline takes
+precedence over a successful result or an unrelated controller error. An error
+handler can render the timeout view with the original request metadata and
+language preferences. A canceled request receives an empty 499. If you set
+`options.write_timeout`, allow enough time for the controller to finish and the
+page to reach the client.
+
+Use `.Model.Message` for client-visible error text. The `mvcModelError` template
+metadata contains the raw error string and can expose diagnostic details.
 
 ## HTTP MVC assets
 

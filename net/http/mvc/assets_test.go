@@ -80,8 +80,10 @@ func TestStaticAssetsServeFingerprintedCSSAndJavaScript(t *testing.T) {
 	})
 	require.Contains(t, functions, "assetURL")
 	view := server.NewFullView("page.tmpl")
-	require.True(t, server.Get("/logs", func(_ context.Context) (*mvc.View, *test.Page, error) {
-		return view, nil, nil
+	require.True(t, server.Get("/logs", mvc.Action[test.Page]{
+		Handle: func(_ context.Context) (*mvc.View, *test.Page, error) {
+			return view, nil, nil
+		},
 	}))
 
 	// Requests should use the startup snapshot even if the source changes.
