@@ -156,7 +156,7 @@ func (v *View) Render(ctx context.Context, model any) error {
 	buffer := v.pool.Get()
 	defer v.pool.Put(buffer)
 
-	if err := v.render(ctx, buffer, model); err != nil {
+	if err := v.render(ctx, buffer, model, nil); err != nil {
 		return err
 	}
 
@@ -164,9 +164,12 @@ func (v *View) Render(ctx context.Context, model any) error {
 	return err
 }
 
-func (v *View) render(ctx context.Context, writer io.Writer, model any) error {
+func (v *View) render(ctx context.Context, writer io.Writer, model any, controllerErr error) error {
 	if err := ctx.Err(); err != nil {
-		return err
+		timeoutPage := errors.Is(err, context.DeadlineExceeded) && errors.Is(controllerErr, context.DeadlineExceeded)
+		if !timeoutPage {
+			return err
+		}
 	}
 
 	template := &Template{
@@ -178,13 +181,13 @@ func (v *View) render(ctx context.Context, writer io.Writer, model any) error {
 	return v.template.ExecuteTemplate(writer, v.name, template)
 }
 
-func (s *Server) writeView(ctx context.Context, res http.ResponseWriter, view *View, model any, code int) {
-	if err := s.renderView(ctx, res, view, model, code); err != nil {
+func (s *Server) writeView(ctx context.Context, res http.ResponseWriter, view *View, model any, code int, controllerErr error) {
+	if err := s.renderView(ctx, res, view, model, code, controllerErr); err != nil {
 		res.WriteHeader(status.Code(err))
 	}
 }
 
-func (s *Server) renderView(ctx context.Context, res http.ResponseWriter, view *View, model any, code int) error {
+func (s *Server) renderView(ctx context.Context, res http.ResponseWriter, view *View, model any, code int, controllerErr error) error {
 	if view == nil {
 		status.RecordError(ctx, ErrMissingView)
 		return ErrMissingView
@@ -193,7 +196,7 @@ func (s *Server) renderView(ctx context.Context, res http.ResponseWriter, view *
 	buffer := s.pool.Get()
 	defer s.pool.Put(buffer)
 
-	if err := view.render(ctx, buffer, model); err != nil {
+	if err := view.render(ctx, buffer, model, controllerErr); err != nil {
 		status.RecordError(ctx, err)
 		return err
 	}

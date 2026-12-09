@@ -4,13 +4,16 @@ import (
 	"log/slog"
 	"testing"
 
+	"github.com/alexfalkowski/go-service/v3/config/options"
 	"github.com/alexfalkowski/go-service/v3/context"
 	"github.com/alexfalkowski/go-service/v3/internal/test"
+	"github.com/alexfalkowski/go-service/v3/io"
 	"github.com/alexfalkowski/go-service/v3/net/http"
 	"github.com/alexfalkowski/go-service/v3/net/http/media"
 	"github.com/alexfalkowski/go-service/v3/net/http/mvc"
 	"github.com/alexfalkowski/go-service/v3/net/http/status"
 	"github.com/alexfalkowski/go-service/v3/strings"
+	"github.com/alexfalkowski/go-service/v3/time"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/net/html"
 )
@@ -90,6 +93,40 @@ func TestRouteRendersErrorView(t *testing.T) {
 
 	_, err = html.Parse(strings.NewReader(body))
 	require.NoError(t, err)
+
+	for _, tt := range []struct {
+		name     string
+		timeout  time.Duration
+		options  options.Map
+		wantPage bool
+	}{
+		{name: "default deadlines", wantPage: true},
+		{name: "time to write after the request deadline", timeout: 50 * time.Millisecond, options: options.Map{"write_timeout": "1s"}, wantPage: true},
+		{name: "explicit socket deadline", timeout: 50 * time.Millisecond, options: options.Map{"write_timeout": "50ms"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := test.NewInsecureTransportConfig()
+			cfg.HTTP.Timeout, cfg.HTTP.Options = tt.timeout, tt.options
+			world := test.NewWorld(t, test.WithWorldTransportConfig(cfg), test.WithWorldHTTP())
+			view := world.MVCServer.NewFullView("views/error.tmpl")
+			world.MVCServer.Get("/timeout", func(ctx context.Context) (*mvc.View, *test.Page, error) {
+				<-ctx.Done()
+				return view, nil, status.ServiceUnavailableError(ctx.Err())
+			})
+			world.Start()
+
+			res, body, err := world.GetBody(t.Context(), world.PathServerURL("http", "timeout"), http.Header{})
+			if !tt.wantPage {
+				require.ErrorIs(t, err, io.EOF)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, "HTTP/1.1", res.Proto)
+			require.Equal(t, http.StatusServiceUnavailable, res.StatusCode)
+			require.Contains(t, body, "<h1>")
+			require.Contains(t, body, "http: service unavailable")
+		})
+	}
 }
 
 func TestRouteRendersNotFoundView(t *testing.T) {

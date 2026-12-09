@@ -13,8 +13,9 @@ import (
 //   - TLS configuration
 //   - Low-level server options
 //
-// Timeout is a unary request execution budget. Socket and streaming deadlines
-// are configured independently through the low-level options.
+// Timeout is a unary request execution budget. When write_timeout is omitted,
+// non-streaming responses have until [time.DefaultTimeout] after the request deadline to finish writing.
+// An explicit write_timeout sets the socket write limit from the start of the request.
 //
 // This config is typically nested under the top-level `transport.Config` and is used by constructors
 // such as [NewServer] to decide whether the HTTP transport should be wired.

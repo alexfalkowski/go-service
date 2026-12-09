@@ -167,6 +167,9 @@ func (s *Server) Patch[Model any](pattern string, controller Controller[Model], 
 // available as `mvcModelError` metadata for compatibility; templates that render it can expose diagnostic details.
 // If rendering itself fails, the handler writes the render error status instead.
 //
+// If the request deadline has expired and the controller error matches [context.DeadlineExceeded],
+// the handler renders the error view with the request metadata and language preferences.
+//
 // Controller errors and rendering failures are recorded as request-scoped operator diagnostics via
 // [github.com/alexfalkowski/go-service/v3/net/http/status.RecordError], surfaced through the HTTP access log.
 // When more than one error occurs, the first error is retained.
@@ -195,11 +198,11 @@ func (s *Server) Route[Model any](pattern string, controller Controller[Model], 
 			model := &Error{Code: code, Message: message}
 
 			ctx = meta.WithAttributes(ctx, meta.NewPair("mvcModelError", meta.Error(err)))
-			s.writeView(ctx, res, view, model, model.Code)
+			s.writeView(ctx, res, view, model, model.Code, err)
 			return
 		}
 
-		s.writeView(ctx, res, view, model, http.StatusOK)
+		s.writeView(ctx, res, view, model, http.StatusOK, nil)
 	}
 
 	s.router.HandleRoute(pattern, http.HandlerFunc(handler), options.httpOptions()...)
@@ -214,7 +217,5 @@ func (s *Server) writeNotFound(req *http.Request, res http.ResponseWriter) {
 	ctx = meta.WithAttributes(ctx, meta.NewPair("mvcModelError", meta.Error(err)))
 
 	view, model := s.notFoundController(ctx)
-	if err := s.renderView(ctx, res, view, model, http.StatusNotFound); err != nil {
-		res.WriteHeader(status.Code(err))
-	}
+	s.writeView(ctx, res, view, model, http.StatusNotFound, nil)
 }
