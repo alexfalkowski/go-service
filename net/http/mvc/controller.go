@@ -9,7 +9,7 @@ type Action[Model any] struct {
 
 	// OnError optionally selects a response for the failure observed at render entry.
 	// A nil handler uses the default status-only response.
-	OnError ErrorHandler
+	OnError ErrorHandler[Model]
 }
 
 // Controller handles a request and returns the view and model for success.
@@ -17,11 +17,10 @@ type Action[Model any] struct {
 // startup or route registration with [Server.NewFullView], [Server.NewPartialView], or [Server.NewViewPair].
 type Controller[Model any] func(ctx context.Context) (*View, *Model, error)
 
-// ErrorHandler selects a view and client-safe model for a controller error or request deadline.
-// Return a view and a model with an HTTP status code to handle the failure. A nil view
-// or model selects the default status-only response. The handler may set response
-// headers through net/http/meta before MVC writes the status and body.
-type ErrorHandler func(ctx context.Context, err error) (*View, *Error)
+// ErrorHandler selects a view and client-safe response for a controller error or request deadline.
+// A nil view or *Error selects the default status-only response. The handler may set
+// response headers through net/http/meta before MVC writes the status and body.
+type ErrorHandler[Model any] func(ctx context.Context, err error) (*View, *Error[Model])
 
 // NotFoundController returns the view and model used to render an MVC not-found response.
 //

@@ -5,9 +5,11 @@ and carry the same mandatory weight.
 
 - MVC actions bind their controller to an optional error handler. MVC selects
   the failure at render entry so the same handler can choose a view for a
-  controller error or a newly expired request deadline. Handlers supply a
-  client-safe `mvc.Error` model. The `mvcModelError` metadata retains the raw
-  error string for diagnostic use. See [MVC errors](../../transport.md#http-mvc-errors).
+  controller error or a newly expired request deadline. For an `mvc.Action[M]`,
+  handlers supply a client-safe `*mvc.Error[M]` with the HTTP status and an
+  optional page model. Standard error views receive the error response itself
+  when its page model is nil. The `mvcModelError` metadata retains the raw error
+  string for diagnostic use. See [MVC errors](../../transport.md#http-mvc-errors).
 - MVC views should be constructed during startup or route registration so
   missing, unreadable, or malformed templates fail fast before serving traffic.
   Do not flag `mvc.NewFullView`, `mvc.NewPartialView`, or `mvc.NewViewPair`

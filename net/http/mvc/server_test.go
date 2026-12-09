@@ -406,9 +406,9 @@ func TestRouteErrorIncludesSafeModelAndRawMetaInTemplate(t *testing.T) {
 		Handle: func(_ context.Context) (*mvc.View, *test.Page, error) {
 			return nil, nil, io.ErrInvalid
 		},
-		OnError: func(_ context.Context, err error) (*mvc.View, *mvc.Error) {
+		OnError: func(_ context.Context, err error) (*mvc.View, *mvc.Error[test.Page]) {
 			require.ErrorIs(t, err, io.ErrInvalid)
-			return view, &mvc.Error{Code: http.StatusBadRequest, Message: "http: bad request"}
+			return view, &mvc.Error[test.Page]{Code: http.StatusBadRequest, Message: "http: bad request"}
 		},
 	}))
 
@@ -444,7 +444,7 @@ func TestRouteWritesStatusWhenRenderFails(t *testing.T) {
 		Handle: func(_ context.Context) (*mvc.View, *test.Page, error) {
 			return view, &test.Model, nil
 		},
-		OnError: func(_ context.Context, _ error) (*mvc.View, *mvc.Error) {
+		OnError: func(_ context.Context, _ error) (*mvc.View, *mvc.Error[test.Page]) {
 			require.FailNow(t, "template execution failures should use the default render error response")
 			return nil, nil
 		},
@@ -518,9 +518,9 @@ func TestRouteErrorWritesRenderStatusWhenErrorViewFails(t *testing.T) {
 		Handle: func(_ context.Context) (*mvc.View, *test.Page, error) {
 			return nil, nil, status.BadRequestError(io.ErrInvalid)
 		},
-		OnError: func(ctx context.Context, _ error) (*mvc.View, *mvc.Error) {
+		OnError: func(ctx context.Context, _ error) (*mvc.View, *mvc.Error[test.Page]) {
 			meta.Response(ctx).Header().Set(http.ContentLengthKey, "42")
-			return view, &mvc.Error{Code: http.StatusBadRequest}
+			return view, &mvc.Error[test.Page]{Code: http.StatusBadRequest}
 		},
 	}))
 
@@ -552,8 +552,8 @@ func TestNotFoundHandlesNotFound(t *testing.T) {
 		Layout: mvc.NewLayout("views/full.tmpl", "views/partial.tmpl"),
 	})
 
-	require.True(t, server.NotFound(func(_ context.Context) (*mvc.View, *mvc.Error) {
-		return server.NewFullView("views/error.tmpl"), &mvc.Error{
+	require.True(t, server.NotFound(func(_ context.Context) (*mvc.View, *mvc.Error[any]) {
+		return server.NewFullView("views/error.tmpl"), &mvc.Error[any]{
 			Code:    http.StatusNotFound,
 			Message: http.StatusText(http.StatusNotFound),
 		}
@@ -657,8 +657,8 @@ func TestFallbackRendersFallbackTemplate(t *testing.T) {
 				Layout: mvc.NewLayout("views/full.tmpl", "views/partial.tmpl"),
 			})
 
-			require.True(t, server.NotFound(func(_ context.Context) (*mvc.View, *mvc.Error) {
-				return server.NewPartialView("views/error.tmpl"), &mvc.Error{
+			require.True(t, server.NotFound(func(_ context.Context) (*mvc.View, *mvc.Error[any]) {
+				return server.NewPartialView("views/error.tmpl"), &mvc.Error[any]{
 					Code:    http.StatusNotFound,
 					Message: http.StatusText(http.StatusNotFound),
 				}
@@ -706,8 +706,8 @@ func TestNotFoundHandlerAddsVary(t *testing.T) {
 				Layout: mvc.NewLayout("views/full.tmpl", "views/partial.tmpl"),
 			})
 
-			require.True(t, server.NotFound(func(_ context.Context) (*mvc.View, *mvc.Error) {
-				return server.NewFullView("views/error.tmpl"), &mvc.Error{
+			require.True(t, server.NotFound(func(_ context.Context) (*mvc.View, *mvc.Error[any]) {
+				return server.NewFullView("views/error.tmpl"), &mvc.Error[any]{
 					Code:    http.StatusNotFound,
 					Message: http.StatusText(http.StatusNotFound),
 				}
@@ -764,8 +764,8 @@ func TestNotFoundDoesNotReplaceMethodNotAllowed(t *testing.T) {
 		Layout: mvc.NewLayout("views/full.tmpl", "views/partial.tmpl"),
 	})
 
-	require.True(t, server.NotFound(func(_ context.Context) (*mvc.View, *mvc.Error) {
-		return server.NewFullView("views/error.tmpl"), &mvc.Error{Code: http.StatusNotFound}
+	require.True(t, server.NotFound(func(_ context.Context) (*mvc.View, *mvc.Error[any]) {
+		return server.NewFullView("views/error.tmpl"), &mvc.Error[any]{Code: http.StatusNotFound}
 	}))
 	view := server.NewFullView("views/hello.tmpl")
 	require.True(t, server.Get("/hello", mvc.Action[test.Page]{

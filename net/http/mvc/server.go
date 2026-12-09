@@ -171,7 +171,7 @@ func (s *Server) Patch[Model any](pattern string, action Action[Model], opts ...
 // Controller errors and rendering failures are recorded as request-scoped operator diagnostics via
 // [github.com/alexfalkowski/go-service/v3/net/http/status.RecordError], surfaced through the HTTP access log.
 // The first error is retained. The error passed to the error handler is also available as raw `mvcModelError`
-// metadata. Use [Error.Message] for client-facing templates.
+// metadata. Use [Error.Message] for client-facing text in standard error views.
 func (s *Server) Route[Model any](pattern string, action Action[Model], opts ...RouteOption) bool {
 	if !s.IsDefined() {
 		return false
@@ -196,7 +196,7 @@ func (s *Server) Route[Model any](pattern string, action Action[Model], opts ...
 	return true
 }
 
-func (s *Server) writeAction(ctx context.Context, res http.ResponseWriter, view *View, model any, err error, onError ErrorHandler) {
+func (s *Server) writeAction[Model any](ctx context.Context, res http.ResponseWriter, view *View, model *Model, err error, onError ErrorHandler[Model]) {
 	status.RecordError(ctx, err)
 
 	buffer := s.pool.Get()
@@ -223,8 +223,12 @@ func (s *Server) writeAction(ctx context.Context, res http.ResponseWriter, view 
 	if onError != nil {
 		res.Header().Del(http.ContentLengthKey)
 		ctx = meta.WithAttributes(ctx, meta.NewPair("mvcModelError", meta.Error(err)))
-		if view, model := onError(ctx, err); view != nil && model != nil {
-			writeView(ctx, res, buffer, view, model, model.Code)
+		if view, response := onError(ctx, err); view != nil && response != nil {
+			var errorModel any = response
+			if response.Model != nil {
+				errorModel = response.Model
+			}
+			writeView(ctx, res, buffer, view, errorModel, response.Code)
 			return
 		}
 	}

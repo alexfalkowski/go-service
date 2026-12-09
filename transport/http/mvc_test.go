@@ -87,9 +87,9 @@ func TestRouteRendersErrorView(t *testing.T) {
 		Handle: func(_ context.Context) (*mvc.View, *test.Page, error) {
 			return nil, nil, test.ErrInternal
 		},
-		OnError: func(_ context.Context, err error) (*mvc.View, *mvc.Error) {
+		OnError: func(_ context.Context, err error) (*mvc.View, *mvc.Error[test.Page]) {
 			code := status.Code(err)
-			return view, &mvc.Error{Code: code, Message: status.DefaultMessage(code)}
+			return view, &mvc.Error[test.Page]{Code: code, Message: status.DefaultMessage(code)}
 		},
 	})
 
@@ -128,8 +128,8 @@ func TestRouteRendersErrorView(t *testing.T) {
 					<-ctx.Done()
 					return nil, nil, ctx.Err()
 				},
-				OnError: func(_ context.Context, _ error) (*mvc.View, *mvc.Error) {
-					return view, &mvc.Error{Code: http.StatusServiceUnavailable, Message: "http: service unavailable"}
+				OnError: func(_ context.Context, _ error) (*mvc.View, *mvc.Error[test.Page]) {
+					return view, &mvc.Error[test.Page]{Code: http.StatusServiceUnavailable, Message: "http: service unavailable"}
 				},
 			})
 			world.Start()
@@ -166,7 +166,7 @@ func TestRouteLogsErrorHandlerPanic(t *testing.T) {
 			Handle: func(context.Context) (*mvc.View, *test.Page, error) {
 				return nil, nil, route.controllerErr
 			},
-			OnError: func(context.Context, error) (*mvc.View, *mvc.Error) {
+			OnError: func(context.Context, error) (*mvc.View, *mvc.Error[test.Page]) {
 				panic("error handler failed")
 			},
 		})
@@ -202,8 +202,8 @@ func TestRouteRendersNotFoundView(t *testing.T) {
 	world := test.NewStartedWorld(t, test.WithWorldTelemetry("otlp"), test.WithWorldHTTP())
 
 	view := world.MVCServer.NewFullView("views/error.tmpl")
-	require.True(t, world.MVCServer.NotFound(func(_ context.Context) (*mvc.View, *mvc.Error) {
-		return view, &mvc.Error{Code: http.StatusNotFound, Message: http.StatusText(http.StatusNotFound)}
+	require.True(t, world.MVCServer.NotFound(func(_ context.Context) (*mvc.View, *mvc.Error[any]) {
+		return view, &mvc.Error[any]{Code: http.StatusNotFound, Message: http.StatusText(http.StatusNotFound)}
 	}))
 
 	header := http.Header{}
@@ -226,8 +226,8 @@ func TestNotFoundUsesContentFallbackWithoutHTMLAccept(t *testing.T) {
 	world := test.NewStartedWorld(t, test.WithWorldTelemetry("otlp"), test.WithWorldHTTP())
 
 	view := world.MVCServer.NewFullView("views/error.tmpl")
-	require.True(t, world.MVCServer.NotFound(func(_ context.Context) (*mvc.View, *mvc.Error) {
-		return view, &mvc.Error{Code: http.StatusNotFound, Message: http.StatusText(http.StatusNotFound)}
+	require.True(t, world.MVCServer.NotFound(func(_ context.Context) (*mvc.View, *mvc.Error[any]) {
+		return view, &mvc.Error[any]{Code: http.StatusNotFound, Message: http.StatusText(http.StatusNotFound)}
 	}))
 
 	header := http.Header{}
@@ -246,8 +246,8 @@ func TestNotFoundHandlesHTMXRequest(t *testing.T) {
 	world := test.NewStartedWorld(t, test.WithWorldTelemetry("otlp"), test.WithWorldHTTP())
 
 	view := world.MVCServer.NewPartialView("views/error.tmpl")
-	require.True(t, world.MVCServer.NotFound(func(_ context.Context) (*mvc.View, *mvc.Error) {
-		return view, &mvc.Error{Code: http.StatusNotFound, Message: http.StatusText(http.StatusNotFound)}
+	require.True(t, world.MVCServer.NotFound(func(_ context.Context) (*mvc.View, *mvc.Error[any]) {
+		return view, &mvc.Error[any]{Code: http.StatusNotFound, Message: http.StatusText(http.StatusNotFound)}
 	}))
 
 	header := http.Header{}
