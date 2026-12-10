@@ -159,7 +159,7 @@ func (v *View) Render(ctx context.Context, model any) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := v.render(ctx, buffer, model); err != nil {
+	if err := v.render(ctx, buffer, &Template{Model: model}); err != nil {
 		return err
 	}
 
@@ -167,24 +167,20 @@ func (v *View) Render(ctx context.Context, model any) error {
 	return err
 }
 
-func (v *View) render(ctx context.Context, writer io.Writer, model any) error {
-	template := &Template{
-		Meta:      meta.Strings(ctx),
-		Model:     model,
-		Localizer: v.localizer(ctx),
-	}
-
+func (v *View) render(ctx context.Context, writer io.Writer, template *Template) error {
+	template.Meta = meta.Strings(ctx)
+	template.Localizer = v.localizer(ctx)
 	return v.template.ExecuteTemplate(writer, v.name, template)
 }
 
-func writeView(ctx context.Context, res http.ResponseWriter, buffer *bytes.Buffer, view *View, model any, code int) {
+func writeView(ctx context.Context, res http.ResponseWriter, buffer *bytes.Buffer, view *View, template *Template, code int) {
 	if view == nil {
 		status.RecordError(ctx, ErrMissingView)
 		writeEmptyResponse(res, http.StatusInternalServerError)
 		return
 	}
 
-	if err := view.render(ctx, buffer, model); err != nil {
+	if err := view.render(ctx, buffer, template); err != nil {
 		status.RecordError(ctx, err)
 		writeEmptyResponse(res, status.Code(err))
 		return

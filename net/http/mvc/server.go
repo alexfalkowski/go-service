@@ -162,16 +162,15 @@ func (s *Server) Patch[Model any](pattern string, action Action[Model], opts ...
 // The handler sets the response Content-Type to HTML and stores the request and response writer in the
 // request context (via net/http/meta) before invoking the action.
 //
-// At render entry, an expired request supplies [context.DeadlineExceeded] to the action's error handler.
+// At render entry, an expired request supplies [context.DeadlineExceeded] to [Action.OnFailure].
 // A controller error that already matches [context.DeadlineExceeded] is passed through with its wrapping.
-// A canceled request receives an empty 499 response. Other errors go to the action's error handler when set.
-// If it declines, MVC writes an empty response with the status derived from the error. If template execution
-// fails, MVC writes the render error status.
+// A canceled request receives an empty 499 response. Other failures invoke the handler once, when configured,
+// with a [Failure] carrying the controller's view and model. If the handler declines, MVC writes an empty
+// response with the status derived from the error. If template execution fails, MVC writes the render error status.
 //
 // Controller errors and rendering failures are recorded as request-scoped operator diagnostics via
 // [github.com/alexfalkowski/go-service/v3/net/http/status.RecordError], surfaced through the HTTP access log.
-// The first error is retained. The error passed to the error handler is also available as raw `mvcModelError`
-// metadata. Use [Error.Message] for client-facing text in standard error views.
+// The first error is retained. Use [Template.Error] for the client-facing details selected by the handler.
 func (s *Server) Route[Model any](pattern string, action Action[Model], opts ...RouteOption) bool {
 	if !s.IsDefined() {
 		return false
@@ -189,14 +188,14 @@ func (s *Server) Route[Model any](pattern string, action Action[Model], opts ...
 		ctx = meta.WithRequestResponse(ctx, req, res)
 
 		view, model, err := action.Handle(ctx)
-		s.writeAction(ctx, res, view, model, err, action.OnError)
+		s.writeAction(ctx, res, view, model, err, action.OnFailure)
 	}
 
 	s.router.HandleRoute(pattern, http.HandlerFunc(handler), options.httpOptions()...)
 	return true
 }
 
-func (s *Server) writeAction[Model any](ctx context.Context, res http.ResponseWriter, view *View, model *Model, err error, onError ErrorHandler[Model]) {
+func (s *Server) writeAction[Model any](ctx context.Context, res http.ResponseWriter, view *View, model *Model, err error, onFailure FailureHandler[Model]) {
 	status.RecordError(ctx, err)
 
 	buffer := s.pool.Get()
@@ -216,19 +215,22 @@ func (s *Server) writeAction[Model any](ctx context.Context, res http.ResponseWr
 	}
 
 	if err == nil {
-		writeView(ctx, res, buffer, view, model, http.StatusOK)
+		writeView(ctx, res, buffer, view, &Template{Model: model}, http.StatusOK)
 		return
 	}
 
-	if onError != nil {
+	if onFailure != nil {
 		res.Header().Del(http.ContentLengthKey)
-		ctx = meta.WithAttributes(ctx, meta.NewPair("mvcModelError", meta.Error(err)))
-		if view, response := onError(ctx, err); view != nil && response != nil {
-			var errorModel any = response
-			if response.Model != nil {
-				errorModel = response.Model
+		failure := Failure[Model]{View: view, Model: model, Err: err}
+		if failureView, response := onFailure(ctx, failure); failureView != nil && response != nil {
+			template := &Template{
+				Model: response,
+				Error: &TemplateError{Code: response.Code, Message: response.Message},
 			}
-			writeView(ctx, res, buffer, view, errorModel, response.Code)
+			if response.Model != nil {
+				template.Model = response.Model
+			}
+			writeView(ctx, res, buffer, failureView, template, response.Code)
 			return
 		}
 	}
@@ -250,5 +252,5 @@ func (s *Server) writeNotFound(req *http.Request, res http.ResponseWriter) {
 		writeEmptyResponse(res, status.Code(err))
 		return
 	}
-	writeView(ctx, res, buffer, view, model, http.StatusNotFound)
+	writeView(ctx, res, buffer, view, &Template{Model: model}, http.StatusNotFound)
 }

@@ -38,11 +38,13 @@
 //
 // # Error views
 //
-// [Action.OnError] can select a view for a controller error or request deadline.
-// It returns an [Error] with the HTTP status and an optional page model of the
-// same type used by [Action.Handle]. The selected view receives the page model
-// as [Template.Model] when supplied, or the error response itself when the page
-// model is nil. Standard error views can read .Model.Code and .Model.Message.
+// [Action.OnFailure] can select a view for a controller error or request deadline.
+// It receives a [Failure] with the controller's view and model. It returns an
+// [Error] with the HTTP status, a client-safe message, and an optional page model.
+// The selected view reads the status and message through [Template.Error].
+// [Template.Model] holds the chosen page model, or the error response itself
+// when the page model is nil. Standard error views can read .Model.Code and
+// .Model.Message in that case.
 //
 // # Static assets
 //

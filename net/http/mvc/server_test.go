@@ -387,7 +387,7 @@ func TestLayoutNamesFindsConfiguredLayouts(t *testing.T) {
 	require.Equal(t, "partial.tmpl", layout.PartialName())
 }
 
-func TestRouteErrorIncludesSafeModelAndRawMetaInTemplate(t *testing.T) {
+func TestRouteFailureRendersSafeDetailsAndRecordsRawError(t *testing.T) {
 	mux := http.NewServeMux()
 	server := mvc.NewServer(mvc.ServerParams{
 		Router:      newTestRouter(mux),
@@ -395,7 +395,8 @@ func TestRouteErrorIncludesSafeModelAndRawMetaInTemplate(t *testing.T) {
 		FileSystem: fstest.MapFS{
 			"views/full.tmpl":    &fstest.MapFile{Data: []byte(`{{ block "content" . }}{{ end }}`)},
 			"views/partial.tmpl": &fstest.MapFile{Data: []byte(`{{ block "content" . }}{{ end }}`)},
-			"views/error.tmpl":   &fstest.MapFile{Data: []byte(`{{ define "content" }}{{ .Model.Code }} {{ .Model.Message }} {{ index .Meta "mvcModelError" }}{{ end }}`)},
+			"views/error.tmpl": &fstest.MapFile{Data: []byte(`{{ define "content" }}{{ .Error.Code }} {{ .Error.Message }}` +
+				` ({{ .Model.Code }} {{ .Model.Message }}) {{ index .Meta "mvcModelError" }}{{ end }}`)},
 		},
 		Pool:   test.Pool,
 		Layout: mvc.NewLayout("views/full.tmpl", "views/partial.tmpl"),
@@ -406,8 +407,10 @@ func TestRouteErrorIncludesSafeModelAndRawMetaInTemplate(t *testing.T) {
 		Handle: func(_ context.Context) (*mvc.View, *test.Page, error) {
 			return nil, nil, io.ErrInvalid
 		},
-		OnError: func(_ context.Context, err error) (*mvc.View, *mvc.Error[test.Page]) {
-			require.ErrorIs(t, err, io.ErrInvalid)
+		OnFailure: func(_ context.Context, failure mvc.Failure[test.Page]) (*mvc.View, *mvc.Error[test.Page]) {
+			require.Nil(t, failure.View)
+			require.Nil(t, failure.Model)
+			require.ErrorIs(t, failure.Err, io.ErrInvalid)
 			return view, &mvc.Error[test.Page]{Code: http.StatusBadRequest, Message: "http: bad request"}
 		},
 	}))
@@ -421,7 +424,8 @@ func TestRouteErrorIncludesSafeModelAndRawMetaInTemplate(t *testing.T) {
 	mux.ServeHTTP(res, req)
 
 	require.Equal(t, http.StatusBadRequest, res.Code)
-	test.RequireResponseBodyContains(t, res, "400 http: bad request invalid argument")
+	test.RequireResponseBodyContains(t, res, "400 http: bad request (400 http: bad request)")
+	test.RequireResponseBodyNotContains(t, res, io.ErrInvalid.Error())
 	require.ErrorIs(t, status.RequestError(ctx), io.ErrInvalid)
 }
 
@@ -444,7 +448,7 @@ func TestRouteWritesStatusWhenRenderFails(t *testing.T) {
 		Handle: func(_ context.Context) (*mvc.View, *test.Page, error) {
 			return view, &test.Model, nil
 		},
-		OnError: func(_ context.Context, _ error) (*mvc.View, *mvc.Error[test.Page]) {
+		OnFailure: func(context.Context, mvc.Failure[test.Page]) (*mvc.View, *mvc.Error[test.Page]) {
 			require.FailNow(t, "template execution failures should use the default render error response")
 			return nil, nil
 		},
@@ -518,7 +522,7 @@ func TestRouteErrorWritesRenderStatusWhenErrorViewFails(t *testing.T) {
 		Handle: func(_ context.Context) (*mvc.View, *test.Page, error) {
 			return nil, nil, status.BadRequestError(io.ErrInvalid)
 		},
-		OnError: func(ctx context.Context, _ error) (*mvc.View, *mvc.Error[test.Page]) {
+		OnFailure: func(ctx context.Context, _ mvc.Failure[test.Page]) (*mvc.View, *mvc.Error[test.Page]) {
 			meta.Response(ctx).Header().Set(http.ContentLengthKey, "42")
 			return view, &mvc.Error[test.Page]{Code: http.StatusBadRequest}
 		},

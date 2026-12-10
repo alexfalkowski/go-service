@@ -1,5 +1,8 @@
 {{ define "content" }}
 <h1>{{ .Model.Title | quote }}</h1>
+{{ with .Error }}
+    <p role="alert">{{ .Code }} {{ $.Localizer.Text .Message }}</p>
+{{ end }}
 <ul>
     {{ range .Model.Todos }}
         {{ if .Done }}

@@ -87,8 +87,8 @@ func TestRouteRendersErrorView(t *testing.T) {
 		Handle: func(_ context.Context) (*mvc.View, *test.Page, error) {
 			return nil, nil, test.ErrInternal
 		},
-		OnError: func(_ context.Context, err error) (*mvc.View, *mvc.Error[test.Page]) {
-			code := status.Code(err)
+		OnFailure: func(_ context.Context, failure mvc.Failure[test.Page]) (*mvc.View, *mvc.Error[test.Page]) {
+			code := status.Code(failure.Err)
 			return view, &mvc.Error[test.Page]{Code: code, Message: status.DefaultMessage(code)}
 		},
 	})
@@ -128,7 +128,7 @@ func TestRouteRendersErrorView(t *testing.T) {
 					<-ctx.Done()
 					return nil, nil, ctx.Err()
 				},
-				OnError: func(_ context.Context, _ error) (*mvc.View, *mvc.Error[test.Page]) {
+				OnFailure: func(context.Context, mvc.Failure[test.Page]) (*mvc.View, *mvc.Error[test.Page]) {
 					return view, &mvc.Error[test.Page]{Code: http.StatusServiceUnavailable, Message: "http: service unavailable"}
 				},
 			})
@@ -148,7 +148,7 @@ func TestRouteRendersErrorView(t *testing.T) {
 	}
 }
 
-func TestRouteLogsErrorHandlerPanic(t *testing.T) {
+func TestRouteLogsFailureHandlerPanic(t *testing.T) {
 	log, capture := newPanicTestLogger(t)
 	filter := telemetry.NewRequestFilter()
 	filter.Exclude(func(req telemetry.Request) bool { return req.Pattern == "GET /quiet" })
@@ -166,7 +166,7 @@ func TestRouteLogsErrorHandlerPanic(t *testing.T) {
 			Handle: func(context.Context) (*mvc.View, *test.Page, error) {
 				return nil, nil, route.controllerErr
 			},
-			OnError: func(context.Context, error) (*mvc.View, *mvc.Error[test.Page]) {
+			OnFailure: func(context.Context, mvc.Failure[test.Page]) (*mvc.View, *mvc.Error[test.Page]) {
 				panic("error handler failed")
 			},
 		})
