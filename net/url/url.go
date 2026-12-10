@@ -48,7 +48,7 @@ func ParseQuery(query string) (Values, error) {
 
 // JoinPath returns a URL string with the provided path elements joined to base.
 func JoinPath(base string, elem ...string) (string, error) {
-	return url.JoinPath(base, elem...)
+	return url.JoinPath(base, elem...) //nolint:gosec
 }
 
 // PathEscape wraps [net/url.PathEscape] to escape a single URL path segment.
