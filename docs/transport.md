@@ -208,24 +208,23 @@ with `http.route` on the server or with `server.address` and `url.template` or `
 ## HTTP MVC errors
 
 Pass an `mvc.Action` to `Route`, `Get`, `Post`, `Put`, `Patch`, or `Delete`.
-Put the controller function in `Handle` and return its view and model on success.
-On failure, `Handle` can use `return nil, nil, err` because MVC ignores the
-returned view and model.
-To migrate a controller that previously returned an error view, move that view
-selection into `OnError`. For an `mvc.Action[M]`, the handler returns a view and
-a client-safe `*mvc.Error[M]`. MVC sends `Error.Code` as the HTTP status and
-passes `Error.Model` to the template as `.Model` when it is set.
+Put the controller function in `Handle`. It can return a view and model
+alongside an error so `OnFailure` can reuse them. For an `mvc.Action[M]`, the
+failure handler receives `mvc.Failure[M]` and returns a view and a client-safe
+`*mvc.Error[M]`. MVC sends `Error.Code` as the HTTP status and lets the
+template display `.Error.Code` and `.Error.Message` alongside its page model.
+`.Error` is nil on success.
 
 ```go
 server.Get("/search", mvc.Action[SearchPage]{
 	Handle: search,
-	OnError: func(ctx context.Context, err error) (*mvc.View, *mvc.Error[SearchPage]) {
-		if errors.Is(err, context.DeadlineExceeded) {
-			return fullView, &mvc.Error[SearchPage]{
-				Code: http.StatusServiceUnavailable,
-				Model: &SearchPage{
-					Query: meta.Request(ctx).URL.Query().Get("q"),
-				},
+	OnFailure: func(_ context.Context, failure mvc.Failure[SearchPage]) (*mvc.View, *mvc.Error[SearchPage]) {
+		if errors.Is(failure.Err, context.DeadlineExceeded) && failure.View != nil && failure.Model != nil {
+			failure.Model.Results = nil
+			return failure.View, &mvc.Error[SearchPage]{
+				Code:    http.StatusServiceUnavailable,
+				Message: "The search timed out. Try again.",
+				Model:   failure.Model,
 			}
 		}
 		return nil, nil
@@ -233,22 +232,20 @@ server.Get("/search", mvc.Action[SearchPage]{
 })
 ```
 
-Here `search` returns `(*mvc.View, *SearchPage, error)`, and `fullView` is the
-normal search view constructed during route registration. The timeout response
-renders the selected query with no results and sends HTTP 503. `meta` is the
-`net/http/meta` package.
+Here `search` binds the query to `SearchPage` before fetching results and
+returns `(*mvc.View, *SearchPage, error)`. The timeout response renders the
+selected query with no results and sends HTTP 503. In the view, render the
+message inside `{{ with .Error }}` so it appears only on a failure response.
 
 For a standard error view, leave `Error.Model` nil. MVC then passes the
 `*mvc.Error[M]` itself as `.Model`, so the template can read `.Model.Code` and
-`.Model.Message`. Update existing `OnError` callbacks to use the action's model
-type as the type argument, including callbacks that only set `Code` and
-`Message`. A `NotFound` controller that uses `mvc.Error` as its template model
-can use `*mvc.Error[any]`.
+`.Model.Message`. A `NotFound` controller that uses `mvc.Error` as its
+template model can use `*mvc.Error[any]`.
 
-`OnError` can select different views for different errors and set response
+`OnFailure` can select different views for different errors and set response
 headers through `net/http/meta`. If the handler is omitted or returns a nil view
 or error response, MVC sends the status mapped from the error and an empty body.
-MVC clears the controller's `Content-Length` before invoking `OnError` and
+MVC clears the controller's `Content-Length` before invoking `OnFailure` and
 clears any pending length when sending an empty error response.
 
 MVC checks the request context at render entry. A request deadline takes
@@ -258,8 +255,11 @@ language preferences. A canceled request receives an empty 499. If you set
 `options.write_timeout`, allow enough time for the controller to finish and the
 page to reach the client.
 
-Use client-safe text in the view model. The `mvcModelError` template metadata
-contains the raw error string and can expose diagnostic details.
+To migrate from `OnError`, use `OnFailure` and replace the `err` parameter
+with `mvc.Failure[M]`. Read the error from `failure.Err`. Replace references
+to `mvc.ErrorHandler[M]` with `mvc.FailureHandler[M]`. Templates that used
+`mvcModelError` for action failures should display `.Error.Message`. MVC
+records raw errors in request diagnostics.
 
 ## HTTP MVC assets
 
