@@ -2,7 +2,6 @@ package mvc
 
 import (
 	"html/template"
-	"path"
 
 	"github.com/alexfalkowski/go-service/v3/bytes"
 	"github.com/alexfalkowski/go-service/v3/context"
@@ -12,66 +11,14 @@ import (
 	"github.com/alexfalkowski/go-service/v3/meta"
 	"github.com/alexfalkowski/go-service/v3/net/http"
 	httpmeta "github.com/alexfalkowski/go-service/v3/net/http/meta"
+	"github.com/alexfalkowski/go-service/v3/net/http/mvc/internal/templates"
 	"github.com/alexfalkowski/go-service/v3/net/http/status"
 	"github.com/alexfalkowski/go-service/v3/runtime"
-	"github.com/alexfalkowski/go-service/v3/slices"
-	"github.com/alexfalkowski/go-service/v3/strings"
 	"github.com/alexfalkowski/go-sync"
 )
 
 // ErrMissingView is returned when MVC rendering is requested without a view.
 var ErrMissingView = errors.New("mvc: missing view")
-
-// NewLayout configures the full-page and partial layout files.
-//
-// Each view parses its layout first, any additional template files in the given
-// order, and the view file last. This lets views override named template
-// definitions from earlier files. All paths refer to the configured filesystem.
-func NewLayout(full, partial string, templates ...string) *Layout {
-	return &Layout{full: full, partial: partial, templates: slices.Clone(templates)}
-}
-
-// Layout defines the base templates used to render full and partial views.
-type Layout struct {
-	full      string
-	partial   string
-	templates []string
-}
-
-// Full returns the configured full layout template name/path.
-func (l *Layout) Full() string {
-	return l.full
-}
-
-// Partial returns the configured partial layout template name/path.
-func (l *Layout) Partial() string {
-	return l.partial
-}
-
-// FullName returns the base file name of the full layout template.
-func (l *Layout) FullName() string {
-	return l.name(l.full)
-}
-
-// PartialName returns the base file name of the partial layout template.
-func (l *Layout) PartialName() string {
-	return l.name(l.partial)
-}
-
-// IsValid reports whether l is non-nil and both layout template names are set.
-//
-// MVC is considered "defined" only when a filesystem is registered and the layout is valid.
-func (l *Layout) IsValid() bool {
-	if l == nil {
-		return false
-	}
-
-	return !strings.IsEmpty(l.full) && !strings.IsEmpty(l.partial)
-}
-
-func (l *Layout) name(name string) string {
-	return path.Base(name)
-}
 
 // NewViewPair returns a full and partial View pair for name.
 //
@@ -100,26 +47,10 @@ func (s *Server) NewPartialView(name string) *View {
 }
 
 func (s *Server) newView(layoutName, name string) *View {
-	tmpl := template.New(layoutName).Funcs(s.fmap)
-	s.parseTemplate(tmpl, layoutName)
-	for _, file := range s.layout.templates {
-		s.parseTemplate(tmpl, file)
-	}
-	s.parseTemplate(tmpl, name)
+	tmpl, err := templates.Parse(s.fileSystem, s.fmap, layoutName, name, s.layout.templates)
+	runtime.Must(err)
 
 	return &View{name: layoutName, template: tmpl, pool: s.pool, catalog: s.catalog}
-}
-
-func (s *Server) parseTemplate(tmpl *template.Template, name string) {
-	data, err := io.ReadFile(s.fileSystem, name)
-	runtime.Must(err)
-
-	// New with the layout's own name would detach the root used for rendering.
-	if name != tmpl.Name() {
-		tmpl = tmpl.New(name)
-	}
-	_, err = tmpl.Parse(string(data))
-	runtime.Must(err)
 }
 
 // View renders an HTML template.

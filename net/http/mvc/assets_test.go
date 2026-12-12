@@ -15,6 +15,7 @@ import (
 	"github.com/alexfalkowski/go-service/v3/net/http"
 	"github.com/alexfalkowski/go-service/v3/net/http/meta"
 	"github.com/alexfalkowski/go-service/v3/net/http/mvc"
+	"github.com/alexfalkowski/go-service/v3/strings"
 	"github.com/stretchr/testify/require"
 )
 
@@ -45,10 +46,7 @@ func TestNewServerAppliesAssetAuthenticationOptions(t *testing.T) {
 				Assets:      assets,
 			})
 
-			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/assets/robots.txt", http.NoBody)
-			res := httptest.NewRecorder()
-			mux.ServeHTTP(res, req)
-
+			req, res := serveGet(t.Context(), mux, "/assets/robots.txt")
 			require.Equal(t, http.StatusOK, res.Code)
 			require.Equal(t, scenario.unauthenticated, policy.IsUnauthenticated(req))
 			require.Empty(t, res.Header().Get("Cache-Control"))
@@ -64,21 +62,21 @@ func TestStaticAssetsServeFingerprintedCSSAndJavaScript(t *testing.T) {
 		{Name: "logs.js", Manifest: "scripts/logs.tmpl"},
 		{Name: "logs.css", Manifest: "styles/logs.tmpl"},
 		{Name: "print.css", File: "styles/base.css"},
+		{Name: "site.js", EntryPoint: "assets/scripts/site.js"},
+		{Name: "reports.js", EntryPoint: "reports/entry.js"},
 	}, mvc.WithStaticUnauthenticated(), mvc.WithCacheControl(cacheControl))
 	require.NoError(t, err)
 
 	mux := http.NewServeMux()
 	policy := http.NewRoutePolicy()
-	functions := template.FuncMap{}
 	server := mvc.NewServer(mvc.ServerParams{
 		Router:      http.NewRouter(mux, policy),
-		FunctionMap: functions,
+		FunctionMap: template.FuncMap{},
 		FileSystem:  files,
 		Pool:        test.Pool,
 		Layout:      mvc.NewLayout("layout.tmpl", "layout.tmpl"),
 		Assets:      assets,
 	})
-	require.Contains(t, functions, "assetURL")
 	view := server.NewFullView("page.tmpl")
 	require.True(t, server.Get("/logs", mvc.Action[test.Page]{
 		Handle: func(_ context.Context) (*mvc.View, *test.Page, error) {
@@ -88,42 +86,54 @@ func TestStaticAssetsServeFingerprintedCSSAndJavaScript(t *testing.T) {
 
 	// Requests should use the startup snapshot even if the source changes.
 	files["styles/base.css"].Data[0] = 'B'
+	files["scripts/label.js"].Data = []byte(`export const label = "changed";`)
 
-	get := func(ctx context.Context, url string) (*http.Request, *httptest.ResponseRecorder) {
-		req := httptest.NewRequestWithContext(ctx, http.MethodGet, url, http.NoBody)
-		res := httptest.NewRecorder()
-		mux.ServeHTTP(res, req)
-		return req, res
-	}
-
-	_, page := get(t.Context(), "/logs")
+	_, page := serveGet(t.Context(), mux, "/logs")
 	require.Equal(t, http.StatusOK, page.Code, "rendering the asset URLs")
 
 	for _, scenario := range []struct {
-		name        string
-		content     string
-		contentType string
+		name, content, contentType string
+		bundled                    bool
 	}{
-		{"logs.js", "const label = '{{ready}}';\nconsole.log(label);\n", "javascript"},
-		{"logs.css", "p { color: red; }\np { color: blue; }\n", "text/css"},
-		{"print.css", "p { color: red; }\n", "text/css"},
+		{"logs.js", "const label = '{{ready}}';\nconsole.log(label);\n", "javascript", false},
+		{"logs.css", "p { color: red; }\np { color: blue; }\n", "text/css", false},
+		{"print.css", "p { color: red; }\n", "text/css", false},
+		{"site.js", `"embedded label"`, "javascript", true},
+		{"reports.js", `console.log(void 0, "reports ready")`, "javascript", true},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
-			url := fmt.Sprintf("/assets/%s?v=%x", scenario.name, sha256.Sum256([]byte(scenario.content)))
-			test.RequireResponseBodyContains(t, page, `="`+url+`"`)
-
-			req, res := get(t.Context(), url)
+			route := "/assets/" + scenario.name
+			_, res := serveGet(t.Context(), mux, route)
 			require.Equal(t, http.StatusOK, res.Code)
-			test.RequireResponseBody(t, res, scenario.content)
-			require.Contains(t, res.Header().Get(http.ContentTypeKey), scenario.contentType)
-			require.Equal(t, strconv.Itoa(len(scenario.content)), res.Header().Get(http.ContentLengthKey))
-			require.Equal(t, cacheControl, res.Header().Get("Cache-Control"))
+			if scenario.bundled {
+				require.True(t, strings.HasPrefix(res.Body.String(), `"use strict";`), "classic scripts must execute in strict mode")
+				test.RequireResponseBodyContains(t, res, "(() => {")
+				test.RequireResponseBodyContains(t, res, "console.log(")
+				test.RequireResponseBodyContains(t, res, scenario.content)
+				if scenario.name == "site.js" {
+					test.RequireResponseBodyContains(t, res, `"lazy label"`)
+					test.RequireResponseBodyNotContains(t, res, "import(")
+				}
+			} else {
+				test.RequireResponseBody(t, res, scenario.content)
+			}
+
+			url := fmt.Sprintf("%s?v=%x", route, sha256.Sum256(res.Body.Bytes()))
+			test.RequireResponseBodyContains(t, page, `="`+url+`"`)
+			req, versioned := serveGet(t.Context(), mux, url)
+			require.Equal(t, http.StatusOK, versioned.Code)
+			test.RequireResponseBody(t, versioned, res.Body.String())
+			require.Contains(t, versioned.Header().Get(http.ContentTypeKey), scenario.contentType)
+			require.Equal(t, strconv.Itoa(res.Body.Len()), versioned.Header().Get(http.ContentLengthKey))
+			require.Equal(t, cacheControl, versioned.Header().Get("Cache-Control"))
 			require.True(t, policy.IsUnauthenticated(req))
 		})
 	}
 
-	_, fragment := get(t.Context(), "/assets/setup.js")
-	require.Equal(t, http.StatusNotFound, fragment.Code, "unlisted fragment")
+	for _, path := range []string{"/assets/setup.js", "/assets/label.js", "/assets/scripts/label.js"} {
+		_, fragment := serveGet(t.Context(), mux, path)
+		require.Equal(t, http.StatusNotFound, fragment.Code, "unlisted fragment %s", path)
+	}
 }
 
 func TestStaticAssetsRejectMismatchedVersions(t *testing.T) {
@@ -170,10 +180,7 @@ func TestStaticAssetsRejectMismatchedVersions(t *testing.T) {
 		{"multiple fingerprints", versionedPath + "&v=" + version, "no-store", "", current, http.StatusNotFound},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
-			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, scenario.path, http.NoBody)
-			res := httptest.NewRecorder()
-			scenario.mux.ServeHTTP(res, req)
-
+			_, res := serveGet(t.Context(), scenario.mux, scenario.path)
 			require.Equal(t, scenario.status, res.Code)
 			require.Equal(t, scenario.cache, res.Header().Get("Cache-Control"))
 			test.RequireResponseBody(t, res, scenario.body)
@@ -208,9 +215,22 @@ func TestViewRejectsUnknownAsset(t *testing.T) {
 
 func TestNewAssetsRejectsInvalidSources(t *testing.T) {
 	files := fstest.MapFS{
-		"missing.tmpl": &fstest.MapFile{Data: []byte(`{{include "missing.js"}}`)},
+		"missing.tmpl": &fstest.MapFile{Data: []byte(`{{include "missing-include.js"}}`)},
 		"invalid.tmpl": &fstest.MapFile{Data: []byte(`{{include`)},
 		"main.js":      &fstest.MapFile{Data: []byte("console.log('loaded');")},
+		"missing.js":   &fstest.MapFile{Data: []byte(`import "./absent.js";`)},
+		"invalid.js":   &fstest.MapFile{Data: []byte(`const value = ;`)},
+		"bare.js":      &fstest.MapFile{Data: []byte(`import "package";`)},
+		"escape.js":    &fstest.MapFile{Data: []byte(`import "../outside.js";`)},
+		"undefined.js": &fstest.MapFile{Data: []byte(`import { missing } from "./main.js"; console.log(missing);`)},
+		"meta.js":      &fstest.MapFile{Data: []byte(`console.log(new URL("./logo.svg", import.meta.url));`)},
+		"dynamic.js":   &fstest.MapFile{Data: []byte(`import(moduleName);`)},
+		"options.js":   &fstest.MapFile{Data: []byte(`import("./main.js", {});`)},
+		"computed.js":  &fstest.MapFile{Data: []byte(`import("./labels/" + language + ".js");`)},
+		"nested.js":    &fstest.MapFile{Data: []byte(`import "./computed.js";`)},
+		"require.js":   &fstest.MapFile{Data: []byte(`require("./labels/" + language + ".js");`)},
+		"attribute.js": &fstest.MapFile{Data: []byte(`import "./main.js" with {type: "json"};`)},
+		"assertion.js": &fstest.MapFile{Data: []byte(`import "./main.js" assert {type: "json"};`)},
 	}
 	t.Run("invalid prefix", func(t *testing.T) {
 		assets, err := mvc.NewAssets(files, "/assets/", nil)
@@ -224,18 +244,36 @@ func TestNewAssetsRejectsInvalidSources(t *testing.T) {
 		sources []mvc.Asset
 		err     error
 	}{
-		{"missing include", "missing.js", []mvc.Asset{{Name: "main.js", Manifest: "missing.tmpl"}}, io.ErrNotExist},
+		{"missing include", "missing-include.js", []mvc.Asset{{Name: "main.js", Manifest: "missing.tmpl"}}, io.ErrNotExist},
 		{"missing manifest", "absent.tmpl", []mvc.Asset{{Name: "main.js", Manifest: "absent.tmpl"}}, io.ErrNotExist},
 		{"malformed template", "invalid.tmpl", []mvc.Asset{{Name: "main.js", Manifest: "invalid.tmpl"}}, nil},
 		{"missing file", "missing.css", []mvc.Asset{{Name: "main.css", File: "missing.css"}}, io.ErrNotExist},
 		{"no source", "expected exactly one", []mvc.Asset{{Name: "main.js"}}, nil},
-		{"two sources", "expected exactly one", []mvc.Asset{{Name: "main.js", File: "main.js", Manifest: "missing.tmpl"}}, nil},
+		{"file and manifest", "expected exactly one", []mvc.Asset{{Name: "main.js", File: "main.js", Manifest: "invalid.tmpl"}}, nil},
+		{"file and entry point", "expected exactly one", []mvc.Asset{{Name: "main.js", File: "main.js", EntryPoint: "main.js"}}, nil},
+		{"manifest and entry point", "expected exactly one", []mvc.Asset{{Name: "main.js", Manifest: "invalid.tmpl", EntryPoint: "main.js"}}, nil},
+		{"all sources", "expected exactly one", []mvc.Asset{{Name: "main.js", File: "main.js", Manifest: "invalid.tmpl", EntryPoint: "main.js"}}, nil},
+		{"missing entry point", `open absent.js`, []mvc.Asset{{Name: "main.js", EntryPoint: "absent.js"}}, nil},
+		{"invalid entry point path", `invalid JavaScript entry point "scripts/../main.js"`, []mvc.Asset{{Name: "main.js", EntryPoint: "scripts/../main.js"}}, nil},
+		{"missing module", `open absent.js`, []mvc.Asset{{Name: "main.js", EntryPoint: "missing.js"}}, nil},
+		{"invalid module syntax", `Unexpected ";"`, []mvc.Asset{{Name: "main.js", EntryPoint: "invalid.js"}}, nil},
+		{"bare module import", `import "package" must be relative`, []mvc.Asset{{Name: "main.js", EntryPoint: "bare.js"}}, nil},
+		{"module outside filesystem", `invalid JavaScript module path "../outside.js"`, []mvc.Asset{{Name: "main.js", EntryPoint: "escape.js"}}, nil},
+		{"undefined import", `for import "missing"`, []mvc.Asset{{Name: "main.js", EntryPoint: "undefined.js"}}, nil},
+		{"import meta URL", `"import.meta" is not available`, []mvc.Asset{{Name: "main.js", EntryPoint: "meta.js"}}, nil},
+		{"runtime import", "not a string literal", []mvc.Asset{{Name: "site.js", EntryPoint: "dynamic.js"}}, nil},
+		{"unbundled import options", "was not recognized", []mvc.Asset{{Name: "site.js", EntryPoint: "options.js"}}, nil},
+		{"computed import in dependency", "not a string literal", []mvc.Asset{{Name: "site.js", EntryPoint: "nested.js"}}, nil},
+		{"computed require", "not a string literal", []mvc.Asset{{Name: "site.js", EntryPoint: "require.js"}}, nil},
+		{"import attributes", "import attributes", []mvc.Asset{{Name: "site.js", EntryPoint: "attribute.js"}}, nil},
+		{"legacy import assertion", `"assert" keyword`, []mvc.Asset{{Name: "site.js", EntryPoint: "assertion.js"}}, nil},
 		{"duplicate name", "duplicate asset", []mvc.Asset{{Name: "main.js", File: "main.js"}, {Name: "main.js", File: "main.js"}}, nil},
 		{"route pattern", "invalid asset name", []mvc.Asset{{Name: "{file}", File: "main.js"}}, nil},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			assets, err := mvc.NewAssets(files, "/assets", scenario.sources)
 			require.ErrorContains(t, err, scenario.message)
+			require.ErrorContains(t, err, fmt.Sprintf("%q", scenario.sources[0].Name))
 			require.Nil(t, assets)
 			if scenario.err != nil {
 				require.ErrorIs(t, err, scenario.err)
@@ -244,17 +282,32 @@ func TestNewAssetsRejectsInvalidSources(t *testing.T) {
 	}
 }
 
+func serveGet(ctx context.Context, mux *http.ServeMux, path string) (*http.Request, *httptest.ResponseRecorder) {
+	req := httptest.NewRequestWithContext(ctx, http.MethodGet, path, http.NoBody)
+	res := httptest.NewRecorder()
+	mux.ServeHTTP(res, req)
+	return req, res
+}
+
 func assetTestFiles() fstest.MapFS {
 	return fstest.MapFS{
 		"layout.tmpl": &fstest.MapFile{Data: []byte(`<link rel="stylesheet" href="{{assetURL "logs.css"}}">
 <link rel="stylesheet" media="print" href="{{assetURL "print.css"}}">
-<script src="{{assetURL "logs.js"}}"></script>`)},
-		"page.tmpl":         &fstest.MapFile{},
-		"scripts/logs.tmpl": &fstest.MapFile{Data: []byte(`{{include "scripts/setup.js"}}{{include "scripts/init.js"}}`)},
-		"scripts/setup.js":  &fstest.MapFile{Data: []byte("const label = '{{ready}}';\n")},
-		"scripts/init.js":   &fstest.MapFile{Data: []byte("console.log(label);\n")},
-		"styles/logs.tmpl":  &fstest.MapFile{Data: []byte(`{{include "styles/base.css"}}{{include "styles/theme.css"}}`)},
-		"styles/base.css":   &fstest.MapFile{Data: []byte("p { color: red; }\n")},
-		"styles/theme.css":  &fstest.MapFile{Data: []byte("p { color: blue; }\n")},
+<script src="{{assetURL "logs.js"}}"></script>
+<script src="{{assetURL "site.js"}}"></script>
+<script src="{{assetURL "reports.js"}}"></script>`)},
+		"assets/scripts/site.js": &fstest.MapFile{Data: []byte(`import * as labels from "../../scripts/label.js";
+console.log(labels.onReady ?? labels.label);
+import("./lazy.js").then(m => console.log(m.label));`)},
+		"assets/scripts/lazy.js": &fstest.MapFile{Data: []byte(`export const label = "lazy label";`)},
+		"reports/entry.js":       &fstest.MapFile{Data: []byte(`console.log(this, "reports ready");`)},
+		"scripts/label.js":       &fstest.MapFile{Data: []byte(`export const label = "embedded label";`)},
+		"page.tmpl":              &fstest.MapFile{},
+		"scripts/logs.tmpl":      &fstest.MapFile{Data: []byte(`{{include "scripts/setup.js"}}{{include "scripts/init.js"}}`)},
+		"scripts/setup.js":       &fstest.MapFile{Data: []byte("const label = '{{ready}}';\n")},
+		"scripts/init.js":        &fstest.MapFile{Data: []byte("console.log(label);\n")},
+		"styles/logs.tmpl":       &fstest.MapFile{Data: []byte(`{{include "styles/base.css"}}{{include "styles/theme.css"}}`)},
+		"styles/base.css":        &fstest.MapFile{Data: []byte("p { color: red; }\n")},
+		"styles/theme.css":       &fstest.MapFile{Data: []byte("p { color: blue; }\n")},
 	}
 }

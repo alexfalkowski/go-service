@@ -50,6 +50,7 @@
 //
 // Provide [Assets] through [ServerParams.Assets]. [NewServer] mounts the assets at startup when MVC is
 // defined. The assetURL template function resolves the name of a declared asset to its versioned URL.
+// Set [Asset.EntryPoint] to bundle JavaScript and its relative imports from the application filesystem.
 // Pass [StaticOption] values to [NewAssets] to configure authentication and caching for the asset routes.
 // When a request supplies a version, it must match the asset's fingerprint. A mismatch returns a
 // 404 with Cache-Control: no-store.
