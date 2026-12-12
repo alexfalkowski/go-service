@@ -1,20 +1,19 @@
 package mvc
 
 import (
-	"crypto/sha256"
 	"fmt"
 	"path"
-	"text/template"
 
 	"github.com/alexfalkowski/go-service/v3/bytes"
-	"github.com/alexfalkowski/go-service/v3/errors"
 	"github.com/alexfalkowski/go-service/v3/io"
 	"github.com/alexfalkowski/go-service/v3/net/http"
+	"github.com/alexfalkowski/go-service/v3/net/http/mvc/internal/assets"
+	"github.com/alexfalkowski/go-service/v3/net/http/mvc/internal/static"
 	"github.com/alexfalkowski/go-service/v3/net/url"
 	"github.com/alexfalkowski/go-service/v3/strings"
 )
 
-// Asset describes one static asset. Set either File or Manifest.
+// Asset describes one static asset. Set exactly one of File, Manifest, or EntryPoint.
 type Asset struct {
 	// Name is the relative URL path below the asset prefix and the key used by assetURL.
 	// Its extension determines the response content type.
@@ -26,6 +25,12 @@ type Asset struct {
 	// Manifest is the application filesystem path of a text/template manifest.
 	// Its include function inserts a file's raw contents using a filesystem-relative path.
 	Manifest string
+
+	// EntryPoint is the application filesystem path of a JavaScript module.
+	// MVC bundles it and its explicit relative imports into one strict-mode browser script at startup.
+	// Computed module paths, import attributes, and import.meta cause NewAssets to return an error.
+	// The conventional main entry point is assets/scripts/site.js.
+	EntryPoint string
 }
 
 // NewAssets loads the declared assets from fsys and fingerprints their final bytes with SHA-256.
@@ -34,14 +39,14 @@ type Asset struct {
 // Pass [StaticOption] values to configure authentication and caching for all routes in the declaration.
 // Prefix is a clean absolute URL path such as /assets. Prefix and asset names use literal URL paths
 // that require no escaping. The constructor returns an error on duplicate names, invalid paths,
-// unreadable sources, or manifest errors.
-func NewAssets(fsys io.FS, prefix string, assets []Asset, opts ...StaticOption) (*Assets, error) {
+// unreadable sources, or errors assembling manifests or bundling JavaScript.
+func NewAssets(fsys io.FS, prefix string, declarations []Asset, opts ...StaticOption) (*Assets, error) {
 	if !strings.HasPrefix(prefix, "/") || path.Clean(prefix) != prefix || !isLiteralAssetPath(prefix) {
 		return nil, fmt.Errorf("mvc: invalid asset prefix %q", prefix)
 	}
 
-	files := make(map[string]staticAsset, len(assets))
-	for _, asset := range assets {
+	files := make(map[string]assets.Asset, len(declarations))
+	for _, asset := range declarations {
 		if asset.Name == "." || !io.ValidPath(asset.Name) || !isLiteralAssetPath(asset.Name) {
 			return nil, fmt.Errorf("mvc: invalid asset name %q", asset.Name)
 		}
@@ -49,19 +54,13 @@ func NewAssets(fsys io.FS, prefix string, assets []Asset, opts ...StaticOption) 
 			return nil, fmt.Errorf("mvc: duplicate asset %q", asset.Name)
 		}
 
-		content, err := readAsset(fsys, asset)
+		route := path.Join(prefix, asset.Name)
+		prepared, err := assets.Load(fsys, route, asset.File, asset.Manifest, asset.EntryPoint)
 		if err != nil {
 			return nil, fmt.Errorf("mvc: load asset %q: %w", asset.Name, err)
 		}
 
-		route := path.Join(prefix, asset.Name)
-		fingerprint := fmt.Sprintf("%x", sha256.Sum256(content))
-		files[asset.Name] = staticAsset{
-			route:       route,
-			url:         route + "?v=" + fingerprint,
-			fingerprint: fingerprint,
-			content:     content,
-		}
+		files[asset.Name] = prepared
 	}
 
 	return &Assets{files: files, options: options(opts...)}, nil
@@ -70,7 +69,7 @@ func NewAssets(fsys io.FS, prefix string, assets []Asset, opts ...StaticOption) 
 // Assets holds the static asset bodies, versioned URLs, and route options prepared at startup.
 // Its contents are immutable and may be shared across servers and requests.
 type Assets struct {
-	files   map[string]staticAsset
+	files   map[string]assets.Asset
 	options *staticOptions
 }
 
@@ -79,14 +78,7 @@ func (a *Assets) assetURL(name string) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("mvc: unknown asset %q", name)
 	}
-	return asset.url, nil
-}
-
-type staticAsset struct {
-	route       string
-	url         string
-	fingerprint string
-	content     []byte
+	return asset.URL, nil
 }
 
 func (s *Server) registerAssets(assets *Assets) {
@@ -94,7 +86,7 @@ func (s *Server) registerAssets(assets *Assets) {
 		handler := func(res http.ResponseWriter, req *http.Request) {
 			query, err := url.ParseQuery(req.URL.RawQuery)
 			versions, hasVersion := query["v"]
-			matchesFingerprint := len(versions) == 1 && versions[0] == asset.fingerprint
+			matchesFingerprint := len(versions) == 1 && versions[0] == asset.Fingerprint
 			invalidVersion := hasVersion && !matchesFingerprint
 
 			if err != nil || invalidVersion {
@@ -103,43 +95,13 @@ func (s *Server) registerAssets(assets *Assets) {
 				return
 			}
 
-			setStaticCacheControl(res, assets.options)
-			writeStaticFile(res, asset.route, bytes.NewReader(asset.content), int64(len(asset.content)))
+			static.Write(res, asset.Route, bytes.NewReader(asset.Content), int64(len(asset.Content)), assets.options.cacheControl)
 		}
 
-		s.registerStatic(asset.route, handler, assets.options)
+		s.registerStatic(asset.Route, handler, assets.options)
 	}
 }
 
 func isLiteralAssetPath(name string) bool {
 	return (&url.URL{Path: name}).EscapedPath() == name
-}
-
-func readAsset(fsys io.FS, asset Asset) ([]byte, error) {
-	if strings.IsEmpty(asset.File) == strings.IsEmpty(asset.Manifest) {
-		return nil, errors.New("expected exactly one file or manifest")
-	}
-	if !strings.IsEmpty(asset.File) {
-		return io.ReadFile(fsys, asset.File)
-	}
-
-	manifest, err := io.ReadFile(fsys, asset.Manifest)
-	if err != nil {
-		return nil, err
-	}
-
-	include := func(name string) (string, error) {
-		content, err := io.ReadFile(fsys, name)
-		return string(content), err
-	}
-	tmpl, err := template.New(asset.Manifest).Funcs(template.FuncMap{"include": include}).Parse(string(manifest))
-	if err != nil {
-		return nil, err
-	}
-
-	var content bytes.Buffer
-	if err := tmpl.Execute(&content, nil); err != nil {
-		return nil, err
-	}
-	return content.Bytes(), nil
 }

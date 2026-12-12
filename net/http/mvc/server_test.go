@@ -380,6 +380,23 @@ func TestNewViewPairWithAdditionalTemplates(t *testing.T) {
 	}
 }
 
+func TestNewFullViewRejectsMissingTemplates(t *testing.T) {
+	for _, missing := range []string{"layout.tmpl", "card.tmpl", "page.tmpl"} {
+		t.Run(missing, func(t *testing.T) {
+			files := fstest.MapFS{"layout.tmpl": {}, "card.tmpl": {}, "page.tmpl": {}}
+			delete(files, missing)
+			server := mvc.NewServer(mvc.ServerParams{
+				FileSystem: files,
+				Layout:     mvc.NewLayout("layout.tmpl", "layout.tmpl", "card.tmpl"),
+				Pool:       test.Pool,
+			})
+			require.PanicsWithError(t, "open "+missing+": file does not exist", func() {
+				server.NewFullView("page.tmpl")
+			})
+		})
+	}
+}
+
 func TestLayoutNamesFindsConfiguredLayouts(t *testing.T) {
 	layout := mvc.NewLayout("views/full.tmpl", "views/partial.tmpl")
 

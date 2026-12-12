@@ -3,17 +3,9 @@ package mvc
 import (
 	"log/slog"
 
-	"github.com/alexfalkowski/go-service/v3/runtime"
+	"github.com/alexfalkowski/go-service/v3/net/http/mvc/internal/templates"
 	"github.com/alexfalkowski/go-signal/v2"
 	"github.com/go-sprout/sprout"
-	"github.com/go-sprout/sprout/registry/conversion"
-	"github.com/go-sprout/sprout/registry/maps"
-	"github.com/go-sprout/sprout/registry/numeric"
-	"github.com/go-sprout/sprout/registry/regex"
-	"github.com/go-sprout/sprout/registry/slices"
-	"github.com/go-sprout/sprout/registry/std"
-	"github.com/go-sprout/sprout/registry/strings"
-	"github.com/go-sprout/sprout/registry/time"
 )
 
 // FunctionMapParams defines dependencies used to build a [sprout.FunctionMap].
@@ -32,17 +24,5 @@ type FunctionMapParams struct {
 // It panics if any provided or built-in sprout registry cannot be added.
 // List of registries can be found at https://docs.atom.codes/sprout/registries/list-of-all-registries
 func NewFunctionMap(params FunctionMapParams) sprout.FunctionMap {
-	handler := sprout.New(sprout.WithLogger(params.Logger), sprout.WithSafeFuncs(true))
-
-	runtime.Must(handler.AddRegistries(params.Registries...))
-	runtime.Must(handler.AddRegistry(conversion.NewRegistry()))
-	runtime.Must(handler.AddRegistry(std.NewRegistry()))
-	runtime.Must(handler.AddRegistry(maps.NewRegistry()))
-	runtime.Must(handler.AddRegistry(numeric.NewRegistry()))
-	runtime.Must(handler.AddRegistry(regex.NewRegistry()))
-	runtime.Must(handler.AddRegistry(slices.NewRegistry()))
-	runtime.Must(handler.AddRegistry(strings.NewRegistry()))
-	runtime.Must(handler.AddRegistry(time.NewRegistry()))
-
-	return handler.Build()
+	return templates.NewFunctionMap(params.Logger, params.Registries)
 }

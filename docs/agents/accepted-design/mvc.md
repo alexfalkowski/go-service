@@ -19,7 +19,7 @@ and carry the same mandatory weight.
   contrary to the documented lifecycle.
 - MVC static files are expected to be served from embedded or otherwise stable
   application assets. Do not flag ignored mid-stream `io.Copy` errors in
-  `mvc.writeStaticFile` as reliability gaps solely because an artificial
+  the MVC static response writer as reliability gaps solely because an artificial
   `io.FS` can return partial data after successful `Open`/`Stat`; report only
   concrete supported filesystem paths where static reads can fail mid-stream
   and operators need different behavior.

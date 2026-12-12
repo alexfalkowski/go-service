@@ -264,20 +264,38 @@ records raw errors in request diagnostics.
 ## HTTP MVC assets
 
 Declare assets with `mvc.NewAssets`. Use the same embedded `io.FS` that
-provides the MVC views. Each asset has a name used in templates and a source.
-Set `File` for an asset served as-is or `Manifest` for an asset assembled at startup.
+provides the MVC views. Each asset has a name used in templates and exactly one
+source. Set `File` to serve a file as-is, `Manifest` to assemble a text template
+at startup, or `EntryPoint` to bundle JavaScript at startup.
 
 ```go
 // NewAssets loads and fingerprints the embedded Logs assets at startup.
 func NewAssets(fsys io.FS) (*mvc.Assets, error) {
     assets := []mvc.Asset{
         {Name: "logs.css", File: "static/logs.css"},
-        {Name: "logs.js", Manifest: "scripts/logs.js.tmpl"},
+        {Name: "site.js", EntryPoint: "assets/scripts/site.js"},
     }
 
     return mvc.NewAssets(fsys, "/assets", assets, mvc.WithStaticUnauthenticated())
 }
 ```
+
+Use `assets/scripts/site.js` as the conventional main JavaScript entry point.
+Declare the filesystem path explicitly. MVC uses that path independently of
+`env.Name`, `SERVICE_NAME`, and the executable name. Use `//go:embed` to include
+the entry point and its modules. Load the resulting in-memory IIFE bundle with
+a regular `<script>` tag. Each input is an ES module, and the classic script
+runs in strict mode. Static imports and literal dynamic imports such as
+`import("./labels.js")` resolve relative to the importing file within the
+supplied filesystem. Module paths that require a runtime lookup, import attributes,
+and legacy import assertions fail startup.
+Using `import.meta` also fails startup because classic scripts have no module URL.
+For additional bundles, add one asset per entry point with a distinct `Name`.
+CSS-only apps can declare just their stylesheets.
+
+If your app uses positional `mvc.Asset` literals, switch to keyed fields when
+upgrading. For example, replace `mvc.Asset{"logs.css", "static/logs.css", ""}`
+with `mvc.Asset{Name: "logs.css", File: "static/logs.css"}`.
 
 In the app's go-signal module, add `signal.Constructor(NewAssets)`. MVC mounts
 the asset routes at startup when a filesystem and a valid layout are configured.
@@ -322,18 +340,18 @@ The layout can reference the assets by name.
 
 ```gotemplate
 <link rel="stylesheet" href="{{assetURL "logs.css"}}">
-<script defer src="{{assetURL "logs.js"}}"></script>
+<script defer src="{{assetURL "site.js"}}"></script>
 ```
 
-Each URL has the form `/assets/logs.js?v=<sha256>`. MVC hashes the final bytes
+Each URL has the form `/assets/site.js?v=<sha256>`. MVC hashes the final bytes
 during construction and serves those bytes from memory. Requests without `v`
 serve the current asset. If supplied, `v` must appear once and match the served
 bytes. A malformed query or version mismatch returns `404` with
 `Cache-Control: no-store`. Pass `mvc.WithCacheControl` to `mvc.NewAssets` to set
 the cache header for successful responses.
 
-A missing file or a manifest error fails construction. An unknown name passed
-to `assetURL` fails view rendering.
+A missing file, manifest error, or JavaScript build error fails construction
+with the asset name. An unknown name passed to `assetURL` fails view rendering.
 
 ## HTTP MVC localization
 
