@@ -249,7 +249,7 @@ func TestRestStreamPostRefreshesReadDeadlineOverH2C(t *testing.T) {
 	restServer.StreamPost("/hello", echoStreamServer)
 	world.Start()
 
-	transport := http.Transport(nil)
+	transport := http.NewTransport(nil)
 	transport.Protocols.SetHTTP1(false)
 
 	c := client.NewClient(test.UnaryContent, test.StreamContent, test.Pool, client.WithRoundTripper(transport))
@@ -276,7 +276,7 @@ func TestRestStreamPostSurvivesReceiveOnlyActivePhase(t *testing.T) {
 	restServer.StreamPost("/hello", receiveOnlyActivePhaseServer)
 	world.Start()
 
-	transport := http.Transport(nil)
+	transport := http.NewTransport(nil)
 	transport.Protocols.SetHTTP1(false)
 
 	c := client.NewClient(test.UnaryContent, test.StreamContent, test.Pool, client.WithRoundTripper(transport))
@@ -303,7 +303,7 @@ func TestRestStreamPostSurvivesSendOnlyActivePhase(t *testing.T) {
 	restServer.StreamPost("/hello", sendOnlyActivePhaseServer)
 	world.Start()
 
-	transport := http.Transport(nil)
+	transport := http.NewTransport(nil)
 	transport.Protocols.SetHTTP1(false)
 
 	c := client.NewClient(test.UnaryContent, test.StreamContent, test.Pool, client.WithRoundTripper(transport))

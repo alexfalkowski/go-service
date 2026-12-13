@@ -70,7 +70,7 @@ func options(opts ...SenderOption) *senderOptions {
 	}
 
 	if resolved.roundTripper == nil {
-		resolved.roundTripper = http.Transport(nil)
+		resolved.roundTripper = http.NewTransport(nil)
 	}
 
 	if resolved.timeout <= 0 {

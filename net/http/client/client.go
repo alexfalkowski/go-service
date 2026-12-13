@@ -55,7 +55,7 @@ func (f clientOptionFunc) apply(o *clientOptions) {
 // This is typically used to inject a transport that includes additional middleware such as:
 // retries, circuit breakers, auth/token injection, custom TLS, etc.
 //
-// If not provided, NewClient uses [http.Transport](nil) (go-service's tuned default transport).
+// If not provided, NewClient uses go-service's tuned transport from [http.NewTransport].
 func WithRoundTripper(rt http.RoundTripper) ClientOption {
 	return clientOptionFunc(func(o *clientOptions) {
 		o.roundTripper = rt
@@ -434,7 +434,7 @@ func options(opts ...ClientOption) *clientOptions {
 	}
 
 	if clientOptions.roundTripper == nil {
-		clientOptions.roundTripper = http.Transport(nil)
+		clientOptions.roundTripper = http.NewTransport(nil)
 	}
 
 	return clientOptions
