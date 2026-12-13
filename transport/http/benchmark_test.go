@@ -535,7 +535,7 @@ func newBenchmarkHTTPClient(b *testing.B, tlsEnabled bool) (*transporthttp.Clien
 	tlsConfig, err := configclient.NewConfig(test.FS, test.NewTLSClientConfig())
 	require.NoError(b, err)
 
-	transport := http.Transport(tlsConfig)
+	transport := http.NewTransport(tlsConfig)
 	httpClient := &transporthttp.Client{Transport: transport}
 
 	return httpClient, "https", httpClient.CloseIdleConnections
@@ -544,13 +544,13 @@ func newBenchmarkHTTPClient(b *testing.B, tlsEnabled bool) (*transporthttp.Clien
 func newHTTPStreamClient(b *testing.B, tlsEnabled bool) (*client.Client, string, func()) {
 	b.Helper()
 
-	transport := http.Transport(nil)
+	transport := http.NewTransport(nil)
 	scheme := "http"
 	if tlsEnabled {
 		tlsConfig, err := configclient.NewConfig(test.FS, test.NewTLSClientConfig())
 		require.NoError(b, err)
 
-		transport = http.Transport(tlsConfig)
+		transport = http.NewTransport(tlsConfig)
 		scheme = "https"
 	} else {
 		transport.Protocols.SetHTTP1(false)

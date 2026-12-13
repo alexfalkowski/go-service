@@ -8,6 +8,7 @@ import (
 	"github.com/alexfalkowski/go-service/v3/crypto/tls"
 	"github.com/alexfalkowski/go-service/v3/io"
 	"github.com/alexfalkowski/go-service/v3/net/http"
+	"github.com/alexfalkowski/go-service/v3/net/url"
 	"github.com/alexfalkowski/go-service/v3/time"
 	"github.com/stretchr/testify/require"
 )
@@ -53,12 +54,12 @@ func TestParseTimeParsesHTTPHeaderTime(t *testing.T) {
 	require.Equal(t, now.Truncate(time.Second.Duration()), parsed)
 }
 
-func TestTransportReturnsConfiguredRoundTripper(t *testing.T) {
+func TestNewTransportReturnsConfiguredRoundTripper(t *testing.T) {
 	t.Parallel()
 
 	cfg := &tls.Config{}
 
-	transport := http.Transport(cfg)
+	transport := http.NewTransport(cfg)
 
 	require.NotNil(t, transport.Proxy)
 	require.NotNil(t, transport.DialContext)
@@ -74,4 +75,22 @@ func TestTransportReturnsConfiguredRoundTripper(t *testing.T) {
 	require.True(t, transport.Protocols.HTTP1())
 	require.True(t, transport.Protocols.HTTP2())
 	require.True(t, transport.Protocols.UnencryptedHTTP2())
+}
+
+func TestTransportFixedProxyOverridesLocalhostBypass(t *testing.T) {
+	t.Parallel()
+
+	transport := http.NewTransport(nil)
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://localhost", http.NoBody)
+
+	proxy, err := transport.Proxy(req)
+	require.NoError(t, err)
+	require.Nil(t, proxy)
+
+	fixed := &url.URL{Scheme: "http", Host: "proxy.example:8080"}
+	transport.Proxy = http.ProxyURL(fixed)
+
+	proxy, err = transport.Proxy(req)
+	require.NoError(t, err)
+	require.Equal(t, fixed, proxy)
 }

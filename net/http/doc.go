@@ -5,6 +5,7 @@
 //
 //   - NewClient, which applies a client timeout and wraps a RoundTripper with OpenTelemetry instrumentation
 //     when tracing or metrics are enabled,
+//   - NewTransport, which builds a [Transport] using go-service connection and protocol defaults,
 //   - NewServer, which builds an [http.Server] using configured timeouts and protocol settings,
 //   - NewTelemetryHandler, which wraps a handler with OpenTelemetry server instrumentation when tracing or
 //     metrics are enabled,

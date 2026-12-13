@@ -30,6 +30,14 @@ act as the event authentication boundary.
 
 Token and access-control configuration is documented separately in [Tokens](tokens.md).
 
+## Custom HTTP transports
+
+Replace calls to go-service's former `http.Transport(cfg)` constructor with
+`http.NewTransport(cfg)` to keep using the tuned defaults. Use `http.Transport`
+to declare or construct the standard-library transport type. For custom
+settings, assign an `http.HTTP2Config` to `HTTP2` or use
+`http.ProxyFromEnvironment` or `http.ProxyURL` for `Proxy`.
+
 ## HTTP content types
 
 The HTTP REST and RPC helpers decode request bodies from the request `Content-Type`, falling back to JSON when `Content-Type` is absent. An unparseable, unregistered, or intentionally undecodable `Content-Type` is rejected with HTTP 415 rather than falling back to JSON. Response encoding uses the first `Accept` media type when present, falling back to the request `Content-Type` when `Accept` is absent. Client helpers can set `ContentType` for the request body and `Accept` for an independent response format.

@@ -36,7 +36,7 @@ func NewServer(options config.Map, handler Handler) *Server {
 		MaxHeaderBytes:    options.IntSize("max_header_bytes", bytes.Size(DefaultMaxHeaderBytes)),
 		Protocols:         Protocols(),
 	}
-	http2 := &http.HTTP2Config{
+	http2 := &HTTP2Config{
 		MaxConcurrentStreams:          int(options.Uint32("http2_max_concurrent_streams", 0)),
 		MaxReceiveBufferPerConnection: int(options.Int32Size("http2_max_receive_buffer_per_connection", 0)),
 		MaxReceiveBufferPerStream:     int(options.Int32Size("http2_max_receive_buffer_per_stream", 0)),

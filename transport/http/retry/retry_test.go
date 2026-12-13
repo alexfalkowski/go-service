@@ -456,7 +456,7 @@ func TestRoundTripperReusesConnectionWhenRetryingResponse(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	transport := http.Transport(nil)
+	transport := http.NewTransport(nil)
 	transport.MaxConnsPerHost = 1
 	t.Cleanup(transport.CloseIdleConnections)
 

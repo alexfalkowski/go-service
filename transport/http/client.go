@@ -113,8 +113,7 @@ func WithClientLifecycle(lc signal.Lifecycle) ClientOption {
 // This is an escape hatch for supplying a fully configured transport (for example, one with custom proxy,
 // connection pooling, or test doubles).
 //
-// If set, this round tripper is used as-is and the package will not perform default transport selection
-// based on TLS configuration (i.e. TLS config construction and `http.Transport(...)` selection are skipped).
+// Supplying a round tripper bypasses TLS config construction and the call to [http.NewTransport].
 func WithClientRoundTripper(rt http.RoundTripper) ClientOption {
 	return clientOptionFunc(func(o *clientOptions) {
 		o.roundTripper = rt
@@ -217,9 +216,9 @@ func WithClientLimiter(limiter *limiter.Client) ClientOption {
 //
 // Base transport selection:
 // If no base round tripper is configured (via [WithClientRoundTripper]), a transport is selected based on TLS:
-//   - if TLS is disabled: the default HTTP transport is used (`http.Transport(nil)`)
+//   - if TLS is disabled: the default HTTP transport is used (`http.NewTransport(nil)`)
 //   - if TLS is enabled: TLS config is constructed using the filesystem supplied with [WithClientFS],
-//     falling back to the registered filesystem (see [Register]), and used to construct `http.Transport(conf)`.
+//     falling back to the registered filesystem (see [Register]), and passed to [http.NewTransport].
 //
 // Composition:
 // Middleware is applied by wrapping the base RoundTripper. The order in which wrappers are applied matters.
@@ -359,7 +358,7 @@ func roundTripper(resolved *clientOptions) (http.RoundTripper, error) {
 	}
 
 	if !resolved.tls.IsEnabled() {
-		return http.Transport(nil), nil
+		return http.NewTransport(nil), nil
 	}
 
 	clientFS := resolved.fs
@@ -372,7 +371,7 @@ func roundTripper(resolved *clientOptions) (http.RoundTripper, error) {
 		return nil, err
 	}
 
-	return http.Transport(conf), nil
+	return http.NewTransport(conf), nil
 }
 
 func options(opts ...ClientOption) *clientOptions {
