@@ -2,7 +2,6 @@ package compress
 
 import (
 	"github.com/alexfalkowski/go-service/v3/compress/none"
-	"github.com/alexfalkowski/go-service/v3/compress/s2"
 	"github.com/alexfalkowski/go-service/v3/compress/snappy"
 	"github.com/alexfalkowski/go-service/v3/compress/zstd"
 )
@@ -12,7 +11,6 @@ import (
 // The returned map includes these kinds:
 //
 //   - "zstd"
-//   - "s2"
 //   - "snappy"
 //   - "none"
 //
@@ -21,7 +19,6 @@ func NewMap() *Map {
 	return &Map{
 		compressors: map[string]Compressor{
 			"zstd":   zstd.NewCompressor(),
-			"s2":     s2.NewCompressor(),
 			"snappy": snappy.NewCompressor(),
 			"none":   none.NewCompressor(),
 		},

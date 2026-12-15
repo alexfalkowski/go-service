@@ -5,7 +5,6 @@ import (
 
 	"github.com/alexfalkowski/go-service/v3/compress/stream"
 	"github.com/alexfalkowski/go-service/v3/compress/stream/none"
-	"github.com/alexfalkowski/go-service/v3/compress/stream/s2"
 	"github.com/alexfalkowski/go-service/v3/compress/stream/snappy"
 	"github.com/alexfalkowski/go-service/v3/compress/stream/zstd"
 	"github.com/alexfalkowski/go-service/v3/module"
@@ -13,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-var compressorKinds = []string{"zstd", "s2", "snappy", "none"}
+var compressorKinds = []string{"zstd", "snappy", "none"}
 
 func TestMapGetReturnsNilForUnavailableKind(t *testing.T) {
 	t.Parallel()
@@ -47,7 +46,6 @@ func TestModuleProvidesDefaultStreamMap(t *testing.T) {
 
 	expected := map[string]stream.Compressor{
 		"zstd":   zstd.NewCompressor(),
-		"s2":     s2.NewCompressor(),
 		"snappy": snappy.NewCompressor(),
 		"none":   none.NewCompressor(),
 	}

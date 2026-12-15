@@ -4,19 +4,17 @@ import (
 	"maps"
 
 	"github.com/alexfalkowski/go-service/v3/compress/stream/none"
-	"github.com/alexfalkowski/go-service/v3/compress/stream/s2"
 	"github.com/alexfalkowski/go-service/v3/compress/stream/snappy"
 	"github.com/alexfalkowski/go-service/v3/compress/stream/zstd"
 	"github.com/alexfalkowski/go-service/v3/slices"
 )
 
-// NewMap constructs a Map with the default streaming codecs "zstd", "s2",
-// "snappy", and "none". Use [Map.Register] to add or replace a codec.
+// NewMap constructs a Map with the default streaming codecs "zstd", "snappy",
+// and "none". Use [Map.Register] to add or replace a codec.
 func NewMap() *Map {
 	return &Map{
 		compressors: map[string]Compressor{
 			"zstd":   zstd.NewCompressor(),
-			"s2":     s2.NewCompressor(),
 			"snappy": snappy.NewCompressor(),
 			"none":   none.NewCompressor(),
 		},

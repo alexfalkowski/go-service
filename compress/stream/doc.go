@@ -12,7 +12,6 @@
 //
 //   - "zstd" uses standard Zstandard frames for both APIs. The stream decoder
 //     accepts existing .zst files within its window limit.
-//   - "s2" uses the S2 framing format for streams and the S2 block format for byte slices.
 //   - "snappy" uses the Snappy framing format for streams and the Snappy block format for byte slices.
 //   - "none" copies the input bytes unchanged in both APIs.
 package stream
