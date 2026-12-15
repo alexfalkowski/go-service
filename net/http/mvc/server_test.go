@@ -181,7 +181,7 @@ func TestStaticFileSetsCacheControl(t *testing.T) {
 		Pool:   test.Pool,
 		Layout: test.Layout,
 	})
-	require.True(t, server.StaticFile("/asset.txt", "static/asset.txt", mvc.WithCacheControl("public, max-age=60")))
+	require.True(t, server.StaticFile("/asset.txt", "static/asset.txt", mvc.WithStaticCacheControl("public, max-age=60")))
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/asset.txt", http.NoBody)
 	res := httptest.NewRecorder()
@@ -430,7 +430,7 @@ func TestRouteFailureRendersSafeDetailsAndRecordsRawError(t *testing.T) {
 			require.ErrorIs(t, failure.Err, io.ErrInvalid)
 			return view, &mvc.Error[test.Page]{Code: http.StatusBadRequest, Message: "http: bad request"}
 		},
-	}))
+	}, mvc.WithRouteCacheControl("no-store")))
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/hello", http.NoBody)
 	req.Header.Set(http.ContentTypeKey, media.HTML)
@@ -441,6 +441,7 @@ func TestRouteFailureRendersSafeDetailsAndRecordsRawError(t *testing.T) {
 	mux.ServeHTTP(res, req)
 
 	require.Equal(t, http.StatusBadRequest, res.Code)
+	require.Equal(t, "no-store", res.Result().Header.Get(http.CacheControlKey))
 	test.RequireResponseBodyContains(t, res, "400 http: bad request (400 http: bad request)")
 	test.RequireResponseBodyNotContains(t, res, io.ErrInvalid.Error())
 	require.ErrorIs(t, status.RequestError(ctx), io.ErrInvalid)
@@ -607,29 +608,47 @@ func TestNotFoundIncludesRequestMeta(t *testing.T) {
 		Router:      newTestRouter(mux),
 		FunctionMap: mvc.NewFunctionMap(mvc.FunctionMapParams{Logger: slog.Default()}),
 		FileSystem: fstest.MapFS{
-			"views/full.tmpl":    &fstest.MapFile{Data: []byte(`{{ block "content" . }}{{ end }}`)},
-			"views/partial.tmpl": &fstest.MapFile{Data: []byte(`{{ block "content" . }}{{ end }}`)},
+			"views/full.tmpl":    &fstest.MapFile{Data: []byte(`full {{ block "content" . }}{{ end }}`)},
+			"views/partial.tmpl": &fstest.MapFile{Data: []byte(`partial {{ block "content" . }}{{ end }}`)},
 			"views/error.tmpl":   &fstest.MapFile{Data: []byte(`{{ define "content" }}{{ .Model.Method }} {{ .Model.Path }}{{ end }}`)},
 		},
 		Pool:   test.Pool,
 		Layout: mvc.NewLayout("views/full.tmpl", "views/partial.tmpl"),
 	})
 
+	full, partial := server.NewViewPair("views/error.tmpl")
 	require.True(t, server.NotFound(func(ctx context.Context) (*mvc.View, *requestModel) {
 		req := meta.Request(ctx)
-		return server.NewFullView("views/error.tmpl"), &requestModel{
+		model := &requestModel{
 			Method: req.Method,
 			Path:   req.URL.Path,
 		}
+		if mvc.IsPut(ctx) {
+			return partial, model
+		}
+		return full, model
 	}))
 
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodPut, "/missing", http.NoBody)
-	res := httptest.NewRecorder()
+	handler := server.NewHandler(mux)
+	for _, tt := range []struct {
+		method string
+		hx     string
+		body   string
+	}{
+		{method: http.MethodGet, hx: "true", body: "full GET /missing"},
+		{method: http.MethodPut, body: "partial PUT /missing"},
+	} {
+		t.Run(tt.method, func(t *testing.T) {
+			req := httptest.NewRequestWithContext(t.Context(), tt.method, "/missing", http.NoBody)
+			req.Header.Set(http.HXRequestKey, tt.hx)
+			res := httptest.NewRecorder()
 
-	server.NewHandler(mux).ServeHTTP(res, req)
+			handler.ServeHTTP(res, req)
 
-	require.Equal(t, http.StatusNotFound, res.Code)
-	test.RequireResponseBodyContains(t, res, "PUT /missing")
+			require.Equal(t, http.StatusNotFound, res.Code)
+			test.RequireResponseBody(t, res, tt.body)
+		})
+	}
 }
 
 func TestNotFoundUsesDefaultWhenControllerMissing(t *testing.T) {
@@ -660,6 +679,7 @@ func TestFallbackRendersFallbackTemplate(t *testing.T) {
 	}{
 		{name: "accepts html", accept: media.HTML, handled: true},
 		{name: "accepts htmx", accept: "*/*", hx: "true", handled: true},
+		{name: "ignores non-htmx", accept: "*/*", hx: "false"},
 		{name: "ignores api", accept: media.JSON},
 	}
 
@@ -838,17 +858,21 @@ func TestGetAppliesRouteOptions(t *testing.T) {
 	})
 
 	view := server.NewFullView("views/hello.tmpl")
+	const cacheControl = "private, max-age=60"
 	require.True(t, server.Get("/hello", mvc.Action[test.Page]{
-		Handle: func(_ context.Context) (*mvc.View, *test.Page, error) {
+		Handle: func(ctx context.Context) (*mvc.View, *test.Page, error) {
+			require.Equal(t, cacheControl, meta.Response(ctx).Header().Get(http.CacheControlKey))
 			return view, &test.Page{}, nil
 		},
-	}, mvc.WithRouteUnauthenticated()))
+	}, mvc.WithRouteUnauthenticated(), mvc.WithRouteCacheControl(cacheControl)))
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/hello", http.NoBody)
 	res := httptest.NewRecorder()
 	mux.ServeHTTP(res, req)
 
 	require.True(t, policy.IsUnauthenticated(req))
+	require.Equal(t, http.StatusOK, res.Code)
+	require.Equal(t, cacheControl, res.Result().Header.Get(http.CacheControlKey))
 }
 
 func TestStaticFileAppliesRouteOptions(t *testing.T) {

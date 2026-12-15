@@ -64,7 +64,7 @@ func TestStaticAssetsServeFingerprintedCSSAndJavaScript(t *testing.T) {
 		{Name: "print.css", File: "styles/base.css"},
 		{Name: "site.js", EntryPoint: "assets/scripts/site.js"},
 		{Name: "reports.js", EntryPoint: "reports/entry.js"},
-	}, mvc.WithStaticUnauthenticated(), mvc.WithCacheControl(cacheControl))
+	}, mvc.WithStaticUnauthenticated(), mvc.WithStaticCacheControl(cacheControl))
 	require.NoError(t, err)
 
 	mux := http.NewServeMux()
@@ -149,7 +149,7 @@ func TestStaticAssetsRejectMismatchedVersions(t *testing.T) {
 		files := fstest.MapFS{"app.js": &fstest.MapFile{Data: []byte(content)}}
 		assets, err := mvc.NewAssets(files, "/assets", []mvc.Asset{
 			{Name: "app.js", File: "app.js"},
-		}, mvc.WithCacheControl(cacheControl))
+		}, mvc.WithStaticCacheControl(cacheControl))
 		require.NoError(t, err)
 
 		mux := http.NewServeMux()

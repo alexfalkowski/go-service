@@ -1,6 +1,10 @@
 package mvc
 
-import "github.com/alexfalkowski/go-service/v3/context"
+import (
+	"github.com/alexfalkowski/go-service/v3/context"
+	"github.com/alexfalkowski/go-service/v3/net/http"
+	"github.com/alexfalkowski/go-service/v3/net/http/meta"
+)
 
 // Action binds a controller and its failure handler to an MVC route.
 type Action[Model any] struct {
@@ -38,3 +42,9 @@ type FailureHandler[Model any] func(ctx context.Context, failure Failure[Model])
 //
 // It is used by Handler for unmatched routes.
 type NotFoundController[Model any] func(ctx context.Context) (*View, *Model)
+
+// IsPut reports whether ctx carries a PUT request. It returns false when ctx carries no request.
+func IsPut(ctx context.Context) bool {
+	req := meta.Request(ctx)
+	return req != nil && req.Method == http.MethodPut
+}
