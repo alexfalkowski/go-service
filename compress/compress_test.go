@@ -6,7 +6,6 @@ import (
 	"github.com/alexfalkowski/go-service/v3/bytes"
 	"github.com/alexfalkowski/go-service/v3/compress"
 	"github.com/alexfalkowski/go-service/v3/compress/none"
-	"github.com/alexfalkowski/go-service/v3/compress/s2"
 	"github.com/alexfalkowski/go-service/v3/compress/snappy"
 	"github.com/alexfalkowski/go-service/v3/compress/zstd"
 	"github.com/alexfalkowski/go-service/v3/internal/test"
@@ -15,7 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-var compressorKinds = []string{"zstd", "s2", "snappy", "none"}
+var compressorKinds = []string{"zstd", "snappy", "none"}
 
 func TestMapReturnsRegisteredCompressors(t *testing.T) {
 	for _, kind := range compressorKinds {
@@ -32,7 +31,7 @@ func TestMapReturnsRegisteredCompressors(t *testing.T) {
 		})
 	}
 
-	for _, key := range []string{"test", "bob"} {
+	for _, key := range []string{"test", "bob", "s2"} {
 		t.Run("returns nil for "+key, func(t *testing.T) {
 			cmp := test.Compressor.Get(key)
 			require.Nil(t, cmp)
@@ -45,7 +44,6 @@ func TestNewMapRegistersDefaultCompressors(t *testing.T) {
 
 	expected := map[string]compress.Compressor{
 		"zstd":   zstd.NewCompressor(),
-		"s2":     s2.NewCompressor(),
 		"snappy": snappy.NewCompressor(),
 		"none":   none.NewCompressor(),
 	}

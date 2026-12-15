@@ -289,7 +289,6 @@ Compression kinds used by subsystems that support compression:
 
 - `none`
 - `zstd`
-- `s2`
 - `snappy`
 
 For files or other byte streams, import `compress/stream` and select a codec
@@ -305,8 +304,12 @@ the reader or writer. An error can leave partial output in `dst`.
 Both APIs use standard Zstandard frames. The streaming decoder reads self-contained
 `.zst` frames with windows up to 256 MB (256,000,000 bytes). See the [Zstandard frame specification](https://www.rfc-editor.org/rfc/rfc8878.html).
 
-S2 and Snappy streams use their respective framing formats, while their
-byte-slice methods use block formats. The `none` codec copies bytes unchanged.
+Snappy uses its framing format for streams and its block format for byte
+slices. The `none` codec copies bytes unchanged.
+
+If you used `s2`, switch to `snappy` or `zstd`. Use an S2-compatible reader to
+convert any stored S2 blocks or streams you need to keep. Changing the cache
+compressor starts a fresh key namespace. See [cache configuration](docs/cache.md).
 
 ---
 

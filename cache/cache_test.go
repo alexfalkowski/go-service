@@ -773,7 +773,7 @@ func TestGetExpiredCacheLeavesDestinationUnchanged(t *testing.T) {
 }
 
 func cacheRoundTripCases() []cacheRoundTripCase {
-	compressors := []string{"none", "snappy", "s2", "zstd"}
+	compressors := []string{"none", "snappy", "zstd"}
 	encoders := []string{"json", "hjson", "yaml", "toml", "gob", "msgpack"}
 	cases := []cacheRoundTripCase{
 		{

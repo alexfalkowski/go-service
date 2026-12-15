@@ -82,8 +82,6 @@ encoding-fuzz:
 
 compress-fuzz:
 	@$(MAKE) package=compress/none name=FuzzCompressor fuzz
-	@$(MAKE) package=compress/s2 name=FuzzCompressor fuzz
-	@$(MAKE) package=compress/s2 name=FuzzDecompress fuzz
 	@$(MAKE) package=compress/snappy name=FuzzCompressor fuzz
 	@$(MAKE) package=compress/snappy name=FuzzDecompress fuzz
 	@$(MAKE) package=compress/zstd name=FuzzCompressor fuzz

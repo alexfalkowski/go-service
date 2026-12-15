@@ -10,7 +10,6 @@ import (
 	"github.com/alexfalkowski/go-service/v3/internal/test"
 	"github.com/alexfalkowski/go-service/v3/io"
 	"github.com/alexfalkowski/go-service/v3/strings"
-	"github.com/klauspost/compress/s2"
 	"github.com/klauspost/compress/snappy"
 	"github.com/klauspost/compress/zstd"
 	"github.com/stretchr/testify/require"
@@ -55,7 +54,6 @@ func TestStreamRoundTripsLargeInputs(t *testing.T) {
 		kind string
 		size int64
 	}{
-		{kind: "s2", size: 128<<20 + 1},
 		{kind: "snappy", size: 128<<20 + 1},
 		{kind: "zstd", size: 1<<30 + 1},
 	} {
@@ -191,7 +189,6 @@ func TestStreamCompressReportsClosedDestination(t *testing.T) {
 		dst  io.WriteCloser
 	}{
 		{kind: "zstd", dst: zw},
-		{kind: "s2", dst: s2.NewWriter(io.Discard)},
 		{kind: "snappy", dst: snappy.NewBufferedWriter(io.Discard)},
 	} {
 		t.Run(tc.kind, func(t *testing.T) {
@@ -209,7 +206,7 @@ func TestStreamCompressReportsClosedDestination(t *testing.T) {
 
 func TestDecompressStreamRejectsDamagedData(t *testing.T) {
 	compressors := stream.NewMap()
-	for _, kind := range []string{"zstd", "s2", "snappy"} {
+	for _, kind := range []string{"zstd", "snappy"} {
 		t.Run(kind, func(t *testing.T) {
 			codec := compressors.Get(kind)
 			var encoded bytes.Buffer

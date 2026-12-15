@@ -123,7 +123,7 @@ type ResettableWriteCloser interface {
 
 // EncodeSegments writes src to dst in separately encoded segments. It resets
 // and closes encoder for each segment, so the format must support concatenated
-// streams. This bounds the block-offset index kept by S2 and Snappy writers.
+// streams. This bounds the block-offset index kept by Snappy writers.
 func EncodeSegments(ctx context.Context, src Reader, dst Writer, encoder ResettableWriteCloser) error {
 	const segmentSize = 64 << 20
 	output := NewWriter(ctx, dst)
