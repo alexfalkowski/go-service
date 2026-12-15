@@ -8,21 +8,27 @@ import (
 	"github.com/go-sprout/sprout"
 )
 
-// FunctionMapParams defines dependencies used to build a [sprout.FunctionMap].
+// FunctionMap aliases [sprout.FunctionMap] for use with MVC templates.
+type FunctionMap = sprout.FunctionMap
+
+// Registry aliases [sprout.Registry] for supplying additional template functions.
+type Registry = sprout.Registry
+
+// FunctionMapParams defines dependencies used to build a [FunctionMap].
 type FunctionMapParams struct {
 	signal.In
 
 	// Logger records sprout function map events.
 	Logger *slog.Logger
 
-	// Registries adds optional sprout registries to the function map.
-	Registries []sprout.Registry `optional:"true"`
+	// Registries adds optional template function registries to the function map.
+	Registries []Registry `optional:"true"`
 }
 
-// NewFunctionMap builds a FunctionMap with common sprout registries enabled.
+// NewFunctionMap builds a [FunctionMap] with common sprout registries enabled.
 //
 // It panics if any provided or built-in sprout registry cannot be added.
 // List of registries can be found at https://docs.atom.codes/sprout/registries/list-of-all-registries
-func NewFunctionMap(params FunctionMapParams) sprout.FunctionMap {
+func NewFunctionMap(params FunctionMapParams) FunctionMap {
 	return templates.NewFunctionMap(params.Logger, params.Registries)
 }

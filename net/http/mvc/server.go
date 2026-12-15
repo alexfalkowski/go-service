@@ -10,7 +10,6 @@ import (
 	"github.com/alexfalkowski/go-service/v3/net/http/status"
 	"github.com/alexfalkowski/go-signal/v2"
 	"github.com/alexfalkowski/go-sync"
-	"github.com/go-sprout/sprout"
 )
 
 var htmlContentType = media.MustParse(media.HTML).WithUTF8()
@@ -27,11 +26,11 @@ type ServerParams struct {
 
 	// FunctionMap is the template function map used when parsing templates.
 	//
-	// It is typically constructed via go-sprout and used to provide common template helpers.
+	// It is typically constructed with [NewFunctionMap] to provide common template helpers.
 	// When Assets is supplied, FunctionMap must be initialized. NewServer sets
 	// assetURL in this map during startup.
 	// Give servers with different asset sets separate maps.
-	FunctionMap sprout.FunctionMap
+	FunctionMap FunctionMap
 
 	// FileSystem is the filesystem used to load template files and static files.
 	//
@@ -96,7 +95,7 @@ func NewServer(params ServerParams) *Server {
 // Server registers MVC routes and renders views for an HTTP router.
 type Server struct {
 	router             *http.Router
-	fmap               sprout.FunctionMap
+	fmap               FunctionMap
 	fileSystem         io.FS
 	pool               *sync.BufferPool
 	layout             *Layout
