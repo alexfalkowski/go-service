@@ -62,7 +62,11 @@ func (s *Server) Route[Model any](pattern string, action Action[Model], opts ...
 	}
 
 	handler := func(res http.ResponseWriter, req *http.Request) {
-		res.Header().Set(http.ContentTypeKey, htmlContentType)
+		header := res.Header()
+		header.Set(http.ContentTypeKey, htmlContentType)
+		if !strings.IsEmpty(options.cacheControl) {
+			header.Set(http.CacheControlKey, options.cacheControl)
+		}
 
 		ctx := req.Context()
 		ctx = meta.WithRequestResponse(ctx, req, res)

@@ -8,6 +8,7 @@ type RouteOption interface {
 }
 
 type routeOptions struct {
+	cacheControl    string
 	unauthenticated bool
 }
 
@@ -17,7 +18,6 @@ type StaticOption interface {
 }
 
 type staticOptions struct {
-	cacheControl string
 	routeOptions
 }
 
@@ -40,9 +40,10 @@ func WithRouteUnauthenticated() RouteOption {
 	})
 }
 
-// WithCacheControl sets the Cache-Control response header for a static route.
-func WithCacheControl(value string) StaticOption {
-	return staticOptionFunc(func(options *staticOptions) {
+// WithRouteCacheControl sets the Cache-Control response header before the MVC action runs.
+// The action or its failure handler can override the value. An empty value leaves the header untouched.
+func WithRouteCacheControl(value string) RouteOption {
+	return routeOptionFunc(func(options *routeOptions) {
 		options.cacheControl = value
 	})
 }
@@ -59,6 +60,13 @@ func WithStaticUnauthenticated() StaticOption {
 func WithStaticAuthenticated() StaticOption {
 	return staticOptionFunc(func(options *staticOptions) {
 		options.unauthenticated = false
+	})
+}
+
+// WithStaticCacheControl sets the Cache-Control response header for a static route.
+func WithStaticCacheControl(value string) StaticOption {
+	return staticOptionFunc(func(options *staticOptions) {
+		options.cacheControl = value
 	})
 }
 

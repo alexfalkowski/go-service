@@ -131,7 +131,10 @@ router.HandleRoute(
 > retaining rate limiting and normal outcome logging; use it only when another boundary protects the route.
 
 REST and RPC route helpers accept HTTP route options. Streaming helpers add their inherent stream direction,
-and supplied streaming options are additive. MVC accepts only `mvc.WithRouteUnauthenticated` for its view routes.
+and supplied streaming options are additive.
+
+MVC view routes accept `mvc.WithRouteUnauthenticated` and `mvc.WithRouteCacheControl` together or separately.
+MVC forwards only the authentication option to the transport route policy.
 MVC static helpers keep their `StaticOption` signature; use
 `mvc.WithStaticUnauthenticated()` to opt a static route out of authentication.
 
@@ -212,6 +215,53 @@ On outbound RPC calls, an explicit RPC method takes precedence over a URL templa
 The client infers the method from the path only when neither hint is supplied.
 For REST and MVC log filters that previously used `service` and `method`, use `http.request.method`
 with `http.route` on the server or with `server.address` and `url.template` or `url.path` on the client.
+
+## HTTP MVC with HTMX
+
+Serve a full page at a URL that works for direct navigation and ordinary form
+submissions. For a read-only fragment, register a GET route and target it with
+`hx-get`. With HTMX loaded in the full layout, this form swaps the results in
+place. A regular submission loads the full page.
+
+```html
+<form action="/search" method="get" hx-get="/search/results"
+      hx-target="#results" hx-swap="outerHTML">
+  <label for="query">Search</label>
+  <input id="query" name="q" type="search">
+  <button type="submit">Search</button>
+</form>
+```
+
+Create the paired views at route registration. Here `search(view)` binds the
+controller to a view and the results template renders an element with
+`id="results"` in both layouts.
+
+```go
+full, partial := server.NewViewPair("search.tmpl")
+cache := mvc.WithRouteCacheControl("no-store")
+server.Get("/search", mvc.Action[SearchPage]{Handle: search(full)}, cache)
+server.Get("/search/results", mvc.Action[SearchPage]{Handle: search(partial)}, cache)
+```
+
+`WithRouteCacheControl` sets `Cache-Control` before the controller runs,
+including when the action later renders an error. An omitted option or empty
+value leaves the header alone. Set a different value in the controller or
+failure handler if the response needs it. Use `WithStaticCacheControl` for
+static routes.
+
+For MVC routes that use GET for full pages and PUT for fragments, a controller
+can use `partial := mvc.IsPut(ctx)`.
+
+Use `http.IsHTMX(meta.Request(ctx))` to check `HX-Request: true`. To push a
+server-selected URL after a successful fragment response, set
+`http.HXPushURLKey` on `meta.Response(ctx).Header()`. The pushed URL should
+serve a full page when opened directly. [HTMX history](https://four.htmx.org/reference/attributes/hx-push-url/)
+
+For a single URL that serves both views, HTMX 4 sends `HX-Request-Type: partial`
+for targeted swaps. Serve the full view for ordinary requests and history
+restoration. Add `Vary: HX-Request-Type` to both variants when that header
+selects the view, and include any additional request headers used to make the
+selection. [HTMX request types](https://four.htmx.org/reference/headers/HX-Request-Type/) · [HTMX caching](https://four.htmx.org/docs/#caching)
 
 ## HTTP MVC errors
 
@@ -355,7 +405,7 @@ Each URL has the form `/assets/site.js?v=<sha256>`. MVC hashes the final bytes
 during construction and serves those bytes from memory. Requests without `v`
 serve the current asset. If supplied, `v` must appear once and match the served
 bytes. A malformed query or version mismatch returns `404` with
-`Cache-Control: no-store`. Pass `mvc.WithCacheControl` to `mvc.NewAssets` to set
+`Cache-Control: no-store`. Pass `mvc.WithStaticCacheControl` to `mvc.NewAssets` to set
 the cache header for successful responses.
 
 A missing file, manifest error, or JavaScript build error fails construction

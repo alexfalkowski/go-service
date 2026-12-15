@@ -17,11 +17,10 @@ func (s *Server) NotFoundHandler() http.NotFoundHandler {
 			return false
 		}
 
-		http.AddVary(res.Header(), http.AcceptKey, "Hx-Request")
+		http.AddVary(res.Header(), http.AcceptKey, http.HXRequestKey)
 
-		acceptsHTML := strings.Contains(req.Header.Get("Accept"), media.HTML)
-		isHTMX := req.Header.Get("Hx-Request") == "true"
-		if !acceptsHTML && !isHTMX {
+		acceptsHTML := strings.Contains(req.Header.Get(http.AcceptKey), media.HTML)
+		if !acceptsHTML && !http.IsHTMX(req) {
 			return false
 		}
 

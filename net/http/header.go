@@ -36,6 +36,9 @@ const ETagKey = "ETag"
 // GeolocationKey is the HTTP header key used for Geolocation.
 const GeolocationKey = "Geolocation"
 
+// HXPushURLKey is the HTTP header key used for Hx-Push-Url.
+const HXPushURLKey = "Hx-Push-Url"
+
 // HXRequestKey is the HTTP header key used for Hx-Request.
 const HXRequestKey = "Hx-Request"
 
@@ -71,3 +74,8 @@ const UserAgentKey = "User-Agent"
 
 // XForwardedForKey is the HTTP header key used for X-Forwarded-For.
 const XForwardedForKey = "X-Forwarded-For"
+
+// IsHTMX reports whether req carries the Hx-Request header with the value true.
+func IsHTMX(req *Request) bool {
+	return req.Header.Get(HXRequestKey) == "true"
+}
