@@ -15,7 +15,7 @@ executors:
   go-with-postgres-valkey-status-observability:
     docker:
       - image: alexfalkowski/go:5.37
-      - image: postgres:18-trixie
+      - image: postgres:19-trixie
         environment:
           POSTGRES_DB: test
           POSTGRES_USER: test
