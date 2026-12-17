@@ -3,12 +3,17 @@ package events
 import (
 	"github.com/alexfalkowski/go-service/v3/context"
 	"github.com/alexfalkowski/go-service/v3/net/http"
+	"github.com/alexfalkowski/go-service/v3/net/http/media"
+	"github.com/alexfalkowski/go-service/v3/strings"
 	cloudevents "github.com/cloudevents/sdk-go/v2"
 	"github.com/cloudevents/sdk-go/v2/binding"
 	"github.com/cloudevents/sdk-go/v2/client"
 	"github.com/cloudevents/sdk-go/v2/protocol"
 	protocolhttp "github.com/cloudevents/sdk-go/v2/protocol/http"
 )
+
+// VersionV1 re-exports the CloudEvents SDK constant for spec version 1.0.
+const VersionV1 = cloudevents.VersionV1
 
 // TextPlain is the CloudEvents text/plain data content type.
 const TextPlain = cloudevents.TextPlain
@@ -78,6 +83,13 @@ func SendBinary(ctx context.Context, client Client, event Event) Result {
 // ContextWithTarget returns a context with the CloudEvents target set.
 func ContextWithTarget(ctx context.Context, target string) context.Context {
 	return cloudevents.ContextWithTarget(ctx, target)
+}
+
+// IsJSON reports whether the event's data media type is application/json or empty.
+func IsJSON(event Event) bool {
+	mediaType := event.DataMediaType()
+
+	return strings.IsEmpty(mediaType) || mediaType == media.JSON
 }
 
 // IsACK reports whether result is an ACK.
