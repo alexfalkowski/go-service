@@ -45,6 +45,11 @@ type Webhook struct {
 	generator id.Generator
 }
 
+// IsEnabled reports whether the webhook has an underlying Standard Webhooks hook.
+func (h *Webhook) IsEnabled() bool {
+	return h != nil && h.hook != nil
+}
+
 // GenerateID returns an id from the configured generator.
 //
 // A non-nil generator is required; calling GenerateID with a nil generator will panic.
@@ -72,7 +77,7 @@ func (h *Webhook) GenerateID() string {
 // Disabled behavior:
 // If the receiver or underlying Standard Webhooks hook is nil, Sign is a no-op and returns nil.
 func (h *Webhook) Sign(req *http.Request) error {
-	if h == nil || h.hook == nil {
+	if !h.IsEnabled() {
 		return nil
 	}
 
@@ -126,7 +131,7 @@ func (h *Webhook) Sign(req *http.Request) error {
 // Disabled behavior:
 // If the receiver or underlying Standard Webhooks hook is nil, Verify is a no-op and returns nil.
 func (h *Webhook) Verify(req *http.Request) error {
-	if h == nil || h.hook == nil {
+	if !h.IsEnabled() {
 		return nil
 	}
 

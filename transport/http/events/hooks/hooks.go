@@ -11,6 +11,9 @@ import (
 // ErrBinaryEncoding is returned when a webhook-protected event uses binary HTTP encoding.
 var ErrBinaryEncoding = errors.New("events: binary encoding is not supported for webhooks")
 
+// ErrMissingWebhook is returned when an event receiver lacks a webhook verifier.
+var ErrMissingWebhook = errors.New("events: missing webhook verifier")
+
 // Webhook is an alias for [github.com/alexfalkowski/go-service/v3/transport/http/hooks.Webhook].
 //
 // It is re-exported from this package to provide a CloudEvents-focused import path while still using the
@@ -28,21 +31,19 @@ type Webhook = hooks.Webhook
 // Webhook-protected CloudEvents must use structured HTTP encoding. Binary-mode CloudEvents that carry
 // ce-* headers are rejected with [ErrBinaryEncoding] before signature verification.
 //
-// If hook is nil, the returned handler behaves as a pass-through wrapper.
-func NewHandler(hook *Webhook, handler http.Handler) *Handler {
-	if hook == nil {
-		return &Handler{Handler: handler}
+// If webhook verification is unavailable, NewHandler returns [ErrMissingWebhook].
+func NewHandler(hook *Webhook, next http.Handler) (*Handler, error) {
+	if !hook.IsEnabled() {
+		return nil, ErrMissingWebhook
 	}
 
-	return &Handler{handler: hooks.NewHandler(hook), Handler: handler}
+	return &Handler{handler: hooks.NewHandler(hook), next: next}, nil
 }
 
 // Handler wraps an [http.Handler] and applies webhook verification middleware.
-//
-// When webhook support is disabled, Handler becomes a pass-through wrapper.
 type Handler struct {
-	http.Handler
 	handler *hooks.Handler
+	next    http.Handler
 }
 
 // ServeHTTP verifies the webhook signature and then delegates to the wrapped handler.
@@ -57,21 +58,13 @@ type Handler struct {
 // Encoding:
 // Binary-mode CloudEvents that carry ce-* headers are rejected with [ErrBinaryEncoding] before signature
 // verification. Use structured HTTP encoding for webhook-protected CloudEvents.
-//
-// Disabled behavior:
-// If the inner webhook handler is nil, ServeHTTP delegates directly to the wrapped handler.
 func (h *Handler) ServeHTTP(resp http.ResponseWriter, req *http.Request) {
-	if h.handler == nil {
-		h.Handler.ServeHTTP(resp, req)
-		return
-	}
-
 	if hasBinaryHeaders(req.Header) {
 		_ = status.WriteError(req.Context(), resp, status.BadRequestError(ErrBinaryEncoding))
 		return
 	}
 
-	h.handler.ServeHTTP(resp, req, h.Handler.ServeHTTP)
+	h.handler.ServeHTTP(resp, req, h.next.ServeHTTP)
 }
 
 func hasBinaryHeaders(header http.Header) bool {

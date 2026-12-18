@@ -2,7 +2,7 @@
 //
 // This package integrates go-service CloudEvents HTTP helpers with transport wiring.
 // It provides helpers to:
-//   - register unauthenticated HTTP transport routes that receive CloudEvents and dispatch to a ReceiverFunc, and
+//   - register HTTP routes that verify webhook signatures and dispatch CloudEvents to a ReceiverFunc, and
 //   - create CloudEvents HTTP clients that send events using an HTTP RoundTripper and configured encoding.
 //
 // Receiver panics are recovered at the CloudEvents callback boundary. The CloudEvents SDK otherwise recovers

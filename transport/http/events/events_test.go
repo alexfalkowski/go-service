@@ -18,6 +18,7 @@ import (
 	"github.com/alexfalkowski/go-service/v3/telemetry/logger"
 	"github.com/alexfalkowski/go-service/v3/time"
 	transportevents "github.com/alexfalkowski/go-service/v3/transport/http/events"
+	eventhooks "github.com/alexfalkowski/go-service/v3/transport/http/events/hooks"
 	httphooks "github.com/alexfalkowski/go-service/v3/transport/http/hooks"
 	webhooks "github.com/standard-webhooks/standard-webhooks/libraries/go"
 	"github.com/stretchr/testify/require"
@@ -83,15 +84,47 @@ func TestSendNotReceive(t *testing.T) {
 	require.Nil(t, world.Event)
 }
 
+func TestReceiveRequiresWebhook(t *testing.T) {
+	mux := http.NewServeMux()
+	router := http.NewRouter(mux, http.NewRoutePolicy())
+	receiver := transportevents.NewReceiver(router, nil)
+
+	err := receiver.Register(t.Context(), "/events", func(context.Context, events.Event) events.Result {
+		return nil
+	})
+	require.ErrorIs(t, err, eventhooks.ErrMissingWebhook)
+
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/events", http.NoBody)
+	res := httptest.NewRecorder()
+	mux.ServeHTTP(res, req)
+	require.Equal(t, http.StatusNotFound, res.Code)
+}
+
+func TestReceiveRejectsUnsignedEvent(t *testing.T) {
+	world := test.NewStartedWorld(t, test.WithWorldHTTP())
+	world.RegisterEvents(t.Context())
+	sender := transportevents.NewSender(nil)
+
+	e := events.NewEvent()
+	e.SetSource("example/uri")
+	e.SetType("example.type")
+	require.NoError(t, e.SetData(events.TextPlain, "test"))
+
+	result := sender.Send(world.EventsContext(t.Context()), e)
+	test.RequireNACK(t, result)
+	require.ErrorIs(t, result, events.NewHTTPResult(http.StatusBadRequest, ""))
+	require.Nil(t, world.Event)
+}
+
 func TestReceiveAcceptsPreviousWebhookSecret(t *testing.T) {
 	mux := http.NewServeMux()
 	router := http.NewRouter(mux, http.NewRoutePolicy())
 	receiver := transportevents.NewReceiver(router, httphooks.NewWebhook(newRotatingHook(t), nil))
 	var received *events.Event
-	receiver.Register(t.Context(), "/events", func(_ context.Context, e events.Event) events.Result {
+	require.NoError(t, receiver.Register(t.Context(), "/events", func(_ context.Context, e events.Event) events.Result {
 		received = &e
 		return nil
-	})
+	}))
 
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
@@ -152,9 +185,9 @@ func TestSenderReusesWebhookIDAcrossRetries(t *testing.T) {
 
 func TestReceiveCanReportProcessingFailure(t *testing.T) {
 	world := test.NewStartedWorld(t, test.WithWorldTelemetry("otlp"), test.WithWorldHTTP())
-	world.Receiver.Register(t.Context(), "/events", func(_ context.Context, _ events.Event) events.Result {
+	require.NoError(t, world.Receiver.Register(t.Context(), "/events", func(_ context.Context, _ events.Event) events.Result {
 		return events.NewHTTPResult(http.StatusServiceUnavailable, "processor unavailable")
-	})
+	}))
 
 	ctx := world.EventsContext(t.Context())
 
@@ -184,9 +217,9 @@ func TestReceiveLogsPanickingProcessor(t *testing.T) {
 		test.WithWorldHTTP(),
 		test.WithWorldLogger(log),
 	)
-	world.Receiver.Register(t.Context(), "/events", func(context.Context, events.Event) events.Result {
+	require.NoError(t, world.Receiver.Register(t.Context(), "/events", func(context.Context, events.Event) events.Result {
 		panic("processor exploded")
-	})
+	}))
 	world.Start()
 
 	e := events.NewEvent()
