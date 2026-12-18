@@ -42,5 +42,7 @@ non-idempotent work should deduplicate or process idempotently using
 than one receiver instance.
 
 > [!IMPORTANT]
-> Webhook-protected CloudEvents must use structured HTTP encoding. Binary-mode
-> CloudEvents with `ce-*` headers are rejected before signature verification.
+> CloudEvents receive routes require webhook configuration and accept only
+> signed deliveries in structured HTTP encoding. `Receiver.Register` returns an
+> error if webhook verification is unavailable. Binary-mode CloudEvents with
+> `ce-*` headers are rejected before signature verification.

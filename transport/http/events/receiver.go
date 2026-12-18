@@ -19,7 +19,7 @@ type ReceiverFunc = events.ReceiverFunc
 
 // Receiver registers HTTP handlers that receive CloudEvents.
 //
-// It wires CloudEvents receive handlers onto a router and optionally wraps them with webhook verification
+// It wires CloudEvents receive handlers onto a router and wraps them with webhook verification
 // middleware (see [github.com/alexfalkowski/go-service/v3/transport/http/events/hooks]).
 type Receiver struct {
 	router *http.Router
@@ -28,26 +28,24 @@ type Receiver struct {
 
 // NewReceiver constructs a Receiver that registers handlers on router.
 //
-// Registered handlers are wrapped with webhook verification middleware created from hook (if configured).
+// Registration requires a configured webhook verifier.
 func NewReceiver(router *http.Router, hook *hooks.Webhook) *Receiver {
 	return &Receiver{router: router, hook: hook}
 }
 
 // Register registers a CloudEvents HTTP receive handler under path.
 //
-// The handler is registered for HTTP POST requests as an unauthenticated transport route and dispatches each
-// decoded event to receiver.
+// The handler accepts signed HTTP POST requests and dispatches each verified event to receiver. The route
+// bypasses transport token and access middleware because it uses webhook verification.
 //
 // ctx is passed through for the underlying CloudEvents constructor and does not bound the registered handler:
 // it retains no construction-time context and serves every request with that request's own context. Cancel
 // the server, not ctx, to stop receiving.
 //
-// Middleware:
-// The receive handler is wrapped with the configured webhook hook handler, which typically verifies request
-// signatures before allowing events through. When a webhook hook is configured, the handler supports
-// structured HTTP encoding only; binary-mode CloudEvents with ce-* headers are rejected before signature
-// verification.
-func (r *Receiver) Register(ctx context.Context, path string, receiver ReceiverFunc) {
+// Register returns [hooks.ErrMissingWebhook] before mounting the route if webhook verification is unavailable.
+// The route requires structured HTTP encoding and rejects binary-mode CloudEvents with ce-* headers before
+// signature verification.
+func (r *Receiver) Register(ctx context.Context, path string, receiver ReceiverFunc) error {
 	handler := events.NewReceiveHandler(ctx, func(ctx context.Context, event events.Event) (result events.Result) {
 		defer func() {
 			if value := recover(); value != nil {
@@ -60,7 +58,12 @@ func (r *Receiver) Register(ctx context.Context, path string, receiver ReceiverF
 
 		return receiver(ctx, event)
 	})
-	handler = hooks.NewHandler(r.hook, handler)
+	verified, err := hooks.NewHandler(r.hook, handler)
+	if err != nil {
+		return err
+	}
 
-	r.router.HandleRoute(strings.Join(strings.Space, http.MethodPost, path), handler, http.WithRouteUnauthenticated())
+	r.router.HandleRoute(strings.Join(strings.Space, http.MethodPost, path), verified, http.WithRouteUnauthenticated())
+
+	return nil
 }

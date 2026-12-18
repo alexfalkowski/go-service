@@ -17,16 +17,17 @@ Supported stacks include:
 - HTTP MVC helpers (`net/http/mvc`)
 - CloudEvents (<https://github.com/cloudevents/sdk-go>)
 
-CloudEvents HTTP wiring lives under `transport/http/events`: use
-`NewReceiver(...).Register(...)` to receive events on a POST route and
+Use `transport/http/events.NewReceiver(...).Register(...)` to receive events on a POST route and
 `NewSender(...).Send(...)` with `net/http/events.ContextWithTarget(...)` to
-send events. The sender uses structured HTTP encoding by default; configure
+send events. The sender uses structured HTTP encoding by default. Configure
 `WithSenderEncoding(SenderEncodingBinary)` for outbound integrations that
-require binary-mode CloudEvents. Webhook-protected receivers require structured
-encoding and reject binary-mode CloudEvents with `ce-*` headers before
-signature verification. Receiver registration marks the event route as
-unauthenticated for transport token/access middleware so webhook verification can
-act as the event authentication boundary.
+require binary-mode CloudEvents.
+
+Receiving events requires [webhook configuration](webhooks.md). Handle the
+error returned by `Receiver.Register`, which leaves the route unregistered if
+the webhook verifier is missing. Registered routes require a valid webhook
+signature and structured HTTP encoding. Webhook verification authenticates
+these routes, which bypass transport token and access middleware.
 
 Token and access-control configuration is documented separately in [Tokens](tokens.md).
 

@@ -43,10 +43,12 @@ func RequireNACK(tb testing.TB, result events.Result) {
 
 // RegisterEvents registers an `/events` receiver that stores the last delivered event on the world.
 func (w *World) RegisterEvents(ctx context.Context) {
-	w.Receiver.Register(ctx, "/events", func(_ context.Context, e events.Event) events.Result {
+	w.t.Helper()
+
+	require.NoError(w.t, w.Receiver.Register(ctx, "/events", func(_ context.Context, e events.Event) events.Result {
 		w.Event = &e
 		return nil
-	})
+	}))
 }
 
 // EventsContext returns a CloudEvents context targeting the world's HTTP `/events` endpoint.

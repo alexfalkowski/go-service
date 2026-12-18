@@ -13,21 +13,18 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestHandlerWithNilHook(t *testing.T) {
-	called := false
-	handler := eventhooks.NewHandler(nil, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
-		called = true
-	}))
-
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "http://example.com", http.NoBody)
-	res := httptest.NewRecorder()
-
-	require.NotPanics(t, func() {
-		handler.ServeHTTP(res, req)
+func TestHandlerRequiresWebhook(t *testing.T) {
+	t.Run("missing", func(t *testing.T) {
+		handler, err := eventhooks.NewHandler(nil, http.NewServeMux())
+		require.ErrorIs(t, err, eventhooks.ErrMissingWebhook)
+		require.Nil(t, handler)
 	})
 
-	require.True(t, called)
-	require.Equal(t, http.StatusOK, res.Code)
+	t.Run("unconfigured", func(t *testing.T) {
+		handler, err := eventhooks.NewHandler(&eventhooks.Webhook{}, http.NewServeMux())
+		require.ErrorIs(t, err, eventhooks.ErrMissingWebhook)
+		require.Nil(t, handler)
+	})
 }
 
 func TestHandlerRejectsBinaryCloudEventsWithWebhook(t *testing.T) {
@@ -35,12 +32,13 @@ func TestHandlerRejectsBinaryCloudEventsWithWebhook(t *testing.T) {
 	require.NoError(t, err)
 
 	called := false
-	handler := eventhooks.NewHandler(
+	handler, err := eventhooks.NewHandler(
 		httphooks.NewWebhook(webhook, nil),
 		http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 			called = true
 		}),
 	)
+	require.NoError(t, err)
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "http://example.com", http.NoBody)
 	req.Header.Set(events.SpecVersionKey, "1.0")

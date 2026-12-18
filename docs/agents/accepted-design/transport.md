@@ -247,6 +247,10 @@ and carry the same mandatory weight.
   event id, preferably with durable shared storage when duplicate valid
   deliveries would be unsafe. Do not flag missing transport-level replay
   storage unless the code starts promising replay protection.
+- HTTP CloudEvents receive routes require Standard Webhooks verification.
+  Registration returns an error when the verifier is unavailable. The route
+  uses webhook verification as its authentication boundary and bypasses
+  transport token and access middleware.
 - HTTP CloudEvents receiver registration intentionally ignores the current
   CloudEvents constructor errors because supported wiring passes no protocol
   options and uses the typed `ReceiverFunc`, which matches the SDK receive
