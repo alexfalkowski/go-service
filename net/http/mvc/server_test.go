@@ -2,10 +2,12 @@ package mvc_test
 
 import (
 	"log/slog"
+	"mime/multipart"
 	"net/http/httptest"
 	"testing"
 	"testing/fstest"
 
+	"github.com/alexfalkowski/go-service/v3/bytes"
 	"github.com/alexfalkowski/go-service/v3/context"
 	"github.com/alexfalkowski/go-service/v3/internal/test"
 	"github.com/alexfalkowski/go-service/v3/io"
@@ -420,10 +422,14 @@ func TestRouteFailureRendersSafeDetailsAndRecordsRawError(t *testing.T) {
 	})
 
 	view := server.NewFullView("views/error.tmpl")
+	require.True(t, server.Error(http.StatusInternalServerError, func(context.Context) (*mvc.View, *mvc.Error[any]) {
+		return view, &mvc.Error[any]{Code: http.StatusInternalServerError, Message: "try later"}
+	}))
+	handle := func(_ context.Context) (*mvc.View, *test.Page, error) {
+		return nil, nil, io.ErrInvalid
+	}
 	require.True(t, server.Get("/hello", mvc.Action[test.Page]{
-		Handle: func(_ context.Context) (*mvc.View, *test.Page, error) {
-			return nil, nil, io.ErrInvalid
-		},
+		Handle: handle,
 		OnFailure: func(_ context.Context, failure mvc.Failure[test.Page]) (*mvc.View, *mvc.Error[test.Page]) {
 			require.Nil(t, failure.View)
 			require.Nil(t, failure.Model)
@@ -433,7 +439,7 @@ func TestRouteFailureRendersSafeDetailsAndRecordsRawError(t *testing.T) {
 	}, mvc.WithRouteCacheControl("no-store")))
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/hello", http.NoBody)
-	req.Header.Set(http.ContentTypeKey, media.HTML)
+	req.Header.Set(http.AcceptKey, media.HTML)
 	ctx := status.WithRequestError(req.Context())
 	req = req.WithContext(ctx)
 	res := httptest.NewRecorder()
@@ -445,6 +451,29 @@ func TestRouteFailureRendersSafeDetailsAndRecordsRawError(t *testing.T) {
 	test.RequireResponseBodyContains(t, res, "400 http: bad request (400 http: bad request)")
 	test.RequireResponseBodyNotContains(t, res, io.ErrInvalid.Error())
 	require.ErrorIs(t, status.RequestError(ctx), io.ErrInvalid)
+
+	for _, tt := range []struct {
+		name      string
+		onFailure mvc.FailureHandler[test.Page]
+	}{
+		{name: "omitted"},
+		{name: "declined", onFailure: incompleteFailureHandler(view, nil)},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			path := "/" + tt.name
+			require.True(t, server.Get(path, mvc.Action[test.Page]{Handle: handle, OnFailure: tt.onFailure}))
+			ctx := status.WithRequestError(t.Context())
+			req := httptest.NewRequestWithContext(ctx, http.MethodGet, path, http.NoBody)
+			req.Header.Set(http.AcceptKey, media.HTML)
+			res := httptest.NewRecorder()
+			mux.ServeHTTP(res, req)
+
+			require.Equal(t, http.StatusInternalServerError, res.Code)
+			require.Empty(t, res.Result().Header.Get(http.ContentLengthKey))
+			test.RequireTrimmedResponseBody(t, res, "500 http: internal server error (500 try later)")
+			require.ErrorIs(t, status.RequestError(ctx), io.ErrInvalid)
+		})
+	}
 }
 
 func TestRouteWritesStatusWhenRenderFails(t *testing.T) {
@@ -485,7 +514,7 @@ func TestRouteWritesStatusWhenRenderFails(t *testing.T) {
 	require.Error(t, status.RequestError(ctx))
 }
 
-func TestRouteRenderErrorDoesNotUseNotFoundController(t *testing.T) {
+func TestRouteRenderErrorDoesNotUseErrorController(t *testing.T) {
 	mux := http.NewServeMux()
 	server := mvc.NewServer(mvc.ServerParams{
 		Router:      newTestRouter(mux),
@@ -494,14 +523,15 @@ func TestRouteRenderErrorDoesNotUseNotFoundController(t *testing.T) {
 			"views/full.tmpl":    &fstest.MapFile{Data: []byte(`{{ block "content" . }}{{ end }}`)},
 			"views/partial.tmpl": &fstest.MapFile{Data: []byte(`{{ block "content" . }}{{ end }}`)},
 			"views/bad.tmpl":     &fstest.MapFile{Data: []byte(`{{ define "content" }}hello {{ index .Model 0 }}{{ end }}`)},
-			"views/error.tmpl":   &fstest.MapFile{Data: []byte(`{{ define "content" }}error {{ index .Meta "mvcModelError" }}{{ end }}`)},
+			"views/error.tmpl":   &fstest.MapFile{Data: []byte(`{{ define "content" }}error {{ .Error.Code }}{{ end }}`)},
 		},
 		Pool:   test.Pool,
 		Layout: mvc.NewLayout("views/full.tmpl", "views/partial.tmpl"),
 	})
 
-	require.True(t, server.NotFound(func(_ context.Context) (*mvc.View, *test.Page) {
-		return server.NewFullView("views/error.tmpl"), nil
+	errorView := server.NewFullView("views/error.tmpl")
+	require.True(t, server.Error(http.StatusInternalServerError, func(_ context.Context) (*mvc.View, *test.Page) {
+		return errorView, nil
 	}))
 	view := server.NewFullView("views/bad.tmpl")
 	require.True(t, server.Get("/hello", mvc.Action[test.Page]{
@@ -511,7 +541,7 @@ func TestRouteRenderErrorDoesNotUseNotFoundController(t *testing.T) {
 	}))
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/hello", http.NoBody)
-	req.Header.Set(http.ContentTypeKey, media.HTML)
+	req.Header.Set(http.AcceptKey, media.HTML)
 	res := httptest.NewRecorder()
 
 	mux.ServeHTTP(res, req)
@@ -560,7 +590,104 @@ func TestRouteErrorWritesRenderStatusWhenErrorViewFails(t *testing.T) {
 	require.ErrorIs(t, status.RequestError(ctx), io.ErrInvalid)
 }
 
-func TestNotFoundHandlesNotFound(t *testing.T) {
+func TestErrorControllerFallback(t *testing.T) {
+	server, _ := newLocalizedServer(t)
+	view := server.NewFullView("views/localized_error.tmpl")
+	broken := func(ctx context.Context) (*mvc.View, *mvc.Error[any]) {
+		meta.Response(ctx).Header().Set(http.ContentLengthKey, "1")
+		return view, &mvc.Error[any]{Code: http.StatusServiceUnavailable, Message: "missing"}
+	}
+	require.False(t, (&mvc.Server{}).Error(http.StatusServiceUnavailable, broken), "disabled MVC")
+	require.False(t, server.Error(399, broken), "redirect")
+	require.False(t, server.Error(600, broken), "invalid status")
+	require.False(t, server.Error[any](http.StatusBadRequest, nil), "missing controller")
+	require.True(t, server.Error(599, broken), "last server error code")
+	require.True(t, server.Error(http.StatusServiceUnavailable, broken))
+	require.True(t, server.Error(http.StatusBadRequest, func(context.Context) (*mvc.View, *test.Page) {
+		return nil, nil
+	}))
+	require.True(t, server.Error(http.StatusInternalServerError, func(context.Context) (*mvc.View, *test.Page) {
+		panic("controller failed")
+	}))
+
+	for _, tt := range []struct {
+		name string
+		code int
+	}{
+		{name: "missing translation", code: http.StatusServiceUnavailable},
+		{name: "missing view", code: http.StatusBadRequest},
+		{name: "controller panic", code: http.StatusInternalServerError},
+		{name: "unregistered", code: http.StatusForbidden},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := status.WithRequestError(t.Context())
+			req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/error", http.NoBody)
+			req.Header.Set(http.AcceptKey, media.HTML)
+			res := httptest.NewRecorder()
+			handler := server.ErrorHandler(http.HandlerFunc(func(res http.ResponseWriter, req *http.Request) {
+				require.NoError(t, status.WriteError(req.Context(), res, status.SafeError(tt.code, test.ErrInvalid)))
+			}))
+
+			handler.ServeHTTP(res, req)
+
+			require.Equal(t, tt.code, res.Code)
+			require.Equal(t, "text/error; charset=utf-8", res.Result().Header.Get(http.ContentTypeKey))
+			require.Empty(t, res.Result().Header.Get(http.ContentLengthKey))
+			require.Empty(t, res.Result().Header.Get(http.ContentLanguageKey))
+			test.RequireTrimmedResponseBody(t, res, status.DefaultMessage(tt.code))
+			require.ErrorIs(t, status.RequestError(ctx), test.ErrInvalid)
+			if tt.code == http.StatusInternalServerError {
+				require.ErrorContains(t, status.RequestPanic(ctx), "controller failed")
+			}
+		})
+	}
+}
+
+func TestErrorViewsPreserveUploadCleanup(t *testing.T) {
+	server, mux := newLocalizedServer(t)
+	view := server.NewPartialView("views/error.tmpl")
+	require.True(t, server.Error(http.StatusNotFound, func(context.Context) (*mvc.View, *mvc.Error[any]) {
+		return view, &mvc.Error[any]{Message: "Missing page"}
+	}))
+	uploads := make(chan *multipart.Form, 1)
+	mux.HandleFunc("POST /upload", func(res http.ResponseWriter, req *http.Request) {
+		if err := req.ParseMultipartForm(0); err != nil {
+			res.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		uploads <- req.MultipartForm
+		res.WriteHeader(http.StatusNoContent)
+	})
+	srv := httptest.NewServer(server.NewHandler(mux))
+	t.Cleanup(srv.Close)
+
+	body := &bytes.Buffer{}
+	writer := multipart.NewWriter(body)
+	file, err := writer.CreateFormFile("file", "data.txt")
+	require.NoError(t, err)
+	_, err = file.Write([]byte("stored on disk"))
+	require.NoError(t, err)
+	require.NoError(t, writer.Close())
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL+"/upload", body)
+	require.NoError(t, err)
+	req.Header.Set(http.ContentTypeKey, writer.FormDataContentType())
+	res, err := srv.Client().Do(req)
+	require.NoError(t, err)
+	require.NoError(t, res.Body.Close())
+	require.Equal(t, http.StatusNoContent, res.StatusCode)
+	srv.Close()
+
+	form := <-uploads
+	t.Cleanup(func() { require.NoError(t, form.RemoveAll()) })
+	upload, err := form.File["file"][0].Open()
+	if err == nil {
+		_ = upload.Close()
+	}
+	require.ErrorIs(t, err, io.ErrNotExist)
+}
+
+func TestNotFoundRendersRegisteredView(t *testing.T) {
 	mux := http.NewServeMux()
 	server := mvc.NewServer(mvc.ServerParams{
 		Router:      newTestRouter(mux),
@@ -574,14 +701,16 @@ func TestNotFoundHandlesNotFound(t *testing.T) {
 		Layout: mvc.NewLayout("views/full.tmpl", "views/partial.tmpl"),
 	})
 
-	require.True(t, server.NotFound(func(_ context.Context) (*mvc.View, *mvc.Error[any]) {
-		return server.NewFullView("views/error.tmpl"), &mvc.Error[any]{
+	view := server.NewFullView("views/error.tmpl")
+	require.True(t, server.Error(http.StatusNotFound, func(_ context.Context) (*mvc.View, *mvc.Error[any]) {
+		return view, &mvc.Error[any]{
 			Code:    http.StatusNotFound,
 			Message: http.StatusText(http.StatusNotFound),
 		}
 	}))
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/missing", http.NoBody)
+	req.Header.Set(http.AcceptKey, media.HTML)
 	res := httptest.NewRecorder()
 
 	server.NewHandler(mux).ServeHTTP(res, req)
@@ -617,7 +746,7 @@ func TestNotFoundIncludesRequestMeta(t *testing.T) {
 	})
 
 	full, partial := server.NewViewPair("views/error.tmpl")
-	require.True(t, server.NotFound(func(ctx context.Context) (*mvc.View, *requestModel) {
+	require.True(t, server.Error(http.StatusNotFound, func(ctx context.Context) (*mvc.View, *requestModel) {
 		req := meta.Request(ctx)
 		model := &requestModel{
 			Method: req.Method,
@@ -640,6 +769,7 @@ func TestNotFoundIncludesRequestMeta(t *testing.T) {
 	} {
 		t.Run(tt.method, func(t *testing.T) {
 			req := httptest.NewRequestWithContext(t.Context(), tt.method, "/missing", http.NoBody)
+			req.Header.Set(http.AcceptKey, media.HTML)
 			req.Header.Set(http.HXRequestKey, tt.hx)
 			res := httptest.NewRecorder()
 
@@ -651,7 +781,7 @@ func TestNotFoundIncludesRequestMeta(t *testing.T) {
 	}
 }
 
-func TestNotFoundUsesDefaultWhenControllerMissing(t *testing.T) {
+func TestNotFoundSelectsRegisteredController(t *testing.T) {
 	mux := http.NewServeMux()
 	server := mvc.NewServer(mvc.ServerParams{
 		Router:      newTestRouter(mux),
@@ -664,107 +794,76 @@ func TestNotFoundUsesDefaultWhenControllerMissing(t *testing.T) {
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/missing", http.NoBody)
 	res := httptest.NewRecorder()
 
-	server.NewHandler(mux).ServeHTTP(res, req)
+	handler := server.NewHandler(mux)
+	handler.ServeHTTP(res, req)
 
 	require.Equal(t, http.StatusNotFound, res.Code)
 	test.RequireResponseBodyContains(t, res, "404 page not found")
+
+	view := server.NewFullView("views/error.tmpl")
+	require.True(t, server.Error(http.StatusNotFound, func(context.Context) (*mvc.View, *mvc.Error[any]) {
+		return view, &mvc.Error[any]{Message: "Missing page"}
+	}))
+	req.Header.Set(http.AcceptKey, media.HTML)
+	res = httptest.NewRecorder()
+	handler.ServeHTTP(res, req)
+	require.Equal(t, http.StatusNotFound, res.Code)
+	test.RequireResponseBodyContains(t, res, "Missing page")
+
+	require.True(t, server.Error(http.StatusNotFound, func(context.Context) (*mvc.View, *mvc.Error[any]) {
+		return view, &mvc.Error[any]{Message: "Custom route miss"}
+	}))
+	res = httptest.NewRecorder()
+	handler.ServeHTTP(res, req)
+	require.Equal(t, http.StatusNotFound, res.Code)
+	test.RequireResponseBodyContains(t, res, "Custom route miss")
 }
 
-func TestFallbackRendersFallbackTemplate(t *testing.T) {
-	tests := []struct {
-		name    string
-		accept  string
-		hx      string
-		handled bool
+func TestNotFoundNegotiatesErrorView(t *testing.T) {
+	server, mux := newLocalizedServer(t)
+	view := server.NewPartialView("views/error.tmpl")
+	require.True(t, server.Error(http.StatusNotFound, func(context.Context) (*mvc.View, *mvc.Error[any]) {
+		return view, &mvc.Error[any]{Message: "Missing page"}
+	}))
+	handler := server.NewHandler(mux)
+
+	for _, tt := range []struct {
+		name   string
+		accept []string
+		hx     string
+		html   bool
 	}{
-		{name: "accepts html", accept: media.HTML, handled: true},
-		{name: "accepts htmx", accept: "*/*", hx: "true", handled: true},
-		{name: "ignores non-htmx", accept: "*/*", hx: "false"},
-		{name: "ignores api", accept: media.JSON},
-	}
-
-	for _, tt := range tests {
+		{name: "accepts html", accept: []string{media.HTML}, html: true},
+		{name: "accepts htmx", accept: []string{"*/*"}, hx: "true", html: true},
+		{name: "accepts mixed case", accept: []string{"TEXT/HTML; charset=utf-8"}, html: true},
+		{name: "accepts later field", accept: []string{media.JSON, "text/plain, text/html"}, html: true},
+		{name: "ignores non-htmx", accept: []string{"*/*"}, hx: "false"},
+		{name: "ignores api", accept: []string{media.JSON}},
+		{name: "ignores parameter", accept: []string{`application/json; profile="text/html"`}},
+	} {
 		t.Run(tt.name, func(t *testing.T) {
-			mux := http.NewServeMux()
-			server := mvc.NewServer(mvc.ServerParams{
-				Router:      newTestRouter(mux),
-				FunctionMap: mvc.NewFunctionMap(mvc.FunctionMapParams{Logger: slog.Default()}),
-				FileSystem: fstest.MapFS{
-					"views/full.tmpl":    &fstest.MapFile{Data: []byte(`{{ block "content" . }}{{ end }}`)},
-					"views/partial.tmpl": &fstest.MapFile{Data: []byte(`{{ block "content" . }}{{ end }}`)},
-					"views/error.tmpl":   &fstest.MapFile{Data: []byte(`{{ define "content" }}{{ .Model.Code }} {{ .Model.Message }}{{ end }}`)},
-				},
-				Pool:   test.Pool,
-				Layout: mvc.NewLayout("views/full.tmpl", "views/partial.tmpl"),
-			})
-
-			require.True(t, server.NotFound(func(_ context.Context) (*mvc.View, *mvc.Error[any]) {
-				return server.NewPartialView("views/error.tmpl"), &mvc.Error[any]{
-					Code:    http.StatusNotFound,
-					Message: http.StatusText(http.StatusNotFound),
-				}
-			}))
-
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/missing", http.NoBody)
-			req.Header.Set(http.AcceptKey, tt.accept)
+			req.Header[http.AcceptKey] = tt.accept
 			req.Header.Set(http.HXRequestKey, tt.hx)
 			res := httptest.NewRecorder()
-
-			require.Equal(t, tt.handled, server.NotFoundHandler()(res, req))
-			if !tt.handled {
-				return
-			}
+			handler.ServeHTTP(res, req)
 
 			require.Equal(t, http.StatusNotFound, res.Code)
-			require.Equal(t, "text/html; charset=utf-8", res.Header().Get(http.ContentTypeKey))
-			test.RequireResponseBodyContains(t, res, "404 Not Found")
+			header := res.Result().Header
+			require.Contains(t, header.Values(http.VaryKey), http.AcceptKey)
+			require.Contains(t, header.Values(http.VaryKey), http.HXRequestKey)
+			if tt.html {
+				require.Equal(t, "text/html; charset=utf-8", header.Get(http.ContentTypeKey))
+				test.RequireResponseBodyContains(t, res, "Missing page")
+			} else {
+				require.Equal(t, "text/plain; charset=utf-8", header.Get(http.ContentTypeKey))
+				test.RequireTrimmedResponseBody(t, res, "404 page not found")
+			}
 		})
 	}
 }
 
-func TestNotFoundHandlerAddsVary(t *testing.T) {
-	tests := []struct {
-		name    string
-		accept  string
-		handled bool
-	}{
-		{name: "accepts html", accept: media.HTML, handled: true},
-		{name: "ignores api", accept: media.JSON},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			mux := http.NewServeMux()
-			server := mvc.NewServer(mvc.ServerParams{
-				Router:      newTestRouter(mux),
-				FunctionMap: mvc.NewFunctionMap(mvc.FunctionMapParams{Logger: slog.Default()}),
-				FileSystem: fstest.MapFS{
-					"views/full.tmpl":    &fstest.MapFile{Data: []byte(`{{ block "content" . }}{{ end }}`)},
-					"views/partial.tmpl": &fstest.MapFile{Data: []byte(`{{ block "content" . }}{{ end }}`)},
-					"views/error.tmpl":   &fstest.MapFile{Data: []byte(`{{ define "content" }}{{ .Model.Code }} {{ .Model.Message }}{{ end }}`)},
-				},
-				Pool:   test.Pool,
-				Layout: mvc.NewLayout("views/full.tmpl", "views/partial.tmpl"),
-			})
-
-			require.True(t, server.NotFound(func(_ context.Context) (*mvc.View, *mvc.Error[any]) {
-				return server.NewFullView("views/error.tmpl"), &mvc.Error[any]{
-					Code:    http.StatusNotFound,
-					Message: http.StatusText(http.StatusNotFound),
-				}
-			}))
-
-			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/missing", http.NoBody)
-			req.Header.Set(http.AcceptKey, tt.accept)
-			res := httptest.NewRecorder()
-
-			require.Equal(t, tt.handled, server.NotFoundHandler()(res, req))
-			require.Equal(t, []string{http.AcceptKey, http.HXRequestKey}, res.Header().Values(http.VaryKey))
-		})
-	}
-}
-
-func TestNotFoundWritesRenderStatusWhenViewMissing(t *testing.T) {
+func TestNotFoundPreservesMuxResponseWhenViewMissing(t *testing.T) {
 	mux := http.NewServeMux()
 	server := mvc.NewServer(mvc.ServerParams{
 		Router:      newTestRouter(mux),
@@ -774,23 +873,24 @@ func TestNotFoundWritesRenderStatusWhenViewMissing(t *testing.T) {
 		Layout:      test.Layout,
 	})
 
-	require.True(t, server.NotFound(func(_ context.Context) (*mvc.View, *test.Page) {
+	require.True(t, server.Error(http.StatusNotFound, func(_ context.Context) (*mvc.View, *test.Page) {
 		return nil, &test.Model
 	}))
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/missing", http.NoBody)
+	req.Header.Set(http.AcceptKey, media.HTML)
 	ctx := status.WithRequestError(req.Context())
 	req = req.WithContext(ctx)
 	res := httptest.NewRecorder()
 
 	server.NewHandler(mux).ServeHTTP(res, req)
 
-	require.Equal(t, http.StatusInternalServerError, res.Code)
-	test.RequireEmptyResponseBody(t, res)
+	require.Equal(t, http.StatusNotFound, res.Code)
+	test.RequireTrimmedResponseBody(t, res, "404 page not found")
 	require.ErrorIs(t, status.RequestError(ctx), mvc.ErrMissingView)
 }
 
-func TestNotFoundDoesNotReplaceMethodNotAllowed(t *testing.T) {
+func TestMethodNotAllowedSelectsRegisteredView(t *testing.T) {
 	mux := http.NewServeMux()
 	server := mvc.NewServer(mvc.ServerParams{
 		Router:      newTestRouter(mux),
@@ -798,15 +898,16 @@ func TestNotFoundDoesNotReplaceMethodNotAllowed(t *testing.T) {
 		FileSystem: fstest.MapFS{
 			"views/full.tmpl":    &fstest.MapFile{Data: []byte(`{{ block "content" . }}{{ end }}`)},
 			"views/partial.tmpl": &fstest.MapFile{Data: []byte(`{{ block "content" . }}{{ end }}`)},
-			"views/error.tmpl":   &fstest.MapFile{Data: []byte(`{{ define "content" }}custom {{ .Model.Code }}{{ end }}`)},
+			"views/error.tmpl":   &fstest.MapFile{Data: []byte(`{{ define "content" }}custom {{ .Error.Code }} {{ .Model.Message }}{{ end }}`)},
 			"views/hello.tmpl":   &fstest.MapFile{Data: []byte(`{{ define "content" }}hello{{ end }}`)},
 		},
 		Pool:   test.Pool,
 		Layout: mvc.NewLayout("views/full.tmpl", "views/partial.tmpl"),
 	})
 
-	require.True(t, server.NotFound(func(_ context.Context) (*mvc.View, *mvc.Error[any]) {
-		return server.NewFullView("views/error.tmpl"), &mvc.Error[any]{Code: http.StatusNotFound}
+	errorView := server.NewFullView("views/error.tmpl")
+	require.True(t, server.Error(http.StatusNotFound, func(_ context.Context) (*mvc.View, *mvc.Error[any]) {
+		return errorView, &mvc.Error[any]{Code: http.StatusNotFound}
 	}))
 	view := server.NewFullView("views/hello.tmpl")
 	require.True(t, server.Get("/hello", mvc.Action[test.Page]{
@@ -816,12 +917,35 @@ func TestNotFoundDoesNotReplaceMethodNotAllowed(t *testing.T) {
 	}))
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/hello", http.NoBody)
+	req.Header.Set(http.AcceptKey, media.HTML)
 	res := httptest.NewRecorder()
 
-	server.NewHandler(mux).ServeHTTP(res, req)
+	handler := server.NewHandler(mux)
+	handler.ServeHTTP(res, req)
 
 	require.Equal(t, http.StatusMethodNotAllowed, res.Code)
-	test.RequireResponseBodyNotContains(t, res, "custom")
+	require.Equal(t, "GET, HEAD", res.Result().Header.Get("Allow"))
+	test.RequireTrimmedResponseBody(t, res, "Method Not Allowed")
+
+	require.True(t, server.Error(http.StatusMethodNotAllowed, func(ctx context.Context) (*mvc.View, *mvc.Error[any]) {
+		return errorView, &mvc.Error[any]{Message: meta.Response(ctx).Header().Get("Allow")}
+	}))
+	res = httptest.NewRecorder()
+	handler.ServeHTTP(res, req)
+	require.Equal(t, http.StatusMethodNotAllowed, res.Code)
+	require.Equal(t, "GET, HEAD", res.Result().Header.Get("Allow"))
+	test.RequireResponseBody(t, res, "custom 405 GET, HEAD")
+
+	require.True(t, server.Error(http.StatusMethodNotAllowed, func(ctx context.Context) (*mvc.View, *test.Page) {
+		meta.Response(ctx).Header().Del("Allow")
+		return nil, nil
+	}))
+	res = httptest.NewRecorder()
+	handler.ServeHTTP(res, req)
+	require.Equal(t, http.StatusMethodNotAllowed, res.Code)
+	require.Equal(t, "GET, HEAD", res.Result().Header.Get("Allow"))
+	require.Equal(t, "text/plain; charset=utf-8", res.Result().Header.Get(http.ContentTypeKey))
+	test.RequireTrimmedResponseBody(t, res, "Method Not Allowed")
 }
 
 func TestStaticFileSetsContentLength(t *testing.T) {

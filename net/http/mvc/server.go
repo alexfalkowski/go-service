@@ -6,8 +6,6 @@ import (
 	"github.com/alexfalkowski/go-service/v3/io"
 	"github.com/alexfalkowski/go-service/v3/net/http"
 	"github.com/alexfalkowski/go-service/v3/net/http/media"
-	"github.com/alexfalkowski/go-service/v3/net/http/meta"
-	"github.com/alexfalkowski/go-service/v3/net/http/status"
 	"github.com/alexfalkowski/go-signal/v2"
 	"github.com/alexfalkowski/go-sync"
 )
@@ -94,13 +92,13 @@ func NewServer(params ServerParams) *Server {
 
 // Server registers MVC routes and renders views for an HTTP router.
 type Server struct {
-	router             *http.Router
-	fmap               FunctionMap
-	fileSystem         io.FS
-	pool               *sync.BufferPool
-	layout             *Layout
-	catalog            *i18n.Catalog
-	notFoundController func(ctx context.Context) (*View, any)
+	router           *http.Router
+	fmap             FunctionMap
+	fileSystem       io.FS
+	pool             *sync.BufferPool
+	layout           *Layout
+	catalog          *i18n.Catalog
+	errorControllers map[int]errorController
 }
 
 // IsDefined reports whether MVC routing and rendering has been configured.
@@ -111,35 +109,25 @@ func (s *Server) IsDefined() bool {
 	return s.fileSystem != nil && s.layout.IsValid()
 }
 
-// NotFound registers controller as the MVC not-found renderer.
+// Error registers a controller for one HTTP status during startup. The last registration
+// for a code wins. It returns false if MVC is disabled, code is outside 400–599 or controller is nil.
 //
-// It returns false when MVC is not defined (see IsDefined).
-func (s *Server) NotFound[Model any](controller NotFoundController[Model]) bool {
-	if !s.IsDefined() {
+// The HTTP transport uses the controller for HTML and HTMX responses written by
+// [github.com/alexfalkowski/go-service/v3/net/http/status.WriteError] and for mux-generated
+// 404 and 405 responses. MVC actions use it when [Action.OnFailure] omits a response.
+// The view receives the original status and a safe default message through [Template.Error],
+// and the controller's model through [Template.Model].
+func (s *Server) Error[Model any](code int, controller ErrorController[Model]) bool {
+	if !s.IsDefined() || code < http.StatusBadRequest || code >= 600 || controller == nil {
 		return false
 	}
 
-	s.notFoundController = func(ctx context.Context) (*View, any) {
+	if s.errorControllers == nil {
+		s.errorControllers = make(map[int]errorController)
+	}
+	s.errorControllers[code] = func(ctx context.Context) (*View, any) {
 		view, model := controller(ctx)
 		return view, model
 	}
 	return true
-}
-
-func (s *Server) writeNotFound(req *http.Request, res http.ResponseWriter) {
-	err := status.Error(http.StatusNotFound, http.StatusText(http.StatusNotFound))
-	res.Header().Set(http.ContentTypeKey, htmlContentType)
-	ctx := req.Context()
-	ctx = meta.WithRequestResponse(ctx, req, res)
-	ctx = meta.WithAttributes(ctx, meta.NewPair("mvcModelError", meta.Error(err)))
-
-	view, model := s.notFoundController(ctx)
-	buffer := s.pool.Get()
-	defer s.pool.Put(buffer)
-	if err := ctx.Err(); view != nil && err != nil {
-		status.RecordError(ctx, err)
-		writeEmptyResponse(res, status.Code(err))
-		return
-	}
-	writeView(ctx, res, buffer, view, &Template{Model: model}, http.StatusNotFound)
 }

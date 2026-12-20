@@ -3,9 +3,11 @@ package http_test
 import (
 	"testing"
 
+	"github.com/alexfalkowski/go-service/v3/context"
 	"github.com/alexfalkowski/go-service/v3/id/uuid"
 	"github.com/alexfalkowski/go-service/v3/internal/test"
 	"github.com/alexfalkowski/go-service/v3/net/http"
+	"github.com/alexfalkowski/go-service/v3/net/http/mvc"
 	"github.com/alexfalkowski/go-service/v3/telemetry"
 	"github.com/alexfalkowski/go-service/v3/telemetry/tracer"
 	"github.com/alexfalkowski/go-service/v3/time"
@@ -17,6 +19,10 @@ func TestHTTPServerSkipsSpansAndMetrics(t *testing.T) {
 	filter := telemetry.NewRequestFilter()
 	filter.Exclude(func(req telemetry.Request) bool { return req.Pattern == "GET /quiet/{id}" })
 	world := test.NewWorld(t, test.WithWorldHTTP(), test.WithWorldHello(), test.WithWorldRequestFilter(filter))
+	view := world.MVCServer.NewFullView("views/error.tmpl")
+	require.True(t, world.MVCServer.Error(http.StatusNotFound, func(context.Context) (*mvc.View, *mvc.Error[any]) {
+		return view, &mvc.Error[any]{Message: "Missing page"}
+	}))
 	exporter := test.EnableSpanExporter(t)
 
 	propagator, err := telemetry.NewPropagator(nil)

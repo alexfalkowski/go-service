@@ -38,13 +38,22 @@
 //
 // # Error views
 //
+// [Server.Error] registers an application view controller for an HTTP status.
+// The HTTP transport uses it for HTML and HTMX requests when middleware or a
+// handler calls [github.com/alexfalkowski/go-service/v3/net/http/status.WriteError].
+// A registered controller selects a full or partial view and a model. The view
+// receives the status and its safe default message in [Template.Error].
+// The same registration covers mux-generated 404 and 405 responses. A 405
+// controller can read the mux's Allow header through net/http/meta.Response.
+//
 // [Action.OnFailure] can select a view for a controller error or request deadline.
 // It receives a [Failure] with the controller's view and model. It returns an
 // [Error] with the HTTP status, a client-safe message, and an optional page model.
 // The selected view reads the status and message through [Template.Error].
 // [Template.Model] holds the chosen page model, or the error response itself
 // when the page model is nil. Standard error views can read .Model.Code and
-// .Model.Message in that case.
+// .Model.Message in that case. If the handler is absent or declines, MVC tries
+// [Server.Error] before falling back to an empty response.
 //
 // # Static assets
 //

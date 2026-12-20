@@ -45,8 +45,8 @@ func (s *Server) Patch[Model any](pattern string, action Action[Model], opts ...
 // At render entry, an expired request supplies [context.DeadlineExceeded] to [Action.OnFailure].
 // A controller error that already matches [context.DeadlineExceeded] is passed through with its wrapping.
 // A canceled request receives an empty 499 response. Other failures invoke the handler once, when configured,
-// with a [Failure] carrying the controller's view and model. If the handler declines, MVC writes an empty
-// response with the status derived from the error. If template execution fails, MVC writes the render error status.
+// with a [Failure] carrying the controller's view and model. If the handler declines, MVC tries the registered
+// [Server.Error] view before writing an empty response with the status derived from the error.
 //
 // Controller errors and rendering failures are recorded as request-scoped operator diagnostics via
 // [github.com/alexfalkowski/go-service/v3/net/http/status.RecordError], surfaced through the HTTP access log.
@@ -82,9 +82,6 @@ func (s *Server) Route[Model any](pattern string, action Action[Model], opts ...
 func (s *Server) writeAction[Model any](ctx context.Context, res http.ResponseWriter, view *View, model *Model, err error, onFailure FailureHandler[Model]) {
 	status.RecordError(ctx, err)
 
-	buffer := s.pool.Get()
-	defer s.pool.Put(buffer)
-
 	requestErr := ctx.Err()
 	switch {
 	case errors.Is(requestErr, context.DeadlineExceeded):
@@ -99,7 +96,7 @@ func (s *Server) writeAction[Model any](ctx context.Context, res http.ResponseWr
 	}
 
 	if err == nil {
-		writeView(ctx, res, buffer, view, &Template{Model: model}, http.StatusOK)
+		writeView(ctx, res, view, &Template{Model: model}, http.StatusOK)
 		return
 	}
 
@@ -114,9 +111,13 @@ func (s *Server) writeAction[Model any](ctx context.Context, res http.ResponseWr
 			if response.Model != nil {
 				template.Model = response.Model
 			}
-			writeView(ctx, res, buffer, failureView, template, response.Code)
+			writeView(ctx, res, failureView, template, response.Code)
 			return
 		}
 	}
-	writeEmptyResponse(res, status.Code(err))
+	code := status.Code(err)
+	// The action already selected its failure at render entry, including a deadline.
+	if handled, _ := s.writeError(ctx, res, meta.Request(ctx), code, allowExpiredAction); !handled {
+		writeEmptyResponse(res, code)
+	}
 }

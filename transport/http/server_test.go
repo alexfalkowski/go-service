@@ -9,9 +9,12 @@ import (
 	tls "github.com/alexfalkowski/go-service/v3/crypto/tls/config"
 	"github.com/alexfalkowski/go-service/v3/errors"
 	"github.com/alexfalkowski/go-service/v3/internal/test"
+	"github.com/alexfalkowski/go-service/v3/io"
 	"github.com/alexfalkowski/go-service/v3/net/http"
 	"github.com/alexfalkowski/go-service/v3/net/http/content/unary"
 	"github.com/alexfalkowski/go-service/v3/net/http/media"
+	"github.com/alexfalkowski/go-service/v3/net/http/meta"
+	"github.com/alexfalkowski/go-service/v3/net/http/mvc"
 	"github.com/alexfalkowski/go-service/v3/net/http/status"
 	"github.com/alexfalkowski/go-service/v3/runtime"
 	"github.com/alexfalkowski/go-service/v3/strings"
@@ -65,6 +68,20 @@ func TestServerMaxReceiveSize(t *testing.T) {
 	cfg.HTTP.MaxReceiveSize = 64
 
 	world := test.NewWorld(t, test.WithWorldTransportConfig(cfg), test.WithWorldHTTP())
+	view := world.MVCServer.NewFullView("views/error.tmpl")
+	require.True(t, world.MVCServer.Error(http.StatusRequestEntityTooLarge, func(ctx context.Context) (*mvc.View, *mvc.Error[any]) {
+		req := meta.Request(ctx)
+		if n, err := io.Copy(io.Discard, req.Body); err != nil || n != 0 || req.GetBody != nil {
+			return nil, nil
+		}
+		return view, &mvc.Error[any]{Message: "Too large for " + req.URL.Path}
+	}))
+	require.True(t, world.MVCServer.Error(http.StatusUnsupportedMediaType, func(ctx context.Context) (*mvc.View, *mvc.Error[any]) {
+		if n, err := io.Copy(io.Discard, meta.Request(ctx).Body); err != nil || n != 5 {
+			return nil, nil
+		}
+		return view, &mvc.Error[any]{Message: "Unsupported upload"}
+	}))
 	world.HandleRoute("POST /hello", unary.NewRequestHandler(test.UnaryContent, func(_ context.Context, _ *test.Request) (*test.Response, error) {
 		return &test.Response{Greeting: "hello"}, nil
 	}))
@@ -82,6 +99,25 @@ func TestServerMaxReceiveSize(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, http.StatusRequestEntityTooLarge, res.StatusCode)
 	require.Equal(t, "http: request entity too large", body)
+
+	header.Set(http.AcceptKey, media.HTML)
+	for name, reader := range map[string]io.Reader{
+		"declared": strings.NewReader(strings.Repeat("a", 256)),
+		"unknown":  &test.UnknownLengthReader{Reader: strings.NewReader(strings.Repeat("a", 256))},
+	} {
+		t.Run(name, func(t *testing.T) {
+			res, body, err := world.PostBody(t.Context(), world.PathServerURL("http", "hello"), header, reader)
+			require.NoError(t, err)
+			require.Equal(t, http.StatusRequestEntityTooLarge, res.StatusCode)
+			require.Contains(t, body, "Too large for /hello")
+		})
+	}
+
+	header.Set(http.ContentTypeKey, "application/unknown")
+	res, body, err = world.PostBody(t.Context(), world.PathServerURL("http", "hello"), header, strings.NewReader("hello"))
+	require.NoError(t, err)
+	require.Equal(t, http.StatusUnsupportedMediaType, res.StatusCode)
+	require.Contains(t, body, "Unsupported upload")
 }
 
 func TestServerCancelsUnaryRequestContextAtConfiguredTimeout(t *testing.T) {

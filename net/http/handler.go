@@ -3,60 +3,38 @@ package http
 import (
 	"github.com/alexfalkowski/go-service/v3/strings"
 	"github.com/alexfalkowski/go-sync"
-	snoop "github.com/felixge/httpsnoop"
 )
 
-// NotFoundHandler handles an unmatched mux request.
-//
-// It returns true when it has written a response. Returning false lets the next handler decide.
-type NotFoundHandler func(res ResponseWriter, req *Request) bool
-
-// NewNotFoundHandler wraps mux and lets handlers replace generated 404 responses.
-//
-// Non-404 mux responses are flushed unchanged. This preserves method handling such as 405 Method Not
-// Allowed while still allowing MVC, REST, or RPC packages to provide typed not-found responses.
-func NewNotFoundHandler(mux *ServeMux, pool *sync.BufferPool, handlers ...NotFoundHandler) Handler {
-	if len(handlers) == 0 {
+// NewMuxErrorHandler offers mux-generated 404 and 405 responses to handleError.
+// The mux headers, including Allow on 405, are available before handleError runs.
+// Return true after writing a replacement or false to send the original status and body.
+// Matched handlers write directly to the response. A nil callback returns mux unchanged.
+func NewMuxErrorHandler(mux *ServeMux, pool *sync.BufferPool, handleError func(ResponseWriter, *Request, int) bool) Handler {
+	if handleError == nil {
 		return mux
 	}
 
-	return &notFoundHandler{mux: mux, pool: pool, handlers: handlers}
-}
-
-type notFoundHandler struct {
-	mux      *ServeMux
-	pool     *sync.BufferPool
-	handlers []NotFoundHandler
-}
-
-func (h *notFoundHandler) ServeHTTP(res ResponseWriter, req *Request) {
-	handler, pattern := h.mux.Handler(req)
-	if !strings.IsEmpty(pattern) {
-		h.mux.ServeHTTP(res, req)
-		return
-	}
-
-	response := &bufferedWriter{
-		header:   res.Header().Clone(),
-		response: res,
-		buffer:   h.pool.Get(),
-		pool:     h.pool,
-	}
-	metrics := snoop.CaptureMetricsFn(response, func(res ResponseWriter) {
-		handler.ServeHTTP(res, req)
-	})
-	defer response.Close()
-
-	if metrics.Code != StatusNotFound {
-		response.Flush()
-		return
-	}
-
-	for _, handler := range h.handlers {
-		if handler(res, req) {
+	return HandlerFunc(func(res ResponseWriter, req *Request) {
+		handler, pattern := mux.Handler(req)
+		if !strings.IsEmpty(pattern) {
+			mux.ServeHTTP(res, req)
 			return
 		}
-	}
 
-	response.Flush()
+		buffer := pool.Get()
+		defer pool.Put(buffer)
+		response := &bufferedWriter{header: res.Header().Clone(), buffer: buffer}
+		handler.ServeHTTP(response, req)
+		response.copyHeader(res)
+
+		switch response.code {
+		case StatusNotFound, StatusMethodNotAllowed:
+			if handleError(res, req, response.code) {
+				return
+			}
+		}
+
+		res.WriteHeader(response.code)
+		_, _ = buffer.WriteTo(res)
+	})
 }

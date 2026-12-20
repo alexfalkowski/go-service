@@ -33,7 +33,7 @@ type Server struct {
 	Access access.Controller
 	// Mux holds HTTP routes registered by tests.
 	Mux *http.ServeMux
-	// MVC renders the not-found view for unmatched HTTP routes.
+	// MVC renders registered HTTP error views.
 	MVC *mvc.Server
 	// RequestFilter optionally excludes telemetry for requests in transport tests.
 	RequestFilter *telemetry.RequestFilter

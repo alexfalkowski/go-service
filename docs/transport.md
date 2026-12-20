@@ -191,11 +191,39 @@ back to JSON, unlike single-value negotiation.
 
 ## HTTP route misses
 
-The HTTP transport wraps the mux with `net/http.NewNotFoundHandler` so generated 404 responses can be rendered consistently while preserving other mux responses such as 405 Method Not Allowed.
+The HTTP transport uses `net/http.NewMuxErrorHandler` to offer generated
+404 and 405 responses to [MVC status views](#http-status-views). Matched
+routes keep control of their responses.
 
-- REST/RPC-style missing routes use `net/http/status.NotFoundHandler`, which writes the standard `status.WriteError` response.
-- MVC missing routes can use `mvc.Server.NotFoundHandler` to render the registered MVC not-found view when the request accepts HTML (`Accept: text/html`) or is an HTMX request (`Hx-Request: true`).
-- Routes that match and write their own status are not replaced by this mux-level not-found handler.
+- Register `server.Error(http.StatusNotFound, controller)` for a missing
+  route. The transport uses `status.WriteError` and its usual `text/error`
+  fallback.
+- Register `server.Error(http.StatusMethodNotAllowed, controller)` for a
+  known path requested with an unsupported method. The response keeps
+  HTTP 405 and the mux's `Allow` header. The controller can read the allowed
+  methods with `meta.Response(ctx).Header().Get("Allow")`. API clients,
+  applications without a 405 view and failed renders keep the mux's original
+  plain-text response.
+
+### Migrating a custom mux
+
+The standard transport already handles route misses. If you wrap a mux
+yourself, replace `http.NewNotFoundHandler(mux, pool, status.NotFoundHandler())`
+with the following call using the framework's `net/http` and `net/http/status`
+packages.
+
+```go
+handler := http.NewMuxErrorHandler(mux, pool, status.HandleMuxError)
+```
+
+If you supplied a chain of `http.NotFoundHandler` callbacks, combine them
+into one `func(http.ResponseWriter, *http.Request, int) bool` and pass it
+in place of `status.HandleMuxError`. The last argument is the status code.
+The mux headers are already set. Return true after writing a replacement,
+or false without writing to keep the mux response. For 404-only handling,
+return false for 405 to preserve the original body and `Allow` header.
+For MVC pages, see
+[Migrating a 404 controller](#migrating-a-404-controller).
 
 ## HTTP request logs
 
@@ -298,12 +326,12 @@ message inside `{{ with .Error }}` so it appears only on a failure response.
 
 For a standard error view, leave `Error.Model` nil. MVC then passes the
 `*mvc.Error[M]` itself as `.Model`, so the template can read `.Model.Code` and
-`.Model.Message`. A `NotFound` controller that uses `mvc.Error` as its
-template model can use `*mvc.Error[any]`.
+`.Model.Message`.
 
 `OnFailure` can select different views for different errors and set response
 headers through `net/http/meta`. If the handler is omitted or returns a nil view
-or error response, MVC sends the status mapped from the error and an empty body.
+or error response, MVC tries the [registered status view](#http-status-views)
+for the mapped code. Without a matching view, it sends that status with an empty body.
 MVC clears the controller's `Content-Length` before invoking `OnFailure` and
 clears any pending length when sending an empty error response.
 
@@ -319,6 +347,82 @@ with `mvc.Failure[M]`. Read the error from `failure.Err`. Replace references
 to `mvc.ErrorHandler[M]` with `mvc.FailureHandler[M]`. Templates that used
 `mvcModelError` for action failures should display `.Error.Message`. MVC
 records raw errors in request diagnostics.
+
+### HTTP status views
+
+Register a controller on the application's `*mvc.Server` during route setup.
+The standard HTTP transport installs the hook before middleware runs. For
+example, the limiter can send a localized 429 even when the route controller
+never runs. The application owns the templates, translations and choice of
+layout. Provide a [catalog](#http-mvc-localization) with a `slow_down` key,
+such as `slow_down: Please wait` in `active.en.yaml` and
+`slow_down: Bitte warten` in `active.de.yaml`.
+
+```go
+// RateLimitPage is empty because the template uses only the status and localizer.
+type RateLimitPage struct{}
+
+full, partial := server.NewViewPair("errors/limit.tmpl")
+server.Error(http.StatusTooManyRequests, func(ctx context.Context) (*mvc.View, *RateLimitPage) {
+	meta.Response(ctx).Header().Set(http.CacheControlKey, "no-store")
+	model := &RateLimitPage{}
+	if http.IsHTMX(meta.Request(ctx)) {
+		return partial, model
+	}
+	return full, model
+})
+```
+
+Here `http`, `meta` and `mvc` refer to the framework's `net/http`,
+`net/http/meta` and `net/http/mvc` packages. Both layouts can render the
+same block from `errors/limit.tmpl`.
+
+```gotemplate
+{{ define "content" }}
+  <p role="alert">{{ .Error.Code }} {{ .Localizer.Text "slow_down" }}</p>
+{{ end }}
+```
+
+For sites that use PUT for in-page updates, select the fragment with
+`mvc.IsPut(ctx)`. Add fields to `RateLimitPage` if the layout needs site
+metadata. The controller can set headers and should leave all writes to MVC.
+Middleware rejections use the context available at the point of rejection.
+For example, a language override installed after the limiter cannot affect a
+429. The request's `Accept-Language` still applies. If middleware rejects a request
+before body validation, the error controller can read the URL and headers
+through `meta.Request(ctx)`. Its body is empty.
+
+- `Server.Error` accepts codes 400 through 599. The last registration for a
+  code wins. An action's `OnFailure` has priority. Canceled actions retain
+  their empty 499 response.
+- Requests must list `text/html` as a media type in an `Accept` header or send
+  `HX-Request: true`. Responses for registered codes vary on both headers.
+  Other clients and unregistered codes keep the usual response from the mux,
+  `status.WriteError` or the action.
+- MVC preserves the status and headers such as `Retry-After`, `RateLimit` and
+  `RateLimit-Policy`. The template sees the status, a safe default
+  `.Error.Message` and the application model. The original cause stays in
+  request diagnostics. A missing view or template failure leaves the original
+  fallback available without sending a partial page. A failed localized view
+  keeps `Vary: Accept-Language` on the fallback.
+- MVC handles [mux-generated errors](#http-route-misses) and calls to
+  `status.WriteError` before the response is committed. If the request ends
+  before MVC commits a mux error view, cancellation produces an empty 499
+  and an expired deadline produces an empty 504.
+- Successful responses and direct `WriteHeader` calls pass through unchanged.
+  For a custom HTTP stack, use `server.NewHandler(mux)` for route misses and
+  wrap middleware with `server.ErrorHandler(next)` for errors it writes.
+
+#### Migrating a 404 controller
+
+Replace `server.NotFound(controller)` with
+`server.Error(http.StatusNotFound, controller)` and change any explicit
+`mvc.NotFoundController[M]` types to `mvc.ErrorController[M]`. The controller
+signature stays the same. The registration now covers unmatched routes,
+404s from `status.WriteError` and unhandled MVC action failures mapped to 404.
+Use `.Error.Code` and `.Error.Message` in templates that previously read
+`.Meta.mvcModelError`. For a custom mux, `server.NewHandler(mux)` handles
+route misses and status errors in place of `server.NotFoundHandler()`.
 
 ## HTTP MVC assets
 

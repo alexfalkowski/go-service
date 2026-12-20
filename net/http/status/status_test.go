@@ -65,11 +65,12 @@ func TestWriteErrorUsesSafeMessage(t *testing.T) {
 	test.RequireTrimmedResponseBody(t, res, "http: unauthorized")
 }
 
-func TestNotFoundHandlerWritesStatusError(t *testing.T) {
+func TestHandleMuxErrorWritesNotFoundStatus(t *testing.T) {
+	handler := http.NewMuxErrorHandler(http.NewServeMux(), test.Pool, httpstatus.HandleMuxError)
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/missing", http.NoBody)
 	res := httptest.NewRecorder()
 
-	require.True(t, httpstatus.NotFoundHandler()(res, req))
+	handler.ServeHTTP(res, req)
 	require.Equal(t, http.StatusNotFound, res.Code)
 	require.Equal(t, "text/error; charset=utf-8", res.Header().Get(http.ContentTypeKey))
 	test.RequireTrimmedResponseBody(t, res, "http: not found")
@@ -253,6 +254,21 @@ func TestWriteErrorReturnsWriteFailure(t *testing.T) {
 
 	require.ErrorIs(t, err, test.ErrFailed)
 	require.Equal(t, http.StatusBadRequest, res.Code)
+
+	t.Run("custom response already committed", func(t *testing.T) {
+		ctx := httpstatus.WithRequestError(t.Context())
+		ctx = httpstatus.WithErrorHandler(ctx, func(ctx context.Context, res http.ResponseWriter, code int) (bool, error) {
+			require.ErrorIs(t, httpstatus.RequestError(ctx), test.ErrInvalid)
+			res.WriteHeader(code)
+			return true, test.ErrFailed
+		})
+		recorder := httptest.NewRecorder()
+		err := httpstatus.WriteError(ctx, recorder, httpstatus.BadRequestError(test.ErrInvalid))
+
+		require.ErrorIs(t, err, test.ErrFailed)
+		require.Equal(t, http.StatusBadRequest, recorder.Code)
+		test.RequireEmptyResponseBody(t, recorder)
+	})
 }
 
 func TestWriteTextReturnsWriteFailure(t *testing.T) {
