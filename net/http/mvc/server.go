@@ -26,7 +26,7 @@ type ServerParams struct {
 	//
 	// It is typically constructed with [NewFunctionMap] to provide common template helpers.
 	// When Assets is supplied, FunctionMap must be initialized. NewServer sets
-	// assetURL in this map during startup.
+	// assetURL and inlineCSS in this map during startup.
 	// Give servers with different asset sets separate maps.
 	FunctionMap FunctionMap
 
@@ -48,7 +48,7 @@ type ServerParams struct {
 	// Applications provide a catalog during startup; omitting it leaves .Localizer nil.
 	Catalog *i18n.Catalog `optional:"true"`
 
-	// Assets enables assetURL in views and mounts asset routes when MVC is defined.
+	// Assets enables assetURL and inlineCSS in views and mounts asset routes when MVC is defined.
 	// Applications optionally provide it during startup.
 	Assets *Assets `optional:"true"`
 }
@@ -64,8 +64,8 @@ type ServerParams struct {
 //
 // Pool must be non-nil. Standard go-service module wiring provides it from [sync.Module].
 //
-// When Assets is supplied, NewServer installs assetURL in FunctionMap and mounts the asset routes
-// if MVC is defined.
+// When Assets is supplied, NewServer installs assetURL and inlineCSS in FunctionMap
+// and mounts the asset routes if MVC is defined.
 //
 // If MVC is not defined, routing helpers (Route/Get/Post/etc. and static helpers) return false and do not
 // register handlers.
@@ -81,6 +81,7 @@ func NewServer(params ServerParams) *Server {
 
 	if params.Assets != nil {
 		server.fmap["assetURL"] = params.Assets.assetURL
+		server.fmap["inlineCSS"] = params.Assets.inlineCSS
 
 		if server.IsDefined() {
 			server.registerAssets(params.Assets)
