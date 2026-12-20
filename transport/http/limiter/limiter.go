@@ -3,9 +3,11 @@ package limiter
 import (
 	"strconv"
 
+	"github.com/alexfalkowski/go-service/v3/meta"
 	"github.com/alexfalkowski/go-service/v3/net/http"
-	"github.com/alexfalkowski/go-service/v3/net/http/meta"
+	httpmeta "github.com/alexfalkowski/go-service/v3/net/http/meta"
 	"github.com/alexfalkowski/go-service/v3/net/http/status"
+	"github.com/alexfalkowski/go-service/v3/strings"
 	"github.com/alexfalkowski/go-service/v3/transport/limiter"
 	"github.com/alexfalkowski/go-signal/v2"
 )
@@ -61,13 +63,13 @@ type Handler struct {
 //   - If the limiter returns an error, it writes an internal server error response.
 //   - It writes RateLimit and RateLimit-Policy headers describing the current decision.
 //   - If the request is not allowed, it writes an HTTP 429 response with Retry-After when reset timing is available.
-//   - Otherwise it stores the underlying limiter on the request context (see [meta.WithLimiter]) and calls next.
+//   - Otherwise it stores the underlying limiter on the request context (see [httpmeta.WithLimiter]) and calls next.
 //
 // Context population:
 //
 // The stream-open decision above charges one token per request, matching every other route. Streaming
 // routes charge additional tokens per message by retrieving the same limiter from the context via
-// [meta.Limiter] and calling Take again from [net/http/content/stream.Stream.Send] and
+// [httpmeta.Limiter] and calling Take again from [net/http/content/stream.Stream.Send] and
 // [net/http/content/stream.RequestStream.Recv]; the RateLimit/RateLimit-Policy headers above still describe only
 // this stream-open decision, since HTTP headers cannot be re-sent once a streaming response is committed.
 func (h *Handler) ServeHTTP(res http.ResponseWriter, req *http.Request, next http.HandlerFunc) {
@@ -96,7 +98,7 @@ func (h *Handler) ServeHTTP(res http.ResponseWriter, req *http.Request, next htt
 		return
 	}
 
-	ctx = meta.WithLimiter(ctx, h.limiter.Limiter)
+	ctx = httpmeta.WithLimiter(ctx, h.limiter.Limiter)
 	next(res, req.WithContext(ctx))
 }
 
@@ -127,6 +129,7 @@ type Client struct {
 // NewRoundTripper constructs an HTTP RoundTripper that enforces rate limiting on outbound requests.
 //
 // The returned RoundTripper calls [limiter.Take] before delegating to the underlying transport.
+// A quota configured for "/" also applies to URLs with an empty path.
 // Callers should only install this RoundTripper when limiter is non-nil.
 func NewRoundTripper(limiter *Client, rt http.RoundTripper) *RoundTripper {
 	return &RoundTripper{limiter: limiter, RoundTripper: rt}
@@ -150,6 +153,10 @@ func (r *RoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
 
 func (r *RoundTripper) roundTrip(req *http.Request) (*http.Response, error, bool) {
 	ctx := req.Context()
+	// HTTP sends "/" for an empty path. Keep the original metadata for default quotas.
+	if strings.IsEmpty(req.URL.Path) && r.limiter.HasPath("/") {
+		ctx = meta.WithAttributes(ctx, meta.WithServiceMethod(meta.Ignored("/")))
+	}
 
 	ok, _, err := r.limiter.Take(ctx)
 	if err != nil {

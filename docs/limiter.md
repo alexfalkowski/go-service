@@ -37,3 +37,39 @@ transport:
 > - Server-side HTTP and gRPC limiters run after metadata extraction and token verification, so missing, malformed, or invalid authorization is rejected before it reaches the limiter. This is intentional; enforce quotas for those attempts with an external edge, gateway, ingress, load balancer, or service-mesh limiter.
 > - Server-side HTTP limiters set `RateLimit` and `RateLimit-Policy` headers; denied HTTP requests also set `Retry-After` when reset timing is available. Server-side gRPC limiters set `ratelimit` and `ratelimit-policy` response metadata; denied gRPC requests also attach a `google.rpc.RetryInfo` detail when reset timing is available.
 > - gRPC stream limiters consume one token when the stream opens and one token for each `RecvMsg` and `SendMsg` operation. Unary HTTP and gRPC requests consume one token per request/RPC.
+
+## Per-path quotas
+
+Use `limiter.paths` to give an HTTP route or gRPC method its own quota. For example, these servers allow each verified user 100 requests per second on the default quota and 5 creates per minute on each transport.
+
+```yaml
+transport:
+  http:
+    limiter:
+      kind: user-id
+      tokens: 100
+      interval: 1s
+      paths:
+        "GET /users/{id}":
+          tokens: 50
+        "POST /users":
+          tokens: 5
+          interval: 1m
+  grpc:
+    limiter:
+      kind: user-id
+      tokens: 100
+      interval: 1s
+      paths:
+        "/users.v1.Users/Create":
+          tokens: 5
+          interval: 1m
+```
+
+Keys match the service-method metadata exactly. On HTTP servers, use the registered pattern, including its method prefix when present. Requests for `GET /users/123` and `GET /users/456` share the same user's 50-token quota. HTTP falls back to the URL path when no pattern is available. For gRPC, use the full method name including the leading slash.
+
+HTTP clients use the URL path. Configure `"/"` to give `https://example.com` and `https://example.com/` the same root quota. Empty keys are invalid. Without a `"/"` entry, the default quota keeps the original URL path for key selection.
+
+Each entry inherits omitted settings from the transport limiter. Set `kind` to change how that path groups callers. Explicit zeros for `tokens`, `interval` (`0s`), and `max_keys` select the built-in defaults of 1, 1s, and 4096 respectively.
+
+Only the matching quota is charged. All other limited requests use the transport default. Stream opens and messages use the same selection, and existing operation exemptions still apply. Each configured path has its own in-memory store, key cap, and overflow bucket. Budget memory for the default store plus one store per path.

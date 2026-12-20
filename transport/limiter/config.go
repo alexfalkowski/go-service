@@ -1,6 +1,10 @@
 package limiter
 
-import "github.com/alexfalkowski/go-service/v3/time"
+import (
+	"cmp"
+
+	"github.com/alexfalkowski/go-service/v3/time"
+)
 
 // DefaultMaxKeys is the default maximum number of caller-derived keys with independent limiter buckets.
 const DefaultMaxKeys uint64 = 4096
@@ -26,6 +30,10 @@ const DefaultMaxKeys uint64 = 4096
 // This config is intentionally optional. By convention across go-service configuration types, a nil
 // *[Config] is treated as "limiter disabled" (see IsEnabled).
 type Config struct {
+	// Paths assigns independent quotas to exact service-method values, such as
+	// "GET /users/{id}" or "/users.v1.Users/Get". Unmatched requests use the default quota.
+	Paths map[string]PathConfig `yaml:"paths,omitempty" json:"paths,omitempty" toml:"paths,omitempty" validate:"omitempty,dive,keys,required,endkeys"`
+
 	// Kind selects which limiter key kind is used for limiting (see NewKeyMap for default kinds).
 	//
 	// If Kind is not present in the KeyMap passed to NewLimiter, NewLimiter returns ErrMissingKey.
@@ -65,4 +73,32 @@ func (c *Config) GetMaxKeys() uint64 {
 	}
 
 	return c.MaxKeys
+}
+
+// PathConfig configures one HTTP route or gRPC method. Omitted settings inherit
+// from [Config]. Explicit numeric zeros use the same defaults as [Config].
+type PathConfig struct {
+	// Interval sets the refill window for this path.
+	Interval *time.Duration `yaml:"interval,omitempty" json:"interval,omitempty" toml:"interval,omitempty" validate:"omitempty,gte=0"`
+
+	// Tokens sets the number of tokens per key and interval for this path.
+	Tokens *uint64 `yaml:"tokens,omitempty" json:"tokens,omitempty" toml:"tokens,omitempty"`
+
+	// MaxKeys caps the number of independent keys for this path.
+	MaxKeys *uint64 `yaml:"max_keys,omitempty" json:"max_keys,omitempty" toml:"max_keys,omitempty"`
+
+	// Kind selects the key function. An empty value inherits [Config.Kind].
+	Kind string `yaml:"kind,omitempty" json:"kind,omitempty" toml:"kind,omitempty"`
+}
+
+// Resolve returns a new [Config] for this path, inheriting omitted settings
+// from defaults. It preserves explicit zeros and leaves [Config.Paths] empty.
+// The defaults argument must be non-nil.
+func (p PathConfig) Resolve(defaults *Config) *Config {
+	return &Config{
+		Kind:     cmp.Or(p.Kind, defaults.Kind),
+		Interval: *cmp.Or(p.Interval, &defaults.Interval),
+		Tokens:   *cmp.Or(p.Tokens, &defaults.Tokens),
+		MaxKeys:  *cmp.Or(p.MaxKeys, &defaults.MaxKeys),
+	}
 }
