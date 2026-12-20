@@ -59,6 +59,9 @@
 //
 // Provide [Assets] through [ServerParams.Assets]. [NewServer] mounts the assets at startup when MVC is
 // defined. The assetURL template function resolves the name of a declared asset to its versioned URL.
+// Use <style>{{inlineCSS "error.css"}}</style> to embed a trusted .css file or manifest by asset name.
+// Both helpers use the same startup snapshot. Unknown names fail rendering, as do attempts to inline
+// non-CSS assets, JavaScript entry points, or content containing a case-insensitive "</style" sequence.
 // Set [Asset.EntryPoint] to bundle JavaScript and its relative imports from the application filesystem.
 // Pass [StaticOption] values to [NewAssets] to configure authentication and caching for the asset routes.
 // When a request supplies a version, it must match the asset's fingerprint. A mismatch returns a

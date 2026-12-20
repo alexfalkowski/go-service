@@ -436,6 +436,7 @@ at startup, or `EntryPoint` to bundle JavaScript at startup.
 func NewAssets(fsys io.FS) (*mvc.Assets, error) {
     assets := []mvc.Asset{
         {Name: "logs.css", File: "static/logs.css"},
+        {Name: "error.css", Manifest: "styles/error.tmpl"},
         {Name: "site.js", EntryPoint: "assets/scripts/site.js"},
     }
 
@@ -515,6 +516,37 @@ the cache header for successful responses.
 
 A missing file, manifest error, or JavaScript build error fails construction
 with the asset name. An unknown name passed to `assetURL` fails view rendering.
+
+### Inline CSS for error pages
+
+When a rate limiter returns `429 Too Many Requests`, it can also reject a
+stylesheet request. Give the error view a small, self-contained bundle. For
+example, the `styles/error.tmpl` manifest declared above can reuse two files.
+
+```gotemplate
+{{include "styles/base.css"}}
+{{include "styles/error.css"}}
+```
+
+If the layout uses `{{block "site-assets" .}}…{{end}}` for its usual stylesheet
+link, override that block in the error view. Keep CSS files out of `mvc.NewLayout`.
+
+```gotemplate
+{{define "site-assets"}}
+  <style>{{inlineCSS "error.css"}}</style>
+{{end}}
+```
+
+`inlineCSS` returns the same CSS bytes that MVC prepares and fingerprints at
+startup. Rendering looks up the registered name in memory. The asset URL,
+cache headers, and rate limits stay the same. Avoid `@import` and external
+`url(...)` references if the page must work without additional requests.
+
+Use only trusted, application-owned CSS. MVC inserts the content as
+`html/template.CSS` without sanitizing it. The name must identify a registered
+`.css` asset declared with `File` or `Manifest`. Unknown names, other asset types,
+JavaScript entry points, and content containing `</style` in any letter case
+fail view rendering.
 
 ## HTTP MVC localization
 

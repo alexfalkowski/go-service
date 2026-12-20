@@ -15,6 +15,7 @@ import (
 	"github.com/alexfalkowski/go-service/v3/net/http"
 	"github.com/alexfalkowski/go-service/v3/net/http/meta"
 	"github.com/alexfalkowski/go-service/v3/net/http/mvc"
+	"github.com/alexfalkowski/go-service/v3/net/http/status"
 	"github.com/alexfalkowski/go-service/v3/strings"
 	"github.com/stretchr/testify/require"
 )
@@ -90,6 +91,7 @@ func TestStaticAssetsServeFingerprintedCSSAndJavaScript(t *testing.T) {
 
 	_, page := serveGet(t.Context(), mux, "/logs")
 	require.Equal(t, http.StatusOK, page.Code, "rendering the asset URLs")
+	test.RequireResponseBodyContains(t, page, "<style>p { color: red; }\n</style>")
 
 	for _, scenario := range []struct {
 		name, content, contentType string
@@ -188,13 +190,54 @@ func TestStaticAssetsRejectMismatchedVersions(t *testing.T) {
 	}
 }
 
-func TestViewRejectsUnknownAsset(t *testing.T) {
+func TestTooManyRequestsViewInlinesCSSBundle(t *testing.T) {
 	files := fstest.MapFS{
-		"layout.tmpl": &fstest.MapFile{Data: []byte(`before {{assetURL "missing.js"}}`)},
-		"page.tmpl":   &fstest.MapFile{},
-		"app.js":      &fstest.MapFile{Data: []byte("console.log('loaded');")},
+		"layout.tmpl":       &fstest.MapFile{Data: []byte(`{{block "site-assets" .}}<link rel="stylesheet" href="/site.css">{{end}}<h1>{{.Error.Code}}</h1>`)},
+		"error.tmpl":        &fstest.MapFile{Data: []byte(`{{define "site-assets"}}<style>{{inlineCSS "error.css"}}</style>{{end}}`)},
+		"styles/error.tmpl": &fstest.MapFile{Data: []byte(`{{include "styles/base.css"}}{{include "styles/error.css"}}`)},
+		"styles/base.css":   &fstest.MapFile{Data: []byte(`body{margin:0}`)},
+		"styles/error.css":  &fstest.MapFile{Data: []byte(`h1::after{content:"{{literal}}"}`)},
 	}
-	assets, err := mvc.NewAssets(files, "/assets", []mvc.Asset{{Name: "app.js", File: "app.js"}})
+	assets, err := mvc.NewAssets(files, "/assets", []mvc.Asset{{Name: "error.css", Manifest: "styles/error.tmpl"}})
+	require.NoError(t, err)
+	delete(files, "styles/error.tmpl")
+	delete(files, "styles/base.css")
+	delete(files, "styles/error.css")
+
+	server := mvc.NewServer(mvc.ServerParams{
+		Router:      newTestRouter(http.NewServeMux()),
+		FunctionMap: template.FuncMap{},
+		FileSystem:  files,
+		Pool:        test.Pool,
+		Layout:      mvc.NewLayout("layout.tmpl", "layout.tmpl"),
+		Assets:      assets,
+	})
+	view := server.NewFullView("error.tmpl")
+	require.True(t, server.Error(http.StatusTooManyRequests, func(context.Context) (*mvc.View, *test.Page) {
+		return view, nil
+	}))
+	handler := server.ErrorHandler(http.HandlerFunc(func(res http.ResponseWriter, req *http.Request) {
+		require.NoError(t, status.WriteError(req.Context(), res, status.SafeError(http.StatusTooManyRequests, test.ErrInvalid)))
+	}))
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", http.NoBody)
+	req.Header.Set(http.AcceptKey, "text/html")
+	res := httptest.NewRecorder()
+
+	handler.ServeHTTP(res, req)
+
+	require.Equal(t, http.StatusTooManyRequests, res.Code)
+	test.RequireResponseBody(t, res, `<style>body{margin:0}h1::after{content:"{{literal}}"}</style><h1>429</h1>`)
+}
+
+func TestViewRejectsInvalidAssets(t *testing.T) {
+	files := assetTestFiles()
+	files["unsafe.css"] = &fstest.MapFile{Data: []byte(`p::after{content:"</StYle>"}`)}
+	assets, err := mvc.NewAssets(files, "/assets", []mvc.Asset{
+		{Name: "logs.js", Manifest: "scripts/logs.tmpl"},
+		{Name: "base.css.txt", File: "styles/base.css"},
+		{Name: "script.css", EntryPoint: "reports/entry.js"},
+		{Name: "unsafe.css", File: "unsafe.css"},
+	})
 	require.NoError(t, err)
 
 	server := mvc.NewServer(mvc.ServerParams{
@@ -205,12 +248,26 @@ func TestViewRejectsUnknownAsset(t *testing.T) {
 		Layout:      mvc.NewLayout("layout.tmpl", "layout.tmpl"),
 		Assets:      assets,
 	})
-	view := server.NewFullView("page.tmpl")
-	res := httptest.NewRecorder()
-	ctx := meta.WithRequestResponse(t.Context(), nil, res)
+	for _, scenario := range []struct {
+		name, layout, message string
+	}{
+		{"unknown URL", `before {{assetURL "missing.js"}}`, `unknown asset "missing.js"`},
+		{"unregistered file", `<style>{{inlineCSS "styles/base.css"}}</style>`, `unknown asset "styles/base.css"`},
+		{"non-CSS name", `<style>{{inlineCSS "base.css.txt"}}</style>`, `asset "base.css.txt" cannot be inlined as CSS`},
+		{"JavaScript manifest", `<style>{{inlineCSS "logs.js"}}</style>`, `asset "logs.js" cannot be inlined as CSS`},
+		{"JavaScript entry point", `<style>{{inlineCSS "script.css"}}</style>`, `asset "script.css" cannot be inlined as CSS`},
+		{"closing style tag", `<style>{{inlineCSS "unsafe.css"}}</style>`, `asset "unsafe.css" cannot be inlined as CSS`},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			files["layout.tmpl"].Data = []byte(scenario.layout)
+			view := server.NewFullView("page.tmpl")
+			res := httptest.NewRecorder()
+			ctx := meta.WithRequestResponse(t.Context(), nil, res)
 
-	require.ErrorContains(t, view.Render(ctx, nil), `unknown asset "missing.js"`)
-	test.RequireEmptyResponseBody(t, res)
+			require.ErrorContains(t, view.Render(ctx, nil), scenario.message)
+			test.RequireEmptyResponseBody(t, res)
+		})
+	}
 }
 
 func TestNewAssetsRejectsInvalidSources(t *testing.T) {
@@ -293,6 +350,7 @@ func assetTestFiles() fstest.MapFS {
 	return fstest.MapFS{
 		"layout.tmpl": &fstest.MapFile{Data: []byte(`<link rel="stylesheet" href="{{assetURL "logs.css"}}">
 <link rel="stylesheet" media="print" href="{{assetURL "print.css"}}">
+<style>{{inlineCSS "print.css"}}</style>
 <script src="{{assetURL "logs.js"}}"></script>
 <script src="{{assetURL "site.js"}}"></script>
 <script src="{{assetURL "reports.js"}}"></script>`)},

@@ -2,6 +2,7 @@ package mvc
 
 import (
 	"fmt"
+	"html/template"
 	"path"
 
 	"github.com/alexfalkowski/go-service/v3/bytes"
@@ -15,8 +16,9 @@ import (
 
 // Asset describes one static asset. Set exactly one of File, Manifest, or EntryPoint.
 type Asset struct {
-	// Name is the relative URL path below the asset prefix and the key used by assetURL.
-	// Its extension determines the response content type.
+	// Name is the relative URL path below the asset prefix and the key used by assetURL and inlineCSS.
+	// Its extension determines the response content type. Use trusted sources for .css assets
+	// because inlineCSS inserts their contents directly into a style element.
 	Name string
 
 	// File is the application filesystem path of an asset served as-is.
@@ -45,12 +47,16 @@ func NewAssets(fsys io.FS, prefix string, declarations []Asset, opts ...StaticOp
 		return nil, fmt.Errorf("mvc: invalid asset prefix %q", prefix)
 	}
 
-	files := make(map[string]assets.Asset, len(declarations))
+	set := &Assets{
+		files:   make(map[string]assets.Asset, len(declarations)),
+		css:     make(map[string]template.CSS),
+		options: options(opts...),
+	}
 	for _, asset := range declarations {
 		if asset.Name == "." || !io.ValidPath(asset.Name) || !isLiteralAssetPath(asset.Name) {
 			return nil, fmt.Errorf("mvc: invalid asset name %q", asset.Name)
 		}
-		if _, exists := files[asset.Name]; exists {
+		if _, exists := set.files[asset.Name]; exists {
 			return nil, fmt.Errorf("mvc: duplicate asset %q", asset.Name)
 		}
 
@@ -60,17 +66,32 @@ func NewAssets(fsys io.FS, prefix string, declarations []Asset, opts ...StaticOp
 			return nil, fmt.Errorf("mvc: load asset %q: %w", asset.Name, err)
 		}
 
-		files[asset.Name] = prepared
+		set.add(asset, prepared)
 	}
 
-	return &Assets{files: files, options: options(opts...)}, nil
+	return set, nil
 }
 
 // Assets holds the static asset bodies, versioned URLs, and route options prepared at startup.
 // Its contents are immutable and may be shared across servers and requests.
 type Assets struct {
 	files   map[string]assets.Asset
+	css     map[string]template.CSS
 	options *staticOptions
+}
+
+func (a *Assets) add(asset Asset, prepared assets.Asset) {
+	a.files[asset.Name] = prepared
+	if !strings.IsEmpty(asset.EntryPoint) || strings.ToLower(path.Ext(asset.Name)) != ".css" {
+		return
+	}
+
+	// A literal end tag can close the style element even inside a CSS string or comment.
+	css := bytes.String(prepared.Content)
+	if strings.Contains(strings.ToLower(css), "</style") {
+		return
+	}
+	a.css[asset.Name] = template.CSS(css) //nolint:gosec // Only trusted CSS from application declarations reaches this conversion.
 }
 
 func (a *Assets) assetURL(name string) (string, error) {
@@ -79,6 +100,16 @@ func (a *Assets) assetURL(name string) (string, error) {
 		return "", fmt.Errorf("mvc: unknown asset %q", name)
 	}
 	return asset.URL, nil
+}
+
+func (a *Assets) inlineCSS(name string) (template.CSS, error) {
+	if css, ok := a.css[name]; ok {
+		return css, nil
+	}
+	if _, ok := a.files[name]; !ok {
+		return "", fmt.Errorf("mvc: unknown asset %q", name)
+	}
+	return "", fmt.Errorf("mvc: asset %q cannot be inlined as CSS", name)
 }
 
 func (s *Server) registerAssets(assets *Assets) {
