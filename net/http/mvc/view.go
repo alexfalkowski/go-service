@@ -104,13 +104,41 @@ func (v *View) render(ctx context.Context, writer io.Writer, template *Template)
 	return v.template.ExecuteTemplate(writer, v.name, template)
 }
 
-func writeView(ctx context.Context, res http.ResponseWriter, buffer *bytes.Buffer, view *View, template *Template, code int) {
+// Error controllers can run before transport recovery or inside recovery itself.
+// Keep their failures on the uncommitted side of the response.
+func (s *Server) renderError(ctx context.Context, buffer *bytes.Buffer, code int, checkDeadline bool) (err error) {
+	defer func() {
+		if value := recover(); value != nil {
+			err = runtime.ConvertRecover(value)
+		}
+	}()
+
+	if err := ctx.Err(); checkDeadline && err != nil {
+		return err
+	}
+	view, model := s.errorControllers[code](ctx)
+	if err := ctx.Err(); checkDeadline && err != nil {
+		return err
+	}
+	if view == nil {
+		return ErrMissingView
+	}
+
+	return view.render(ctx, buffer, &Template{
+		Model: model,
+		Error: &TemplateError{Code: code, Message: status.DefaultMessage(code)},
+	})
+}
+
+func writeView(ctx context.Context, res http.ResponseWriter, view *View, template *Template, code int) {
 	if view == nil {
 		status.RecordError(ctx, ErrMissingView)
 		writeEmptyResponse(res, http.StatusInternalServerError)
 		return
 	}
 
+	buffer := view.pool.Get()
+	defer view.pool.Put(buffer)
 	if err := view.render(ctx, buffer, template); err != nil {
 		status.RecordError(ctx, err)
 		writeEmptyResponse(res, status.Code(err))

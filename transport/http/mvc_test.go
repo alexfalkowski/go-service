@@ -153,11 +153,16 @@ func TestRouteLogsFailureHandlerPanic(t *testing.T) {
 	filter := telemetry.NewRequestFilter()
 	filter.Exclude(func(req telemetry.Request) bool { return req.Pattern == "GET /quiet" })
 	world := test.NewWorld(t, test.WithWorldHTTP(), test.WithWorldLogger(log), test.WithWorldRequestFilter(filter))
+	view := world.MVCServer.NewFullView("views/error.tmpl")
+	require.True(t, world.MVCServer.Error(http.StatusInternalServerError, func(context.Context) (*mvc.View, *mvc.Error[any]) {
+		return view, &mvc.Error[any]{Message: "Unable to load the page"}
+	}))
 	routes := []struct {
 		path          string
 		controllerErr error
+		html          bool
 	}{
-		{path: "/page", controllerErr: test.ErrFailed},
+		{path: "/page", controllerErr: test.ErrFailed, html: true},
 		{path: "/quiet", controllerErr: test.ErrFailed},
 		{path: "/recovered", controllerErr: runtime.ConvertRecover("controller failed")},
 	}
@@ -175,10 +180,19 @@ func TestRouteLogsFailureHandlerPanic(t *testing.T) {
 
 	for _, route := range routes {
 		t.Run(route.path, func(t *testing.T) {
-			res, body, err := world.GetBody(t.Context(), world.PathServerURL("http", route.path), http.Header{})
+			header := http.Header{}
+			if route.html {
+				header.Set(http.AcceptKey, media.HTML)
+			}
+			res, body, err := world.GetBody(t.Context(), world.PathServerURL("http", route.path), header)
 			require.NoError(t, err)
 			require.Equal(t, http.StatusInternalServerError, res.StatusCode)
-			require.Equal(t, "http: internal server error", body)
+			if route.html {
+				require.Contains(t, body, "Unable to load the page")
+				require.NotContains(t, body, "error handler failed")
+			} else {
+				require.Equal(t, "http: internal server error", body)
+			}
 			requirePanicLog(t, capture, "error handler failed", route.path)
 
 			var accessErrors []error
@@ -199,34 +213,98 @@ func TestRouteLogsFailureHandlerPanic(t *testing.T) {
 }
 
 func TestRouteRendersNotFoundView(t *testing.T) {
-	world := test.NewStartedWorld(t, test.WithWorldTelemetry("otlp"), test.WithWorldHTTP())
-
+	world := test.NewWorld(t, test.WithWorldTelemetry("otlp"), test.WithWorldHTTP())
 	view := world.MVCServer.NewFullView("views/error.tmpl")
-	require.True(t, world.MVCServer.NotFound(func(_ context.Context) (*mvc.View, *mvc.Error[any]) {
-		return view, &mvc.Error[any]{Code: http.StatusNotFound, Message: http.StatusText(http.StatusNotFound)}
+	require.True(t, world.MVCServer.Error(http.StatusNotFound, func(ctx context.Context) (*mvc.View, *mvc.Error[any]) {
+		req := meta.Request(ctx)
+		return view, &mvc.Error[any]{Message: "Missing page " + req.Pattern + " " + req.PathValue("id")}
 	}))
+	world.HandleRoute("GET /matched/{id}", http.HandlerFunc(func(res http.ResponseWriter, req *http.Request) {
+		_ = status.WriteError(req.Context(), res, status.SafeError(http.StatusNotFound, test.ErrInvalid))
+	}))
+	world.Start()
 
-	header := http.Header{}
-	header.Set(http.AcceptKey, media.HTML)
-	header.Set(http.ContentTypeKey, media.HTML)
+	for path, message := range map[string]string{
+		"missing":    "Missing page",
+		"matched/42": "Missing page GET /matched/{id} 42",
+	} {
+		t.Run(path, func(t *testing.T) {
+			header := http.Header{http.AcceptKey: {media.HTML}}
+			res, body, err := world.GetBody(t.Context(), world.PathServerURL("http", path), header)
+			require.NoError(t, err)
+			require.Equal(t, http.StatusNotFound, res.StatusCode)
+			require.Equal(t, "text/html; charset=utf-8", res.Header.Get(http.ContentTypeKey))
+			require.Contains(t, body, message)
+			require.NotContains(t, body, test.ErrInvalid.Error())
 
-	url := world.PathServerURL("http", "missing")
+			_, err = html.Parse(strings.NewReader(body))
+			require.NoError(t, err)
+		})
+	}
+}
 
-	res, body, err := world.ResponseWithBody(t.Context(), url, http.MethodGet, header, http.NoBody)
+func TestRouteRendersMethodNotAllowedView(t *testing.T) {
+	world := test.NewWorld(t, test.WithWorldHTTP())
+	full, partial := world.MVCServer.NewViewPair("views/error.tmpl")
+	require.True(t, world.MVCServer.Error(http.StatusMethodNotAllowed, func(ctx context.Context) (*mvc.View, *mvc.Error[any]) {
+		model := &mvc.Error[any]{Message: "Choose another method"}
+		if http.IsHTMX(meta.Request(ctx)) {
+			return partial, model
+		}
+		return full, model
+	}))
+	for _, pattern := range []string{"GET /page", "PUT /page"} {
+		world.HandleRoute(pattern, http.HandlerFunc(func(res http.ResponseWriter, _ *http.Request) {
+			res.WriteHeader(http.StatusMethodNotAllowed)
+			_, _ = res.Write([]byte("handler response"))
+		}))
+	}
+	world.Start()
+
+	url := world.PathServerURL("http", "page")
+	for _, tt := range []struct {
+		name   string
+		header http.Header
+		html   bool
+	}{
+		{name: "browser", header: http.Header{http.AcceptKey: {media.HTML}}, html: true},
+		{name: "fragment", header: http.Header{http.HXRequestKey: {"true"}}, html: true},
+		{name: "api", header: http.Header{http.AcceptKey: {media.JSON}}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			res, body, err := world.PostBody(t.Context(), url, tt.header, http.NoBody)
+			require.NoError(t, err)
+			require.Equal(t, http.StatusMethodNotAllowed, res.StatusCode)
+			require.Equal(t, "GET, HEAD, PUT", res.Header.Get("Allow"))
+			require.Contains(t, res.Header.Values(http.VaryKey), http.AcceptKey)
+			require.Contains(t, res.Header.Values(http.VaryKey), http.HXRequestKey)
+			if !tt.html {
+				require.Equal(t, "text/plain; charset=utf-8", res.Header.Get(http.ContentTypeKey))
+				require.Equal(t, "Method Not Allowed", body)
+				return
+			}
+			require.Equal(t, "text/html; charset=utf-8", res.Header.Get(http.ContentTypeKey))
+			require.Contains(t, body, "Choose another method")
+			require.NotContains(t, body, "Method Not Allowed")
+			if tt.name == "fragment" {
+				require.NotContains(t, body, "<!DOCTYPE html>")
+			} else {
+				require.Contains(t, body, "<!DOCTYPE html>")
+			}
+		})
+	}
+
+	res, body, err := world.GetBody(t.Context(), url, http.Header{http.AcceptKey: {media.HTML}})
 	require.NoError(t, err)
-	require.NotEmpty(t, body)
-	require.Equal(t, http.StatusNotFound, res.StatusCode)
-	require.Equal(t, "text/html; charset=utf-8", res.Header.Get(http.ContentTypeKey))
-
-	_, err = html.Parse(strings.NewReader(body))
-	require.NoError(t, err)
+	require.Equal(t, http.StatusMethodNotAllowed, res.StatusCode)
+	require.Equal(t, "handler response", body)
 }
 
 func TestNotFoundUsesContentFallbackWithoutHTMLAccept(t *testing.T) {
 	world := test.NewStartedWorld(t, test.WithWorldTelemetry("otlp"), test.WithWorldHTTP())
 
 	view := world.MVCServer.NewFullView("views/error.tmpl")
-	require.True(t, world.MVCServer.NotFound(func(_ context.Context) (*mvc.View, *mvc.Error[any]) {
+	require.True(t, world.MVCServer.Error(http.StatusNotFound, func(_ context.Context) (*mvc.View, *mvc.Error[any]) {
 		return view, &mvc.Error[any]{Code: http.StatusNotFound, Message: http.StatusText(http.StatusNotFound)}
 	}))
 
@@ -246,7 +324,7 @@ func TestNotFoundHandlesHTMXRequest(t *testing.T) {
 	world := test.NewStartedWorld(t, test.WithWorldTelemetry("otlp"), test.WithWorldHTTP())
 
 	view := world.MVCServer.NewPartialView("views/error.tmpl")
-	require.True(t, world.MVCServer.NotFound(func(_ context.Context) (*mvc.View, *mvc.Error[any]) {
+	require.True(t, world.MVCServer.Error(http.StatusNotFound, func(_ context.Context) (*mvc.View, *mvc.Error[any]) {
 		return view, &mvc.Error[any]{Code: http.StatusNotFound, Message: http.StatusText(http.StatusNotFound)}
 	}))
 
@@ -341,7 +419,7 @@ func TestNewServerRejectsMissingViews(t *testing.T) {
 		},
 	}
 	require.False(t, noFileSystem.Get("/hello", action))
-	require.False(t, noFileSystem.NotFound(func(_ context.Context) (*mvc.View, *test.Page) {
+	require.False(t, noFileSystem.Error(http.StatusNotFound, func(_ context.Context) (*mvc.View, *test.Page) {
 		return nil, nil
 	}))
 	require.False(t, noFileSystem.StaticFile("/robots.txt", "static/robots.txt"))
@@ -355,7 +433,7 @@ func TestNewServerRejectsMissingViews(t *testing.T) {
 	})
 
 	require.False(t, noLayout.Get("/hello", action))
-	require.False(t, noLayout.NotFound(func(_ context.Context) (*mvc.View, *test.Page) {
+	require.False(t, noLayout.Error(http.StatusNotFound, func(_ context.Context) (*mvc.View, *test.Page) {
 		return nil, nil
 	}))
 	require.False(t, noLayout.StaticFile("/robots.txt", "static/robots.txt"))

@@ -95,6 +95,114 @@ func TestRouteLocalizesViews(t *testing.T) {
 	}
 }
 
+func TestStatusErrorLocalizesView(t *testing.T) {
+	server, mux := newLocalizedServer(t)
+	view := server.NewPartialView("views/localized_error.tmpl")
+	require.True(t, server.Error(http.StatusServiceUnavailable, func(ctx context.Context) (*mvc.View, *mvc.Error[any]) {
+		httpmeta.Response(ctx).Header().Set(http.CacheControlKey, "no-store")
+		return view, &mvc.Error[any]{Code: http.StatusServiceUnavailable, Message: "request_timed_out"}
+	}))
+
+	mux.HandleFunc("/error/{id}", func(res http.ResponseWriter, req *http.Request) {
+		ctx := meta.WithAttributes(req.Context(), meta.WithRequestID(meta.String("error-request")))
+		ctx = mvc.WithLanguage(ctx, "de")
+		res.Header().Set(http.ContentLengthKey, "1")
+		res.Header().Set(http.VaryKey, http.AcceptEncodingKey)
+		require.NoError(t, status.WriteError(ctx, res, status.ServiceUnavailableError(test.ErrInvalid)))
+	})
+	ctx := status.WithRequestError(t.Context())
+	req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/error/42", http.NoBody)
+	req.Header.Set(http.AcceptKey, "text/html")
+	req.Header.Set(http.AcceptLanguageKey, "en")
+	res := httptest.NewRecorder()
+	server.NewHandler(mux).ServeHTTP(res, req)
+
+	require.Equal(t, "42", req.PathValue("id"))
+	require.Same(t, ctx, req.Context())
+	require.ErrorIs(t, status.RequestError(ctx), test.ErrInvalid)
+	require.Equal(t, http.StatusServiceUnavailable, res.Code)
+	header := res.Result().Header
+	require.Empty(t, header.Get(http.ContentLengthKey))
+	require.Equal(t, "no-store", header.Get(http.CacheControlKey))
+	require.Equal(t, "de", header.Get(http.ContentLanguageKey))
+	require.ElementsMatch(t, []string{http.AcceptEncodingKey, http.AcceptKey, http.HXRequestKey, http.AcceptLanguageKey}, header.Values(http.VaryKey))
+	test.RequireResponseBodyContains(t, res, `<p data-request-id="error-request">503 Zeitlimit für Anfrage erreicht</p>`)
+	test.RequireResponseBodyNotContains(t, res, test.ErrInvalid.Error())
+}
+
+func TestNotFoundFallbackVariesByLanguage(t *testing.T) {
+	files := fstest.MapFS{
+		"active.en.yaml": &fstest.MapFile{Data: []byte("missing: Page not found")},
+		"active.de.yaml": &fstest.MapFile{Data: []byte("missing: Seite {{.Name}} fehlt")},
+		"full.tmpl":      &fstest.MapFile{Data: []byte(`{{ .Localizer.Message "missing" .Model }}`)},
+		"page.tmpl":      &fstest.MapFile{},
+	}
+	catalog, err := i18n.NewCatalog(language.English, files, "*.yaml")
+	require.NoError(t, err)
+	server := mvc.NewServer(mvc.ServerParams{
+		FileSystem: files,
+		Layout:     mvc.NewLayout("full.tmpl", "full.tmpl"),
+		Pool:       test.Pool,
+		Catalog:    catalog,
+	})
+	view := server.NewFullView("page.tmpl")
+	require.True(t, server.Error(http.StatusNotFound, func(context.Context) (*mvc.View, *map[string]string) {
+		return view, &map[string]string{}
+	}))
+	handler := server.NewHandler(http.NewServeMux())
+	for lang, body := range map[string]string{"en": "Page not found", "de": "404 page not found"} {
+		t.Run(lang, func(t *testing.T) {
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/missing", http.NoBody)
+			req.Header.Set(http.AcceptKey, "text/html")
+			req.Header.Set(http.AcceptLanguageKey, lang)
+			res := httptest.NewRecorder()
+			handler.ServeHTTP(res, req)
+
+			require.Equal(t, http.StatusNotFound, res.Code)
+			test.RequireTrimmedResponseBody(t, res, body)
+			header := res.Result().Header
+			require.Contains(t, header.Values(http.VaryKey), http.AcceptLanguageKey)
+			if lang == "de" {
+				require.Empty(t, header.Get(http.ContentLanguageKey))
+			}
+		})
+	}
+}
+
+func TestMuxErrorHonorsRequestDeadline(t *testing.T) {
+	server, mux := newLocalizedServer(t)
+	view := server.NewFullView("views/error.tmpl")
+	for name, handler := range map[string]http.Handler{
+		"standalone": server.NewHandler(mux),
+		"transport":  server.ErrorHandler(http.NewMuxErrorHandler(mux, test.Pool, status.HandleMuxError)),
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := status.WithRequestError(t.Context())
+			deadline := &renderDeadlineContext{Context: ctx, done: make(chan struct{})}
+			require.True(t, server.Error(http.StatusNotFound, func(context.Context) (*mvc.View, *mvc.Error[any]) {
+				deadline.expire = true
+				return view, &mvc.Error[any]{Message: "Missing page"}
+			}))
+			req := httptest.NewRequestWithContext(deadline, http.MethodGet, "/missing", http.NoBody)
+			req.Header.Set(http.AcceptKey, "text/html")
+			res := httptest.NewRecorder()
+			handler.ServeHTTP(res, req)
+
+			require.Equal(t, http.StatusGatewayTimeout, res.Code)
+			require.ErrorIs(t, status.RequestError(ctx), context.DeadlineExceeded)
+			test.RequireEmptyResponseBody(t, res)
+
+			canceled, cancel := context.WithCancel(status.WithRequestError(t.Context()))
+			cancel()
+			res = httptest.NewRecorder()
+			handler.ServeHTTP(res, req.WithContext(canceled))
+			require.Equal(t, http.StatusClientClosedRequest, res.Code)
+			require.ErrorIs(t, status.RequestError(canceled), context.Canceled)
+			test.RequireEmptyResponseBody(t, res)
+		})
+	}
+}
+
 func TestRouteLocalizesErrorViews(t *testing.T) {
 	server, mux := newLocalizedServer(t)
 	view := server.NewFullView("views/localized_error.tmpl")
@@ -107,13 +215,14 @@ func TestRouteLocalizesErrorViews(t *testing.T) {
 			return view, &mvc.Error[test.Page]{Code: http.StatusBadRequest, Message: "invalid request"}
 		},
 	}))
-	require.True(t, server.NotFound(func(_ context.Context) (*mvc.View, *mvc.Error[any]) {
+	require.True(t, server.Error(http.StatusNotFound, func(_ context.Context) (*mvc.View, *mvc.Error[any]) {
 		return view, &mvc.Error[any]{Code: http.StatusNotFound}
 	}))
 
 	for path, code := range map[string]int{"/error": http.StatusBadRequest, "/missing": http.StatusNotFound} {
 		t.Run(path, func(t *testing.T) {
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, http.NoBody)
+			req.Header.Set(http.AcceptKey, "text/html")
 			req.Header.Set(http.AcceptLanguageKey, "de")
 			res := httptest.NewRecorder()
 

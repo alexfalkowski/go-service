@@ -4,20 +4,13 @@ import (
 	"maps"
 
 	"github.com/alexfalkowski/go-service/v3/bytes"
-	"github.com/alexfalkowski/go-sync"
 )
 
-// bufferedWriter captures a mux-generated response until notFoundHandler decides whether to replay it.
-//
-// The not-found handler needs to inspect generated mux responses without committing the client response
-// early: non-404 responses are flushed unchanged, while 404 responses can be replaced by a package-specific
-// handler such as MVC not-found rendering or content status errors.
+// bufferedWriter holds a mux-generated response until the error handler selects a body.
 type bufferedWriter struct {
-	header   Header
-	response ResponseWriter
-	buffer   *bytes.Buffer
-	pool     *sync.BufferPool
-	code     int
+	header Header
+	buffer *bytes.Buffer
+	code   int
 }
 
 func (w *bufferedWriter) Header() Header {
@@ -33,27 +26,13 @@ func (w *bufferedWriter) Write(p []byte) (int, error) {
 }
 
 func (w *bufferedWriter) WriteHeader(code int) {
-	if w.code != 0 {
-		return
+	if w.code == 0 {
+		w.code = code
 	}
-
-	w.code = code
 }
 
-func (w *bufferedWriter) Flush() {
-	header := w.response.Header()
-	for key := range header {
-		header.Del(key)
-	}
+func (w *bufferedWriter) copyHeader(res ResponseWriter) {
+	header := res.Header()
+	clear(header)
 	maps.Copy(header, w.header)
-
-	if w.code != 0 {
-		w.response.WriteHeader(w.code)
-	}
-
-	_, _ = w.buffer.WriteTo(w.response)
-}
-
-func (w *bufferedWriter) Close() {
-	w.pool.Put(w.buffer)
 }

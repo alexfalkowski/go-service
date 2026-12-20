@@ -59,10 +59,10 @@ type ServerParams struct {
 	// Mux is the HTTP request multiplexer that holds registered routes/handlers.
 	Mux *http.ServeMux
 
-	// MVC renders the not-found view for unmatched routes when MVC is defined.
+	// MVC renders registered HTTP error views, including 404 for unmatched routes.
 	MVC *mvc.Server
 
-	// Pool is the shared buffer pool used to inspect mux 404s without committing the response early.
+	// Pool buffers mux-generated 404 and 405 responses until a view is selected.
 	Pool *sync.BufferPool
 
 	// Config controls HTTP server enablement, address, timeouts, TLS, and low-level HTTP options.
@@ -107,6 +107,9 @@ type ServerParams struct {
 // must stay outermost: it starts the server span before the metadata middleware runs, and the metadata
 // middleware stamps request metadata onto that span, so reordering would leave the server span without it.
 //
+// [mvc.Server.ErrorHandler] installs a request-scoped renderer inside instrumentation and before
+// metadata extraction so even early [status.WriteError] calls can use registered views.
+//
 // The server is built using Negroni and composes middleware in this order inside that instrumentation wrapper
 // (first listed runs first):
 //   - metadata extraction/injection, route-pattern resolution, and response headers ([github.com/alexfalkowski/go-service/v3/net/http/meta])
@@ -124,8 +127,8 @@ type ServerParams struct {
 //     cap each decoded request value independently at the content layer instead (see
 //     [github.com/alexfalkowski/go-service/v3/net/http/content/stream.RequestStream.Recv])
 //   - optional user-provided handlers (`params.Handlers`, in the order supplied)
-//   - gzip compression wrapping the final mux handler, including not-found fallbacks
-//     ([github.com/alexfalkowski/go-service/v3/net/http/compress.GzipHandler] with [http.NewNotFoundHandler])
+//   - gzip compression wrapping the final mux handler, including 404 and 405 fallbacks
+//     ([github.com/alexfalkowski/go-service/v3/net/http/compress.GzipHandler] with [http.NewMuxErrorHandler])
 //
 // Route policy from `params.RoutePolicy` controls middleware bypasses. Registered operation routes
 // (health/metrics/etc.) bypass logging, token verification, rate limiting, and access control.
@@ -182,10 +185,11 @@ func NewServer(params ServerParams) (*Server, error) {
 		neg.Use(hd)
 	}
 
-	handler := http.NewNotFoundHandler(params.Mux, params.Pool, params.MVC.NotFoundHandler(), status.NotFoundHandler())
-	neg.UseHandler(compress.GzipHandler(handler))
+	handler := http.NewMuxErrorHandler(params.Mux, params.Pool, status.HandleMuxError)
+	// Middleware copies the request, so bind the renderer again at the mux for path values.
+	neg.UseHandler(compress.GzipHandler(params.MVC.ErrorHandler(handler)))
 
-	handler = httptelemetry.NewHandler(neg, params.Mux, params.RoutePolicy, params.RequestFilter)
+	handler = httptelemetry.NewHandler(params.MVC.ErrorHandler(neg), params.Mux, params.RoutePolicy, params.RequestFilter)
 	httpServer := http.NewServer(params.Config.Options, handler)
 
 	cfg, err := newConfig(fs, params.Config)
