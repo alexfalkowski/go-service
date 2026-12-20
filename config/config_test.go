@@ -12,6 +12,7 @@ import (
 	"github.com/alexfalkowski/go-service/v3/os"
 	"github.com/alexfalkowski/go-service/v3/strings"
 	"github.com/alexfalkowski/go-service/v3/time"
+	"github.com/alexfalkowski/go-service/v3/transport/limiter"
 	"github.com/stretchr/testify/require"
 )
 
@@ -491,6 +492,11 @@ func verifyGRPCConfig(t *testing.T, cfg *config.Config) {
 	require.Equal(t, "user-agent", cfg.Transport.GRPC.Limiter.Kind)
 	require.Equal(t, uint64(10), cfg.Transport.GRPC.Limiter.Tokens)
 	require.Equal(t, time.Second, cfg.Transport.GRPC.Limiter.Interval)
+	require.Equal(t, limiter.PathConfig{
+		Kind:     "user-id",
+		Interval: new(time.Minute),
+		MaxKeys:  new(uint64(128)),
+	}, cfg.Transport.GRPC.Limiter.Paths["/users.v1.Users/Create"])
 	require.Equal(t,
 		options.Map{
 			"keepalive_enforcement_policy_ping_min_time": "10s",
@@ -528,6 +534,7 @@ func verifyHTTPConfig(t *testing.T, cfg *config.Config) {
 	require.Equal(t, "user-agent", cfg.Transport.HTTP.Limiter.Kind)
 	require.Equal(t, uint64(10), cfg.Transport.HTTP.Limiter.Tokens)
 	require.Equal(t, time.Second, cfg.Transport.HTTP.Limiter.Interval)
+	require.Equal(t, limiter.PathConfig{Tokens: new(uint64(0))}, cfg.Transport.HTTP.Limiter.Paths["GET /users/{id}"])
 	require.Equal(t,
 		options.Map{
 			"read_timeout":        "10s",

@@ -111,6 +111,9 @@ transport:
       kind: user-agent
       tokens: 10
       interval: 1s
+      paths:
+        "GET /users/{id}":
+          tokens: 0
     options:
       read_timeout: 10s
       write_timeout: 10s
@@ -135,6 +138,11 @@ transport:
       kind: user-agent
       tokens: 10
       interval: 1s
+      paths:
+        "/users.v1.Users/Create":
+          kind: user-id
+          interval: 1m
+          max_keys: 128
     options:
       keepalive_enforcement_policy_ping_min_time: 10s
       keepalive_max_connection_idle: 10s

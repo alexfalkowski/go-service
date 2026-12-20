@@ -1,11 +1,13 @@
 package limiter
 
 import (
+	"cmp"
 	"math"
 	"strconv"
 
 	"github.com/alexfalkowski/go-service/v3/context"
 	"github.com/alexfalkowski/go-service/v3/errors"
+	"github.com/alexfalkowski/go-service/v3/meta"
 	"github.com/alexfalkowski/go-service/v3/strings"
 	"github.com/alexfalkowski/go-service/v3/time"
 	"github.com/alexfalkowski/go-signal/v2"
@@ -26,15 +28,15 @@ var ErrIntervalTooLarge = errors.New("limiter: interval too large")
 
 // NewLimiter constructs a Limiter using the configured key kind and interval/tokens settings.
 //
-// NewLimiter selects a KeyFunc using cfg.Kind from the provided keys map. It then creates an
-// in-memory limiter store configured with cfg.Tokens and cfg.Interval.
+// NewLimiter creates a default store and an independent store for each entry in [Config.Paths].
+// Each store uses its effective key kind, token count, interval and key cap.
 //
 // Lifecycle behavior:
-//   - OnStop: closes the underlying store via [Limiter.Close].
+//   - OnStop: closes all stores via [Limiter.Close].
 //
 // Errors:
-//   - Returns ErrMissingKey when cfg.Kind is not present in keys or maps to a nil KeyFunc.
-//   - Returns ErrIntervalTooLarge when cfg.Interval would overflow internal key tracking TTLs.
+//   - Returns ErrMissingKey when a kind is not present in keys or maps to a nil KeyFunc.
+//   - Returns ErrIntervalTooLarge when an interval would overflow internal key tracking TTLs.
 //
 // Notes:
 //   - cfg.Interval is used directly as a typed duration decoded from config.
@@ -45,6 +47,30 @@ func NewLimiter(lc signal.Lifecycle, keyMap KeyMap, cfg *Config) (*Limiter, erro
 		return nil, nil
 	}
 
+	l, err := newLimiter(keyMap, cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	if len(cfg.Paths) > 0 {
+		l.paths = make(map[string]*Limiter, len(cfg.Paths))
+		for path, settings := range cfg.Paths {
+			child, err := newLimiter(keyMap, settings.Resolve(cfg))
+			if err != nil {
+				return nil, errors.Join(errors.Prefix(path, err), l.Close(context.Background()))
+			}
+
+			l.paths[path] = child
+		}
+	}
+
+	lc.Append(signal.Hook{
+		OnStop: l.Close,
+	})
+	return l, nil
+}
+
+func newLimiter(keyMap KeyMap, cfg *Config) (*Limiter, error) {
 	k, ok := keyMap[cfg.Kind]
 	if !ok || k == nil {
 		return nil, ErrMissingKey
@@ -77,12 +103,6 @@ func NewLimiter(lc signal.Lifecycle, keyMap KeyMap, cfg *Config) (*Limiter, erro
 		},
 	}
 
-	lc.Append(signal.Hook{
-		OnStop: func(ctx context.Context) error {
-			return limiter.Close(ctx)
-		},
-	})
-
 	return limiter, nil
 }
 
@@ -91,17 +111,21 @@ func NewLimiter(lc signal.Lifecycle, keyMap KeyMap, cfg *Config) (*Limiter, erro
 // Limits are enforced per derived key string (see KeyFunc/KeyMap). This limiter uses an in-memory
 // store, so limits are process-local and are not shared across replicas.
 type Limiter struct {
-	store  limiter.Store
+	paths  map[string]*Limiter
 	key    KeyFunc
 	keys   *keys
+	store  limiter.Store
 	window time.Duration
+}
+
+// HasPath reports whether path has its own quota, even if it inherits all settings.
+func (l *Limiter) HasPath(path string) bool {
+	return l.paths[path] != nil
 }
 
 // Take attempts to take a token for the key derived from ctx.
 //
-// It delegates to the underlying limiter store using the derived key string:
-//
-//	l.key(ctx).Value()
+// It uses the same path selection as [Limiter.TakeDecision].
 //
 // Return values:
 //   - ok: false when the rate limit is exceeded for the derived key, true otherwise.
@@ -115,21 +139,40 @@ func (l *Limiter) Take(ctx context.Context) (bool, string, error) {
 	return decision.Allowed(), decision.Header(), err
 }
 
-// TakeDecision attempts to take a token and returns the full limiter decision.
+// TakeDecision charges the quota matching [meta.ServiceMethod] or the default
+// quota if there is no exact match. Only the selected quota consumes a token.
 func (l *Limiter) TakeDecision(ctx context.Context) (Decision, error) {
-	tokens, remaining, reset, ok, err := l.store.Take(ctx, l.keys.storeKey(l.key(ctx)))
+	var quota *Limiter
+	if len(l.paths) > 0 {
+		quota = cmp.Or(l.paths[meta.ServiceMethod(ctx).Value()], l)
+	} else {
+		quota = l
+	}
+
+	tokens, remaining, reset, ok, err := quota.store.Take(ctx, quota.keys.storeKey(quota.key(ctx)))
 	if err != nil {
 		return Decision{}, err
 	}
 
 	resetAfter := resetAfter(reset)
-
-	return Decision{
+	decision := Decision{
 		allowed:      ok,
 		header:       rateLimitHeader(remaining, durationSeconds(resetAfter)),
-		policyHeader: rateLimitPolicyHeader(tokens, durationSeconds(l.window)),
+		policyHeader: rateLimitPolicyHeader(tokens, durationSeconds(quota.window)),
 		resetAfter:   resetAfter,
-	}, nil
+	}
+	return decision, nil
+}
+
+// Close closes the default store and all path stores.
+//
+// This is typically invoked automatically via the lifecycle hook installed by NewLimiter.
+func (l *Limiter) Close(ctx context.Context) error {
+	err := l.store.Close(ctx)
+	for _, path := range l.paths {
+		err = errors.Join(err, path.store.Close(ctx))
+	}
+	return err
 }
 
 func rateLimitHeader(remaining, resetAfter uint64) string {
@@ -183,11 +226,4 @@ func durationSeconds(duration time.Duration) uint64 {
 	}
 
 	return seconds
-}
-
-// Close closes the underlying store and releases any associated resources.
-//
-// This is typically invoked automatically via the lifecycle hook installed by NewLimiter.
-func (l *Limiter) Close(ctx context.Context) error {
-	return l.store.Close(ctx)
 }

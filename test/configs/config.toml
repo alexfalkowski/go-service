@@ -135,6 +135,9 @@ kind = "user-agent"
 tokens = 10
 interval = "1s"
 
+[transport.http.limiter.paths."GET /users/{id}"]
+tokens = 0
+
 [transport.http.options]
 read_timeout = "10s"
 write_timeout = "10s"
@@ -163,6 +166,11 @@ timeout = "10s"
 kind = "user-agent"
 tokens = 10
 interval = "1s"
+
+[transport.grpc.limiter.paths."/users.v1.Users/Create"]
+kind = "user-id"
+interval = "1m"
+max_keys = 128
 
 [transport.grpc.options]
 keepalive_enforcement_policy_ping_min_time = "10s"

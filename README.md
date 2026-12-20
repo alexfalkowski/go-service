@@ -439,7 +439,7 @@ See [docs/tokens.md](docs/tokens.md) for Casbin RBAC access control, and the JWT
 
 Limiter config is `transport/limiter.Config`, typically applied at transport level. Built-in key kinds are `user-id`, `transport-service-method`, `service-method`, `ip`, and `user-agent`.
 
-See [docs/limiter.md](docs/limiter.md) for the config shape, defaults, key semantics, and response headers/metadata.
+Use [`limiter.paths`](docs/limiter.md#per-path-quotas) to set independent quotas for HTTP routes and gRPC methods. See [docs/limiter.md](docs/limiter.md) for defaults, key semantics, and response headers/metadata.
 
 ---
 

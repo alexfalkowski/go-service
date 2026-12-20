@@ -11,6 +11,7 @@ import (
 	"github.com/alexfalkowski/go-service/v3/net/http/meta"
 	"github.com/alexfalkowski/go-service/v3/net/http/mvc"
 	"github.com/alexfalkowski/go-service/v3/net/http/status"
+	"github.com/alexfalkowski/go-service/v3/transport/limiter"
 	"github.com/stretchr/testify/require"
 )
 
@@ -67,6 +68,38 @@ func TestServerLimiter(t *testing.T) {
 			require.Equal(t, `"default";q=1;w=1`, res.Header.Get(http.RateLimitPolicyKey))
 		})
 	}
+}
+
+func TestServerLimiterMatchesRoutePattern(t *testing.T) {
+	cfg := test.NewLimiterConfig("user-agent", "1m", 2)
+	cfg.Paths = map[string]limiter.PathConfig{"GET /users/{id}": {Tokens: new(uint64(1))}}
+	world := test.NewWorld(t,
+		test.WithWorldTelemetry("otlp"),
+		test.WithWorldServerLimiter(cfg),
+		test.WithWorldHTTP(),
+		test.WithWorldHello(),
+	)
+	world.HandleRoute("GET /users/{id}", http.HandlerFunc(func(res http.ResponseWriter, req *http.Request) {
+		_, _ = res.Write([]byte(req.PathValue("id")))
+	}))
+	world.Start()
+
+	res, body, err := world.GetBody(t.Context(), world.PathServerURL("http", "users/123"), http.Header{})
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, res.StatusCode)
+	require.Equal(t, "123", body)
+	require.Equal(t, `"default";q=1;w=60`, res.Header.Get(http.RateLimitPolicyKey))
+
+	res, _, err = world.GetBody(t.Context(), world.PathServerURL("http", "users/456"), http.Header{})
+	require.NoError(t, err)
+	require.Equal(t, http.StatusTooManyRequests, res.StatusCode)
+	require.NotEmpty(t, res.Header.Get(http.RetryAfterKey))
+
+	res, _, err = world.GetBody(t.Context(), world.PathServerURL("http", "hello"), http.Header{})
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, res.StatusCode)
+	require.Equal(t, `"default";q=2;w=60`, res.Header.Get(http.RateLimitPolicyKey))
+	require.Contains(t, res.Header.Get(http.RateLimitKey), `"default";r=1;`)
 }
 
 func TestServerLimiterSetsRetryAfter(t *testing.T) {
@@ -188,6 +221,53 @@ func TestClientLimiterRejectsExcessRequests(t *testing.T) {
 			_, _, err = world.ResponseWithBody(t.Context(), url, http.MethodGet, http.Header{}, http.NoBody)
 			require.Error(t, err)
 			require.Equal(t, http.StatusTooManyRequests, status.Code(err))
+		})
+	}
+}
+
+func TestClientLimiterRootPath(t *testing.T) {
+	for _, tt := range []struct {
+		name          string
+		path          string
+		defaultTokens uint64
+		limited       bool
+	}{
+		{name: "bare URL and slash share the root quota", path: "/", defaultTokens: 2, limited: true},
+		{name: "unrelated override preserves default service method keys", path: "/hello", defaultTokens: 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := test.NewLimiterConfig("service-method", "1m", tt.defaultTokens)
+			cfg.Paths = map[string]limiter.PathConfig{tt.path: {Tokens: new(uint64(1))}}
+			world := test.NewWorld(t,
+				test.WithWorldTelemetry("otlp"),
+				test.WithWorldClientLimiter(cfg),
+				test.WithWorldHTTP(),
+				test.WithWorldHello(),
+			)
+			world.HandleRoute("GET /{$}", http.HandlerFunc(func(res http.ResponseWriter, _ *http.Request) {
+				res.WriteHeader(http.StatusNoContent)
+			}))
+			world.Start()
+
+			url := world.ServerURL("http")
+			res, err := world.GetNoBody(t.Context(), url, http.Header{})
+			require.NoError(t, err)
+			require.Equal(t, http.StatusNoContent, res.StatusCode)
+
+			res, err = world.GetNoBody(t.Context(), url+"/", http.Header{})
+			if tt.limited {
+				require.Error(t, err)
+				require.True(t, status.IsLocalError(err))
+				require.Equal(t, http.StatusTooManyRequests, status.Code(err))
+
+				res, err = world.GetNoBody(t.Context(), world.PathServerURL("http", "hello"), http.Header{})
+				require.NoError(t, err)
+				require.Equal(t, http.StatusOK, res.StatusCode)
+				return
+			}
+
+			require.NoError(t, err)
+			require.Equal(t, http.StatusNoContent, res.StatusCode)
 		})
 	}
 }

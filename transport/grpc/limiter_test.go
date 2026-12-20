@@ -43,7 +43,7 @@ func TestServerLimiterUnary(t *testing.T) {
 	require.Equal(t, codes.ResourceExhausted, status.Code(err))
 	require.NotEmpty(t, rejectedHeader.Get(grpc.RateLimitKey))
 	require.NotEmpty(t, rejectedHeader.Get(grpc.RateLimitPolicyKey))
-	requireRetryInfo(t, err)
+	requireRetryInfo(t, err, time.Second)
 }
 
 func TestServerLimiterStream(t *testing.T) {
@@ -61,7 +61,36 @@ func TestServerLimiterStream(t *testing.T) {
 	require.Error(t, err)
 	require.False(t, status.IsLocalError(err))
 	require.Equal(t, codes.ResourceExhausted, status.Code(err))
-	requireRetryInfo(t, err)
+	requireRetryInfo(t, err, time.Second)
+}
+
+func TestServerLimiterMatchesFullMethod(t *testing.T) {
+	cfg := test.NewLimiterConfig("user-agent", "1h", 10)
+	cfg.Paths = map[string]limiter.PathConfig{
+		v1.GreeterService_SayHello_FullMethodName:       {Tokens: new(uint64(1)), Interval: new(time.Minute)},
+		v1.GreeterService_SayStreamHello_FullMethodName: {Tokens: new(uint64(3))},
+	}
+	world := test.NewStartedWorld(t, test.WithWorldTelemetry("otlp"), test.WithWorldServerLimiter(cfg), test.WithWorldGRPC())
+	conn := test.RequireGRPCConn(t, world)
+	t.Cleanup(func() {
+		require.NoError(t, conn.Close())
+	})
+
+	client := v1.NewGreeterServiceClient(conn)
+	req := &v1.SayHelloRequest{Name: "test"}
+	header := grpcmeta.Map{}
+	_, err := client.SayHello(t.Context(), req, grpc.Header(&header))
+	require.NoError(t, err)
+	require.Equal(t, []string{`"default";q=1;w=60`}, header.Get(grpc.RateLimitPolicyKey))
+
+	_, err = client.SayHello(t.Context(), req)
+	require.Equal(t, codes.ResourceExhausted, status.Code(err))
+	requireRetryInfo(t, err, time.Minute)
+
+	require.NoError(t, sayStreamHello(t, client))
+	err = sayStreamHello(t, client)
+	require.Equal(t, codes.ResourceExhausted, status.Code(err))
+	requireRetryInfo(t, err, time.Hour)
 }
 
 func TestServerLimiterStreamHeader(t *testing.T) {
@@ -87,7 +116,7 @@ func TestServerLimiterStreamHeader(t *testing.T) {
 	require.Equal(t, codes.ResourceExhausted, status.Code(err))
 	require.NotEmpty(t, rejected.Header.Get(grpc.RateLimitKey))
 	require.NotEmpty(t, rejected.Header.Get(grpc.RateLimitPolicyKey))
-	requireRetryInfo(t, err)
+	requireRetryInfo(t, err, time.Second)
 }
 
 func TestServerLimiterStreamHeaderNotDuplicated(t *testing.T) {
@@ -372,7 +401,7 @@ func TestClientClosedLimiterStreamRecv(t *testing.T) {
 	require.Equal(t, codes.Internal, status.Code(err))
 }
 
-func requireRetryInfo(t *testing.T, err error) {
+func requireRetryInfo(t *testing.T, err error, interval time.Duration) {
 	t.Helper()
 
 	s, ok := status.FromError(err)
@@ -388,10 +417,10 @@ func requireRetryInfo(t *testing.T, err error) {
 	require.NotNil(t, info)
 
 	// The delay must derive from the decision reset window, so it is positive and
-	// no larger than the configured limiter interval (1s in these tests).
+	// no larger than the configured limiter interval.
 	delay := info.GetRetryDelay().AsDuration()
 	require.Positive(t, delay)
-	require.LessOrEqual(t, delay, time.Second.Duration())
+	require.LessOrEqual(t, delay, interval.Duration())
 }
 
 func sayStreamHello(t *testing.T, client v1.GreeterServiceClient) error {

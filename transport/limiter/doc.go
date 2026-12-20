@@ -45,6 +45,13 @@
 // coarse development or service-to-service convenience key, not as a public-edge
 // abuse-control identity.
 //
+// # Per-path quotas
+//
+// [Config.Paths] matches [meta.ServiceMethod] exactly. Each match selects one
+// independent quota with its own key cap and overflow bucket. [PathConfig]
+// inherits omitted settings from the default quota. Only unmatched requests
+// consume the default quota.
+//
 // # In-memory behavior and lifecycle
 //
 // The limiter uses an in-memory store. Limits are enforced per process and are not shared across replicas.
@@ -60,7 +67,7 @@
 // layers can enforce limits consistently across replicas and before requests
 // spend application CPU.
 //
-// When constructed via [NewLimiter], the underlying store is closed on application shutdown via a go-signal
+// When constructed via [NewLimiter], all stores are closed on application shutdown via a go-signal
 // lifecycle hook.
 //
 // Start with [Config], [KeyMap]/[NewKeyMap], and [NewLimiter].

@@ -19,6 +19,14 @@ import (
 func TestConfigRejectsNegativeInterval(t *testing.T) {
 	cfg := &limiter.Config{Interval: -time.Second}
 	require.Error(t, test.Validator.Struct(cfg))
+
+	cfg = &limiter.Config{Paths: map[string]limiter.PathConfig{"GET /users": {Interval: new(-time.Second)}}}
+	require.Error(t, test.Validator.Struct(cfg))
+}
+
+func TestConfigRejectsEmptyPath(t *testing.T) {
+	cfg := &limiter.Config{Paths: map[string]limiter.PathConfig{strings.Empty: {}}}
+	require.Error(t, test.Validator.Struct(cfg))
 }
 
 func TestConfigGetMaxKeys(t *testing.T) {
@@ -37,6 +45,19 @@ func TestConfigGetMaxKeys(t *testing.T) {
 			require.Equal(t, tt.want, tt.cfg.GetMaxKeys())
 		})
 	}
+}
+
+func TestPathConfigResolve(t *testing.T) {
+	cfg := test.NewLimiterConfig("user-agent", "1m", 10)
+	cfg.MaxKeys = 128
+	cfg.Paths = map[string]limiter.PathConfig{
+		"POST /users": {Kind: "user-id", Tokens: new(uint64(0))},
+	}
+
+	resolved := cfg.Paths["POST /users"].Resolve(cfg)
+	require.Equal(t, &limiter.Config{Kind: "user-id", Interval: time.Minute, MaxKeys: 128}, resolved)
+	require.Equal(t, "user-agent", cfg.Kind)
+	require.Equal(t, uint64(10), cfg.Tokens)
 }
 
 func TestLimiterAllowsRequestsWithinQuota(t *testing.T) {
@@ -59,6 +80,91 @@ func TestNewLimiterRejectsTooLargeInterval(t *testing.T) {
 	lim, err := limiter.NewLimiter(lc, m, config)
 	require.Nil(t, lim)
 	require.ErrorIs(t, err, limiter.ErrIntervalTooLarge)
+}
+
+func TestNewLimiterRejectsInvalidPathSettings(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		path limiter.PathConfig
+		want error
+	}{
+		{name: "unknown kind", path: limiter.PathConfig{Kind: "unknown"}, want: limiter.ErrMissingKey},
+		{name: "interval too large", path: limiter.PathConfig{Interval: new(time.Duration(math.MaxInt64))}, want: limiter.ErrIntervalTooLarge},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := test.NewLimiterConfig("user-id", "1m", 10)
+			cfg.Paths = map[string]limiter.PathConfig{"POST /users": tt.path}
+
+			lim, err := limiter.NewLimiter(signaltest.NewLifecycle(t), limiter.NewKeyMap(), cfg)
+			require.Nil(t, lim)
+			require.ErrorIs(t, err, tt.want)
+			require.ErrorContains(t, err, "POST /users")
+		})
+	}
+}
+
+func TestTakeDecisionUsesIndependentPathQuotas(t *testing.T) {
+	cfg := test.NewLimiterConfig("user-agent", "1m", 1)
+	cfg.MaxKeys = 1
+	cfg.Paths = map[string]limiter.PathConfig{
+		"GET /users":  {Kind: "user-id"},
+		"POST /users": {Kind: "user-id", MaxKeys: new(uint64(0))},
+	}
+	lim, err := limiter.NewLimiter(signaltest.NewLifecycle(t), limiter.NewKeyMap(), cfg)
+	require.NoError(t, err)
+	defer func() {
+		require.NoError(t, lim.Close(t.Context()))
+	}()
+
+	for _, tt := range []struct {
+		name    string
+		path    string
+		user    string
+		allowed bool
+	}{
+		{name: "first user", path: "GET /users", user: "one", allowed: true},
+		{name: "same user exhausted", path: "GET /users", user: "one"},
+		{name: "second user gets overflow", path: "GET /users", user: "two", allowed: true},
+		{name: "inherited cap shares overflow", path: "GET /users", user: "three"},
+		{name: "other method has its own quota", path: "POST /users", user: "one", allowed: true},
+		{name: "other method admits second user", path: "POST /users", user: "two", allowed: true},
+		{name: "zero cap restores default", path: "POST /users", user: "three", allowed: true},
+		{name: "unmatched path has full quota", path: "GET /users/export", user: "one", allowed: true},
+		{name: "unmatched paths share agent quota", path: "GET /reports", user: "two"},
+	} {
+		ctx := meta.WithAttributes(t.Context(),
+			meta.WithServiceMethod(meta.Ignored(tt.path)),
+			meta.WithUserID(meta.String(tt.user)),
+			meta.WithUserAgent(meta.String("agent")),
+		)
+		decision, err := lim.TakeDecision(ctx)
+		require.NoError(t, err, tt.name)
+		require.Equal(t, tt.allowed, decision.Allowed(), tt.name)
+		require.Equal(t, `"default";q=1;w=60`, decision.PolicyHeader(), tt.name)
+	}
+}
+
+func TestTakeDecisionDistinguishesOmittedAndZeroPathSettings(t *testing.T) {
+	cfg := test.NewLimiterConfig("user-agent", "1m", 10)
+	cfg.Paths = map[string]limiter.PathConfig{
+		"GET /users":  {},
+		"POST /users": {Tokens: new(uint64(0)), Interval: new(time.Duration(0))},
+	}
+	lim, err := limiter.NewLimiter(signaltest.NewLifecycle(t), limiter.NewKeyMap(), cfg)
+	require.NoError(t, err)
+	defer func() {
+		require.NoError(t, lim.Close(t.Context()))
+	}()
+
+	ctx := meta.WithAttributes(t.Context(), meta.WithServiceMethod(meta.Ignored("GET /users")))
+	decision, err := lim.TakeDecision(ctx)
+	require.NoError(t, err)
+	require.Equal(t, `"default";q=10;w=60`, decision.PolicyHeader())
+
+	ctx = meta.WithAttributes(t.Context(), meta.WithServiceMethod(meta.Ignored("POST /users")))
+	decision, err = lim.TakeDecision(ctx)
+	require.NoError(t, err)
+	require.Equal(t, `"default";q=1;w=1`, decision.PolicyHeader())
 }
 
 func TestTakeRejectsRequestsBeyondQuota(t *testing.T) {
@@ -372,6 +478,7 @@ func TestLifecycleStopsLimiter(t *testing.T) {
 	lc := signaltest.NewLifecycle(t)
 	m := limiter.KeyMap{"user-agent": meta.UserAgent}
 	config := &limiter.Config{Kind: "user-agent", Tokens: 1, Interval: time.Second}
+	config.Paths = map[string]limiter.PathConfig{"GET /users": {}}
 
 	limiter, err := limiter.NewLimiter(lc, m, config)
 	require.NoError(t, err)
@@ -381,6 +488,10 @@ func TestLifecycleStopsLimiter(t *testing.T) {
 	lc.RequireStop()
 
 	_, _, err = limiter.Take(t.Context())
+	require.Error(t, err)
+
+	ctx := meta.WithAttributes(t.Context(), meta.WithServiceMethod(meta.Ignored("GET /users")))
+	_, _, err = limiter.Take(ctx)
 	require.Error(t, err)
 }
 
