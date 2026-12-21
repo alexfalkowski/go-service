@@ -154,6 +154,13 @@ func TestOpaqueTokenAuthentication(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, tt.status, res.StatusCode)
 			require.Equal(t, tt.body, body)
+
+			challenges := res.Header.Values("WWW-Authenticate")
+			if tt.status == http.StatusUnauthorized {
+				require.Equal(t, []string{"Bearer"}, challenges)
+			} else {
+				require.Empty(t, challenges)
+			}
 		})
 	}
 }

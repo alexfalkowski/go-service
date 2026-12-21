@@ -85,7 +85,7 @@ type Handler struct {
 // the service. Use access control to restrict which routes an opaque token's subject may invoke.
 //
 // Behavior:
-//   - If verification fails, it writes an HTTP 401 error response and does not call next.
+//   - If verification fails, it returns HTTP 401 with a WWW-Authenticate: Bearer challenge and does not call next.
 //   - If verification succeeds, it stores the verified subject as the user id in the request context and calls next.
 //
 // Callers should only install this handler when verifier is non-nil.
@@ -100,6 +100,7 @@ func (h *Handler) ServeHTTP(res http.ResponseWriter, req *http.Request, next htt
 
 	sub, err := h.verifier.Verify(strings.Bytes(auth), audience(req))
 	if err != nil {
+		res.Header().Set(http.WWWAuthenticateKey, header.BearerAuthorization)
 		_ = status.WriteError(req.Context(), res, status.UnauthorizedError(err))
 		return
 	}
@@ -124,8 +125,8 @@ type AccessHandler struct {
 // ServeHTTP checks the verified user id against the configured access policy.
 //
 // Registered operation paths (health/metrics/etc.) and registered unauthenticated routes bypass access
-// control. For application paths, a missing verified user id is treated as unauthenticated, a policy denial
-// is written as HTTP 403, and policy evaluation errors are written as HTTP 500.
+// control. On protected routes, a missing verified user id returns HTTP 401 with a WWW-Authenticate: Bearer
+// challenge. Policy denials return HTTP 403 and policy evaluation errors return HTTP 500.
 func (h *AccessHandler) ServeHTTP(res http.ResponseWriter, req *http.Request, next http.HandlerFunc) {
 	if h.routePolicy.IsOperation(req) || h.routePolicy.IsUnauthenticated(req) {
 		next(res, req)
@@ -134,6 +135,7 @@ func (h *AccessHandler) ServeHTTP(res http.ResponseWriter, req *http.Request, ne
 
 	ctx := req.Context()
 	if meta.UserID(ctx).IsEmpty() {
+		res.Header().Set(http.WWWAuthenticateKey, header.BearerAuthorization)
 		_ = status.WriteError(req.Context(), res, status.UnauthorizedError(header.ErrInvalidAuthorization))
 		return
 	}
