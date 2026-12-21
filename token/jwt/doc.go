@@ -7,7 +7,7 @@
 // # Algorithms and keys
 //
 // Tokens are signed using Ed25519 with the JWT "EdDSA" signing method
-// ([github.com/golang-jwt/jwt/v4.SigningMethodEdDSA]). The implementation expects:
+// ([SigningMethodEdDSA]). The implementation expects:
 //
 //   - an active key id for issuance, and
 //   - a named Ed25519 key set for issuance and validation.
@@ -18,7 +18,7 @@
 //
 // # Claims and headers
 //
-// Tokens use standard registered claims ([github.com/golang-jwt/jwt/v4.RegisteredClaims]). Issued tokens set:
+// Tokens use standard registered claims ([RegisteredClaims]). Issued tokens set:
 //
 //   - iss (issuer): from [Config.Issuer]
 //   - aud (audience): from the Generate aud argument
@@ -52,7 +52,7 @@
 //   - The signature algorithm is EdDSA.
 //   - The "kid" header exists and selects a configured verification key.
 //   - The issuer claim matches the configured Issuer.
-//   - The audience claim contains the expected audience.
+//   - The audience claim contains the expected non-empty audience.
 //   - Registered claim time validity (exp/nbf/iat) using [Config.Leeway] as
 //     optional clock-skew tolerance.
 //   - The signed lifetime from iat to exp does not exceed [Config.Expiration].
@@ -63,7 +63,7 @@
 // On failures, this package may return sentinel errors from token/errors for common
 // classes of validation issues (for example ErrInvalidAlgorithm, ErrInvalidKeyID,
 // ErrInvalidIssuer, ErrInvalidAudience). Other failures may be returned as-is from
-// the upstream [github.com/golang-jwt/jwt/v4] parser/validator.
+// the upstream [github.com/golang-jwt/jwt/v5] parser/validator.
 //
 // Note: Error wrapping and exact error values for parse/validation failures that are
 // not explicitly mapped to token/errors are governed by the upstream JWT library.

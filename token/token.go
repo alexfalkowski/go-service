@@ -120,7 +120,7 @@ func invalidMatch(err error) error {
 		return errors.Join(token.ErrInvalidMatch, err)
 	}
 
-	if isPasetoRuleError(err) || isJWTValidationError(err) {
+	if isPasetoRuleError(err) || errors.Is(err, jwt.ErrTokenUnverifiable) {
 		return err
 	}
 
@@ -146,9 +146,4 @@ func isInvalidMatch(err error) bool {
 
 func isPasetoRuleError(err error) bool {
 	return errors.Is(err, paseto.RuleError{})
-}
-
-func isJWTValidationError(err error) bool {
-	var validation *jwt.ValidationError
-	return errors.As(err, &validation)
 }

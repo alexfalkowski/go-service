@@ -11,7 +11,8 @@ type Config struct {
 	//   - "file:/path/to/key" to read from a file, or
 	//   - any other value treated as a literal.
 	//
-	// The resolved key bytes are used as the HMAC secret. Choose a high-entropy key and keep it private.
+	// The signer uses the resolved bytes verbatim. Supply at least [MinKeySize] bytes
+	// of high-entropy key material and keep it private.
 	Key string `yaml:"key,omitempty" json:"key,omitempty" toml:"key,omitempty"`
 }
 

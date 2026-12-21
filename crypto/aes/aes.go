@@ -73,6 +73,9 @@ type Cipher struct {
 // The returned slice includes the GCM authentication tag as produced by [cipher.AEAD.Seal].
 // msg.Meta is authenticated as AES-GCM associated data and must be supplied unchanged to Decrypt.
 //
+// Rotate the key before 2^32 encryptions across all processes and restarts that share it.
+// Callers must track this limit because each encryption uses a random 96-bit nonce.
+//
 // Errors are returned if plaintext exceeds AES-GCM's per-nonce maximum or nonce generation fails.
 func (c *Cipher) Encrypt(msg message.Message) ([]byte, error) {
 	if int64(len(msg.Data)) > maxGCMPlaintextSize {

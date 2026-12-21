@@ -4,10 +4,11 @@ import (
 	"github.com/alexfalkowski/go-service/v3/crypto/pem"
 	"github.com/alexfalkowski/go-service/v3/id"
 	"github.com/alexfalkowski/go-service/v3/os"
+	"github.com/alexfalkowski/go-service/v3/slices"
 	"github.com/alexfalkowski/go-service/v3/strings"
 	"github.com/alexfalkowski/go-service/v3/time"
 	"github.com/alexfalkowski/go-service/v3/token/errors"
-	"github.com/golang-jwt/jwt/v4"
+	"github.com/golang-jwt/jwt/v5"
 )
 
 // Claims aliases the upstream JWT claims interface.
@@ -44,7 +45,7 @@ func NewToken(cfg *Config, fs *os.FS, gen id.Generator) *Token {
 
 // Token generates and verifies JWTs signed using Ed25519 (EdDSA).
 //
-// Issued tokens use standard registered claims ([github.com/golang-jwt/jwt/v4.RegisteredClaims]) and include a
+// Issued tokens use standard registered claims ([RegisteredClaims]) and include a
 // "kid" header to bind the token to a configured key identity.
 //
 // Missing generation or verification dependencies are reported as [github.com/alexfalkowski/go-service/v3/token/errors.ErrInvalidConfig].
@@ -106,7 +107,7 @@ func (t *Token) Generate(aud, sub string) (string, error) {
 //   - The token's signature algorithm is EdDSA (Ed25519).
 //   - The JWT header "kid" exists, is non-empty, and selects a configured verification key.
 //   - The issuer claim ("iss") matches cfg.Issuer.
-//   - The audience claim ("aud") contains the expected aud.
+//   - The audience claim ("aud") contains the expected non-empty audience.
 //   - Registered claim time validity with cfg.Leeway clock-skew tolerance (exp/nbf/iat).
 //   - The signed lifetime (exp - iat) does not exceed cfg.Expiration.
 //
@@ -127,11 +128,11 @@ func (t *Token) Verify(token, aud string) (string, error) {
 		return strings.Empty, err
 	}
 
-	if !claims.VerifyIssuer(t.cfg.Issuer, true) {
+	if claims.Issuer != t.cfg.Issuer {
 		return strings.Empty, errors.ErrInvalidIssuer
 	}
 
-	if !claims.VerifyAudience(aud, true) {
+	if strings.IsEmpty(aud) || !slices.Contains(claims.Audience, aud) {
 		return strings.Empty, errors.ErrInvalidAudience
 	}
 

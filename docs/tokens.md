@@ -107,6 +107,7 @@ transport:
 Important behavior:
 
 - JWT generation signs with `jwt.key`; verification requires the token `kid` header to select an entry in `jwt.keys`.
+- Verification requires the configured issuer and a non-empty expected audience matching one of the token's audiences.
 - `exp` is parsed as a Go duration string; invalid values can fail fast.
 - `leeway` is optional clock-skew tolerance for verification; keep it small because it extends acceptance around `iat`/`nbf` and `exp`.
 
@@ -115,6 +116,19 @@ Important behavior:
 
 All token `exp` and non-zero `leeway` values are Go duration strings and must be positive whole-second durations. Values such
 as `1s`, `15m`, and `24h` validate; sub-second values such as `500ms` do not.
+
+### Upgrading JWT callers
+
+`token/jwt` now exposes the [golang-jwt v5](https://github.com/golang-jwt/jwt/blob/main/MIGRATION_GUIDE.md)
+claims and signing method types. Update direct v4 imports and any custom
+implementations of those interfaces. Existing EdDSA tokens and key configuration
+keep the same format.
+
+The `jwt.ValidationError` alias has been removed. Use `errors.Is` with
+`jwt.ErrTokenMalformed`, `jwt.ErrTokenSignatureInvalid`, or
+`jwt.ErrTokenUnverifiable` to classify parser and verification errors.
+The `token` facade still reports malformed tokens and bad signatures as
+`token/errors.ErrInvalidMatch`.
 
 ## Paseto
 

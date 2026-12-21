@@ -76,6 +76,16 @@ func TestTokenGeneratesAndVerifiesValidToken(t *testing.T) {
 	sub, err := token.Verify(tkn, "hello")
 	require.NoError(t, err)
 	require.Equal(t, test.UserID.String(), sub)
+
+	t.Run("multiple audiences", func(t *testing.T) {
+		tkn := signedJWT(t, cfg.JWT, nil, func(claims *jwt.RegisteredClaims) {
+			claims.Audience = []string{"other", "hello"}
+		})
+
+		sub, err := token.Verify(tkn, "hello")
+		require.NoError(t, err)
+		require.Equal(t, test.UserID.String(), sub)
+	})
 }
 
 func TestVerifyWithLeeway(t *testing.T) {
@@ -145,25 +155,48 @@ func TestTokenRejectsInvalidToken(t *testing.T) {
 	token := jwt.NewToken(cfg.JWT, test.FS, gen)
 
 	tests := []struct {
-		name  string
-		value string
+		name    string
+		value   string
+		wantErr error
 	}{
 		{
-			name:  "malformed token",
-			value: "invalid",
+			name:    "malformed token",
+			value:   "invalid",
+			wantErr: jwt.ErrTokenMalformed,
 		},
 		{
-			name:  "unexpected signing method",
-			value: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c",
+			name:    "unexpected signing method",
+			value:   "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c",
+			wantErr: errors.ErrInvalidAlgorithm,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := token.Verify(tt.value, "hello")
-			require.Error(t, err)
+			sub, err := token.Verify(tt.value, "hello")
+			require.Empty(t, sub)
+			require.ErrorIs(t, err, tt.wantErr)
 		})
 	}
+
+	t.Run("missing audience", func(t *testing.T) {
+		tkn := signedJWT(t, cfg.JWT, nil, func(claims *jwt.RegisteredClaims) {
+			claims.Audience = nil
+		})
+
+		sub, err := token.Verify(tkn, "hello")
+		require.Empty(t, sub)
+		require.ErrorIs(t, err, errors.ErrInvalidAudience)
+	})
+
+	t.Run("empty audience", func(t *testing.T) {
+		tkn, err := token.Generate("", test.UserID.String())
+		require.NoError(t, err)
+
+		sub, err := token.Verify(tkn, "")
+		require.Empty(t, sub)
+		require.ErrorIs(t, err, errors.ErrInvalidAudience)
+	})
 
 	t.Run("invalid audience", func(t *testing.T) {
 		tkn, err := token.Generate("hello", test.UserID.String())

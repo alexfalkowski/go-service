@@ -15,8 +15,14 @@ func TestGeneratorGeneratesKeyOrReturnsEntropyError(t *testing.T) {
 	gen := hmac.NewGenerator(rand.NewGenerator(rand.NewReader()))
 	key, err := gen.Generate()
 	require.NoError(t, err)
-	require.NotEmpty(t, key)
-	require.Len(t, key, 32)
+	require.Len(t, key, 64)
+	for _, r := range key {
+		require.Contains(t, "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz", string(r))
+	}
+
+	signer, err := hmac.NewSigner(test.FS, &hmac.Config{Key: key})
+	require.NoError(t, err)
+	require.NotNil(t, signer)
 
 	gen = hmac.NewGenerator(rand.NewGenerator(&test.ErrReaderCloser{}))
 	key, err = gen.Generate()
@@ -36,7 +42,7 @@ func TestNewSignerSignsAndVerifiesOrDisablesWhenUnconfigured(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, signer)
 
-	signer, err = hmac.NewSigner(test.FS, test.NewHMAC())
+	signer, err = hmac.NewSigner(test.FS, &hmac.Config{Key: strings.Repeat("x", 32)})
 	require.NoError(t, err)
 
 	mac, err := signer.Sign(strings.Bytes("test"))
@@ -49,8 +55,9 @@ func TestNewSignerSignsAndVerifiesOrDisablesWhenUnconfigured(t *testing.T) {
 	require.Nil(t, signer)
 }
 
-func TestNewSignerRejectsMissingKey(t *testing.T) {
+func TestNewSignerRejectsInvalidKeys(t *testing.T) {
 	t.Setenv("HMAC_EMPTY", "")
+	t.Setenv("HMAC_SHORT", strings.Repeat("x", 31))
 
 	tests := []struct {
 		name        string
@@ -60,6 +67,7 @@ func TestNewSignerRejectsMissingKey(t *testing.T) {
 	}{
 		{name: "missing key", config: &hmac.Config{}, wantErr: errors.ErrMissingKey},
 		{name: "empty key source", config: &hmac.Config{Key: "env:HMAC_EMPTY"}, wantErr: errors.ErrMissingKey},
+		{name: "short key source", config: &hmac.Config{Key: "env:HMAC_SHORT"}, wantErr: errors.ErrInvalidKeySize},
 		{name: "missing key source", config: &hmac.Config{Key: "env:HMAC_MISSING"}, errContains: "env:HMAC_MISSING"},
 	}
 

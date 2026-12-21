@@ -9,8 +9,13 @@ import (
 	"github.com/alexfalkowski/go-service/v3/strings"
 )
 
-// Size is the HMAC-SHA-512 signature size in bytes.
-const Size = sha512.Size
+const (
+	// Size is the HMAC-SHA-512 signature size in bytes.
+	Size = sha512.Size
+
+	// MinKeySize is the minimum key length in bytes accepted by [NewSigner].
+	MinKeySize = 32
+)
 
 // NewSigner constructs an HMAC-SHA-512 Signer when configuration is enabled.
 //
@@ -19,7 +24,8 @@ const Size = sha512.Size
 // Enabled behavior: NewSigner resolves the HMAC key material via cfg.GetKey(fs) and returns a Signer
 // configured to use HMAC-SHA-512 for signing and verification.
 //
-// Any error returned by cfg.GetKey is returned to the caller.
+// NewSigner returns [crypto.ErrMissingKey] for an empty key and [crypto.ErrInvalidKeySize]
+// for a non-empty key shorter than [MinKeySize]. It propagates key source errors.
 func NewSigner(fs *os.FS, cfg *Config) (*Signer, error) {
 	if !cfg.IsEnabled() {
 		return nil, nil
@@ -34,6 +40,9 @@ func NewSigner(fs *os.FS, cfg *Config) (*Signer, error) {
 	}
 	if len(k) == 0 {
 		return nil, crypto.ErrMissingKey
+	}
+	if len(k) < MinKeySize {
+		return nil, crypto.ErrInvalidKeySize
 	}
 
 	return &Signer{key: k}, nil
