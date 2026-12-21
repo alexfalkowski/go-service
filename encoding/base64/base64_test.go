@@ -81,3 +81,35 @@ func TestEncodedLenUsesStandardPadding(t *testing.T) {
 		})
 	}
 }
+
+func TestRawURLEncodingUsesUnpaddedBase64URL(t *testing.T) {
+	t.Parallel()
+
+	src := []byte{0xfb, 0xff}
+	encoded := base64.EncodeRawURL(src)
+	require.Equal(t, "-_8", encoded)
+
+	var dst [2]byte
+	require.NoError(t, base64.DecodeRawURL(dst[:], encoded))
+	require.Equal(t, src, dst[:])
+}
+
+func TestDecodeRawURLRequiresExactSize(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name    string
+		encoded string
+		size    int
+	}{
+		{name: "destination too small", encoded: "-_8", size: 1},
+		{name: "destination too large", encoded: "-w", size: 2},
+		{name: "newline in place of a character", encoded: "-w\n", size: 2},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			require.ErrorIs(t, base64.DecodeRawURL(make([]byte, tt.size), tt.encoded), base64.ErrInvalidDecodedSize)
+		})
+	}
+}

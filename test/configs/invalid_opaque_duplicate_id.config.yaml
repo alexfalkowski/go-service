@@ -1,0 +1,9 @@
+transport:
+  opaque:
+    tokens:
+      - id: reports
+        subject: service:reporting
+        hash: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+      - id: reports
+        subject: service:reporting
+        hash: "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"

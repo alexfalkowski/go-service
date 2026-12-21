@@ -9,6 +9,67 @@ Supported token `kind` values:
 - `jwt`
 - `paseto`
 
+## Opaque integration tokens
+
+Use `token/opaque` to provision a reusable credential for an integration.
+An offline Go tool can issue a token for the service `example` and the public
+token ID `reports`.
+
+```go
+generator := rand.NewGenerator(rand.NewReader()) // go-service/v3/crypto/rand
+bearer, digest, err := opaque.Generate("example", "reports", generator)
+```
+
+Give the caller `bearer`, which has the form `example_reports_<secret>`, through
+a secure channel. Store `digest` in `hash`. Keep the bearer value out of
+configuration, Git, logs, and telemetry. Use TLS wherever a bearer credential
+is sent. The target name must match the server's `SERVICE_NAME`, or its
+executable name when `SERVICE_NAME` is unset. Use characters allowed inside an
+[RFC 6750 bearer token](https://datatracker.ietf.org/doc/html/rfc6750#section-2.1)
+for the service name and ID. Choose an underscore-free ID so the verifier can
+locate the secret.
+
+Add the records directly to `transport.opaque.tokens`. Each record
+contains a public ID, a subject, the hex-encoded SHA-256 digest of the complete
+token, and an optional expiry. The normal configuration decoder reads these
+records from YAML, JSON, HJSON, or TOML.
+
+Store `expires_at` in UTC as an RFC 3339 timestamp ending in `Z` so every
+instance uses the same deadline. The decoder may accept a timestamp without
+a time zone and interpret it using the host's local time.
+
+```yaml
+transport:
+  opaque:
+    tokens:
+      - id: reports
+        subject: service:reporting
+        hash: "<digest returned by opaque.Generate>"
+        expires_at: "2027-12-31T23:59:59Z"
+```
+
+Restrict who can change these records. The configured subject is the verified
+identity and can serve as the Casbin `sub`. Startup rejects missing or duplicate
+IDs, IDs containing underscores, blank subjects, invalid digests, and expiries
+the decoder cannot parse. Omit `opaque` to disable verification or use
+`tokens: []` to accept no tokens.
+
+The standard server bundle calls `cfg.Tokens.Validate()` at startup and makes
+`*opaque.Verifier` available for injection. If you construct a verifier directly,
+call `cfg.Tokens.Validate()` and check the error before `opaque.NewVerifier(cfg, name)`.
+Its `Verify` method checks service scope and expiry and returns the registry
+subject. It accepts an audience argument for the shared `token.Verifier`
+interface and ignores that argument. Application code must explicitly use the
+verifier to authenticate callers. HTTP and gRPC continue using their configured
+signed token kinds.
+
+To rotate a token, add a new ID and digest with the same subject, restart every
+instance, and deliver the new bearer token to the caller. Once the caller has
+switched, remove the old ID and restart every instance again. Each instance
+keeps the registry it loaded at startup. A token stops verifying at its expiry.
+Changing the service name invalidates previously issued tokens and requires
+issuing replacements for the new name.
+
 ## Access control (Casbin)
 
 Access control is configured once at the transport level and shared by all

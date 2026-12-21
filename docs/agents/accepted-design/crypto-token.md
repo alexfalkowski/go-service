@@ -35,6 +35,12 @@ and carry the same mandatory weight.
   administrator-supplied policy can be skipped. Report only concrete bugs such
   as valid rows being altered or dropped, ignored explicit validation, or a
   public API promise of strict policy-row validation.
+- Opaque integration tokens are issued offline for an explicit target service
+  name. The normal service configuration supplies typed digest records under
+  `transport.opaque.tokens`. The decoder parses digests and expiries once at
+  startup. Config projection validates the list. The verifier checks expiry on each call.
+  Changes require restarting every instance. See
+  [Opaque integration tokens](../../tokens.md#opaque-integration-tokens).
 - JWT verification requires both the expected algorithm and a `kid` header.
 - JWT and PASETO token key material is intentionally loaded and checked
   by the runtime `Generate` and `Verify` paths. Do not flag missing startup

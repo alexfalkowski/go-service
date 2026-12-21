@@ -12,6 +12,7 @@ import (
 	"github.com/alexfalkowski/go-service/v3/os"
 	"github.com/alexfalkowski/go-service/v3/strings"
 	"github.com/alexfalkowski/go-service/v3/time"
+	"github.com/alexfalkowski/go-service/v3/token/opaque"
 	"github.com/alexfalkowski/go-service/v3/transport/limiter"
 	"github.com/stretchr/testify/require"
 )
@@ -351,6 +352,14 @@ func verifyConfig(t *testing.T, cfg *config.Config) {
 	verifyTimeConfig(t, cfg)
 	verifyGRPCConfig(t, cfg)
 	verifyHTTPConfig(t, cfg)
+
+	require.NotNil(t, cfg.Transport.Opaque)
+	require.Equal(t, opaque.Tokens{{
+		ID:        "reports",
+		Subject:   "service:reporting",
+		Hash:      opaque.Digest(strings.Repeat("\xdd", 32)),
+		ExpiresAt: new(time.Date(2030, time.January, 1, 0, 0, 0, 0, time.UTC)),
+	}}, cfg.Transport.Opaque.Tokens)
 }
 
 func verifyDebugConfig(t *testing.T, cfg *config.Config) {

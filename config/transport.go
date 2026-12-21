@@ -2,6 +2,7 @@ package config
 
 import (
 	"github.com/alexfalkowski/go-service/v3/token/access"
+	"github.com/alexfalkowski/go-service/v3/token/opaque"
 	"github.com/alexfalkowski/go-service/v3/transport/grpc"
 	"github.com/alexfalkowski/go-service/v3/transport/http"
 )
@@ -25,4 +26,16 @@ func accessConfig(cfg *Config) *access.Config {
 		return cfg.Transport.Access
 	}
 	return nil
+}
+
+func opaqueConfig(cfg *Config) (*opaque.Config, error) {
+	if !cfg.Transport.IsEnabled() || !cfg.Transport.Opaque.IsEnabled() {
+		return nil, nil
+	}
+
+	c := cfg.Transport.Opaque
+	if err := c.Tokens.Validate(); err != nil {
+		return nil, err
+	}
+	return c, nil
 }
