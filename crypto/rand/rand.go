@@ -11,7 +11,11 @@ import (
 	"github.com/alexfalkowski/go-service/v3/strings"
 )
 
-const alphanumeric = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+const (
+	uppercase = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+	base32    = uppercase + "234567"
+	base62    = "0123456789" + uppercase + "abcdefghijklmnopqrstuvwxyz"
+)
 
 // ErrInvalidSize is returned when a random value size is negative.
 var ErrInvalidSize = errors.New("rand: invalid size")
@@ -77,6 +81,23 @@ func (g *Generator) GenerateBytes(size int) ([]byte, error) {
 	return data, nil
 }
 
+// Text returns 26 random characters from the RFC 4648 base32 alphabet.
+//
+// It follows [crypto/rand.Text] and returns any error from the generator's reader.
+func (g *Generator) Text() (string, error) {
+	data, err := g.GenerateBytes(26)
+	if err != nil {
+		return strings.Empty, err
+	}
+
+	// Each byte supplies five independent bits, for 130 bits in total.
+	for i, b := range data {
+		data[i] = base32[b%32]
+	}
+
+	return bytes.String(data), nil
+}
+
 // GenerateText returns a cryptographically random string of length size.
 //
 // Characters are drawn from the package's alphanumeric set, making this helper
@@ -88,7 +109,7 @@ func (g *Generator) GenerateText(size int) (string, error) {
 	}
 
 	data := make([]byte, size)
-	length := int64(len(alphanumeric))
+	length := int64(len(base62))
 
 	for i := range size {
 		num, err := rand.Int(g.reader, big.NewInt(length))
@@ -96,7 +117,7 @@ func (g *Generator) GenerateText(size int) (string, error) {
 			return strings.Empty, err
 		}
 
-		data[i] = alphanumeric[num.Int64()]
+		data[i] = base62[num.Int64()]
 	}
 
 	return bytes.String(data), nil

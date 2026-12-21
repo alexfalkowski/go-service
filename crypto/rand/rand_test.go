@@ -21,6 +21,17 @@ func TestGeneratorGeneratesRequestedBytesAndText(t *testing.T) {
 	require.Len(t, text, 32)
 }
 
+func TestTextUsesBase32Alphabet(t *testing.T) {
+	gen := rand.NewGenerator(&shortReader{data: []byte{
+		0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12,
+		13, 14, 15, 16, 17, 18, 25, 26, 27, 28, 29, 30, 255,
+	}, size: 2})
+
+	text, err := gen.Text()
+	require.NoError(t, err)
+	require.Equal(t, "ABCDEFGHIJKLMNOPQRSZ234567", text)
+}
+
 func TestGenerateTextUsesAlphanumericAlphabet(t *testing.T) {
 	gen := rand.NewGenerator(rand.NewReader())
 
@@ -61,6 +72,14 @@ func TestGeneratorPropagatesEntropyErrors(t *testing.T) {
 
 		_, err := gen.GenerateText(5)
 		require.Error(t, err)
+	})
+
+	t.Run("base32 text", func(t *testing.T) {
+		gen := rand.NewGenerator(&test.ErrReaderCloser{})
+
+		text, err := gen.Text()
+		require.ErrorIs(t, err, test.ErrFailed)
+		require.Empty(t, text)
 	})
 }
 

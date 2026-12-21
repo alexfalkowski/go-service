@@ -203,6 +203,20 @@ func TestRejectsInvalidMatchClassification(t *testing.T) {
 	}
 }
 
+func TestVerifyPreservesJWTKeyError(t *testing.T) {
+	cfg := test.NewToken("jwt")
+	cfg.JWT.Keys.Get(cfg.JWT.Key).Public = ""
+	tkn := token.NewToken(cfg, test.FS, uuid.NewGenerator())
+
+	raw, err := tkn.Generate("hello", test.UserID.String())
+	require.NoError(t, err)
+
+	sub, err := tkn.Verify(raw, "hello")
+	require.Empty(t, sub)
+	require.ErrorIs(t, err, jwt.ErrTokenUnverifiable)
+	require.NotErrorIs(t, err, errors.ErrInvalidMatch)
+}
+
 func TestVerifyRedactsPasetoTokenError(t *testing.T) {
 	cfg := test.NewToken("paseto")
 	tkn := token.NewToken(cfg, test.FS, uuid.NewGenerator())
