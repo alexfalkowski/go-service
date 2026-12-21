@@ -22,6 +22,10 @@ crypto:
     private: file:../test/secrets/rsa_private
 feature:
   endpoint: localhost:9000
+  token:
+    kind: opaque
+    opaque:
+      bearer: env:FEATURE_TOKEN
   breaker:
     max_requests: 2
     interval: 15s
@@ -104,12 +108,6 @@ transport:
   access:
     model: file:../test/configs/rbac.conf
     policy: file:../test/configs/rbac.csv
-  opaque:
-    tokens:
-      - id: reports
-        subject: service:reporting
-        hash: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
-        expires_at: "2030-01-01T00:00:00Z"
   http:
     address: tcp://localhost:11000
     max_receive_size: 2MB
@@ -129,6 +127,12 @@ transport:
     timeout: 10s
     token:
       kind: "jwt"
+      opaque:
+        tokens:
+          - id: reports
+            subject: service:reporting
+            hash: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+            expires_at: "2030-01-01T00:00:00Z"
       jwt:
         iss: "iss"
         exp: "1h"

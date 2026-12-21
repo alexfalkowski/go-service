@@ -2,12 +2,14 @@ package token
 
 import (
 	"github.com/alexfalkowski/go-service/v3/bytes"
+	"github.com/alexfalkowski/go-service/v3/env"
 	"github.com/alexfalkowski/go-service/v3/errors"
 	"github.com/alexfalkowski/go-service/v3/id"
 	"github.com/alexfalkowski/go-service/v3/os"
 	"github.com/alexfalkowski/go-service/v3/strings"
 	token "github.com/alexfalkowski/go-service/v3/token/errors"
 	"github.com/alexfalkowski/go-service/v3/token/jwt"
+	"github.com/alexfalkowski/go-service/v3/token/opaque"
 	"github.com/alexfalkowski/go-service/v3/token/paseto"
 )
 
@@ -16,47 +18,51 @@ import (
 // The facade delegates to the implementation selected by cfg.Kind:
 //
 //   - "jwt": token/jwt
+//   - "opaque": token/opaque
 //   - "paseto": token/paseto
 //
-// The underlying implementations are constructed eagerly from the corresponding nested
-// configuration blocks (cfg.JWT, cfg.Paseto). Individual implementations may
-// be nil when their nested configuration is nil.
+// Each implementation uses its nested configuration. The service name scopes
+// opaque token verification.
 //
 // A nil cfg is treated as disabled and returns nil. If Kind selects an implementation whose
 // nested config is missing, Generate/Verify return [github.com/alexfalkowski/go-service/v3/token/errors.ErrInvalidConfig] instead of panicking.
 //
 // Unknown kinds are treated as invalid configuration by the facade methods: Generate and Verify
 // return [github.com/alexfalkowski/go-service/v3/token/errors.ErrInvalidConfig].
-func NewToken(cfg *Config, fs *os.FS, gen id.Generator) *Token {
+func NewToken(cfg *Config, fs *os.FS, gen id.Generator, name env.Name) *Token {
 	if !cfg.IsEnabled() {
 		return nil
 	}
 
 	return &Token{
 		cfg:    cfg,
+		fs:     fs,
 		jwt:    jwt.NewToken(cfg.JWT, fs, gen),
+		opaque: opaque.NewToken(cfg.Opaque, name),
 		paseto: paseto.NewToken(cfg.Paseto, fs, gen),
 	}
 }
 
-// Token is a facade that generates and verifies tokens using the implementation selected by configuration.
-//
-// It standardizes the call sites for token issuance and validation, while allowing the actual
-// token format and crypto scheme to be chosen by configuration.
+// Token supplies and verifies credentials for the configured token kind.
 type Token struct {
 	cfg    *Config
+	fs     *os.FS
 	jwt    *jwt.Token
+	opaque *opaque.Token
 	paseto *paseto.Token
 }
 
-// Generate creates a token for the configured kind.
+// Generate returns a token for the configured kind.
 //
 // Semantics by kind:
 //
 //   - "jwt" and "paseto": the token is minted for the provided audience (aud) and
 //     subject (sub).
 //
-// If the configured kind is unknown, Generate returns [github.com/alexfalkowski/go-service/v3/token/errors.ErrInvalidConfig].
+//   - "opaque": reads the provisioned bearer on each call, ignoring aud and sub.
+//     Use [opaque.Token.Generate] to issue a bearer and registry digest offline.
+//
+// An absent opaque bearer source or unknown kind returns [github.com/alexfalkowski/go-service/v3/token/errors.ErrInvalidConfig].
 //
 // The returned bytes should be treated as read-only. Generate may return a
 // zero-allocation byte view over the generated token string. Callers that need
@@ -67,12 +73,20 @@ func (t *Token) Generate(aud, sub string) ([]byte, error) {
 		if t.jwt == nil {
 			return nil, token.ErrInvalidConfig
 		}
+
 		tkn, err := t.jwt.Generate(aud, sub)
 		return strings.Bytes(tkn), err
+	case "opaque":
+		if t.cfg.Opaque == nil {
+			return nil, token.ErrInvalidConfig
+		}
+
+		return t.cfg.Opaque.GetBearer(t.fs)
 	case "paseto":
 		if t.paseto == nil {
 			return nil, token.ErrInvalidConfig
 		}
+
 		tkn, err := t.paseto.Generate(aud, sub)
 		return strings.Bytes(tkn), err
 	default:
@@ -86,6 +100,7 @@ func (t *Token) Generate(aud, sub string) ([]byte, error) {
 //
 //   - "jwt" and "paseto": verifies the token for the provided audience (aud) and
 //     returns the subject ("sub") claim.
+//   - "opaque": returns the registered subject for an active service token.
 //
 // If the configured kind is unknown, Verify returns [github.com/alexfalkowski/go-service/v3/token/errors.ErrInvalidConfig].
 func (t *Token) Verify(tkn []byte, aud string) (string, error) {
@@ -94,12 +109,21 @@ func (t *Token) Verify(tkn []byte, aud string) (string, error) {
 		if t.jwt == nil {
 			return strings.Empty, token.ErrInvalidConfig
 		}
+
 		sub, err := t.jwt.Verify(bytes.String(tkn), aud)
+		return sub, invalidMatch(err)
+	case "opaque":
+		if t.opaque == nil {
+			return strings.Empty, token.ErrInvalidConfig
+		}
+
+		sub, err := t.opaque.Verify(bytes.String(tkn))
 		return sub, invalidMatch(err)
 	case "paseto":
 		if t.paseto == nil {
 			return strings.Empty, token.ErrInvalidConfig
 		}
+
 		sub, err := t.paseto.Verify(bytes.String(tkn), aud)
 		return sub, invalidMatch(err)
 	default:

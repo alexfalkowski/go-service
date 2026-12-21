@@ -70,7 +70,7 @@ func TestHTTPServerSkipsSpansAndMetrics(t *testing.T) {
 }
 
 func TestPrometheusEndpointExportsMetrics(t *testing.T) {
-	jwt := token.NewToken(test.NewToken("jwt"), test.FS, uuid.NewGenerator())
+	jwt := token.NewToken(test.NewToken("jwt"), test.FS, uuid.NewGenerator(), test.Name)
 	for name, auth := range map[string]test.WorldOption{
 		"without authentication": test.WithWorldToken(nil, nil),
 		"with JWT":               test.WithWorldToken(jwt, jwt),

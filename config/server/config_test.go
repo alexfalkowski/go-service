@@ -10,6 +10,7 @@ import (
 	"github.com/alexfalkowski/go-service/v3/config/server"
 	"github.com/alexfalkowski/go-service/v3/crypto/tls/config"
 	"github.com/alexfalkowski/go-service/v3/internal/test"
+	"github.com/alexfalkowski/go-service/v3/token/opaque"
 	"github.com/stretchr/testify/require"
 )
 
@@ -34,6 +35,14 @@ func TestGetMaxReceiveSizeReturnsConfiguredOrDefaultValue(t *testing.T) {
 func TestConfigIsEnabledUnlessNil(t *testing.T) {
 	require.False(t, (*server.Config)(nil).IsEnabled())
 	require.True(t, (&server.Config{}).IsEnabled())
+}
+
+func TestOpaqueServerRequiresRegistry(t *testing.T) {
+	cfg := &server.Config{Token: test.NewOpaqueClientToken("env:REPORTS_TOKEN")}
+	require.Error(t, test.Validator.Struct(cfg))
+
+	cfg.Token.Opaque.Tokens = opaque.Tokens{}
+	require.NoError(t, test.Validator.Struct(cfg))
 }
 
 func TestNewConfigLoadsMutuallyAuthenticatedTLS(t *testing.T) {

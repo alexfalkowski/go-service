@@ -68,9 +68,9 @@ func WithClientCompression() ClientOption {
 
 // WithClientTokenGenerator enables client-side token injection interceptors.
 //
-// When configured, the client will generate Authorization tokens and attach them to outgoing
-// metadata (unary and streaming). The token is generated via gen and is typically scoped to the RPC's
-// full method name and the provided user id.
+// The client attaches a bearer to outgoing metadata for unary and streaming RPCs.
+// JWT and PASETO use the full method name and user id. Opaque clients read a
+// provisioned bearer.
 //
 // Unary token generation runs inside the retry interceptor, so retryable unary calls may generate one
 // token per attempt. Streaming calls are not retried by the standard client chain and generate one token

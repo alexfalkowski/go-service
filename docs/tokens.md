@@ -8,30 +8,36 @@ Supported token `kind` values:
 
 - `jwt`
 - `paseto`
+- `opaque`
 
 ## Opaque integration tokens
+
+Set `kind: opaque` under `transport.http.token`, `transport.grpc.token`, or both.
+Each transport verifies protected requests against its own `token.opaque.tokens`
+list. Include a record in both lists only if it should grant access to both
+transports.
 
 Use `token/opaque` to provision a reusable credential for an integration.
 An offline Go tool can issue a token for the service `example` and the public
 token ID `reports`.
 
 ```go
-generator := rand.NewGenerator(rand.NewReader()) // go-service/v3/crypto/rand
-bearer, digest, err := opaque.Generate("example", "reports", generator)
+issuer := opaque.NewToken(&opaque.Config{Tokens: opaque.Tokens{}}, "example")
+rng := rand.NewGenerator(rand.NewReader()) // go-service/v3/crypto/rand
+bearer, digest, err := issuer.Generate("reports", rng)
 ```
 
 Give the caller `bearer`, which has the form `example_reports_<secret>`, through
 a secure channel. Store `digest` in `hash`. Keep the bearer value out of
-configuration, Git, logs, and telemetry. Use TLS wherever a bearer credential
-is sent. The target name must match the server's `SERVICE_NAME`, or its
-executable name when `SERVICE_NAME` is unset. Use characters allowed inside an
+configuration and Git. Keep both the bearer and digest out of logs, telemetry,
+and errors. Use TLS wherever a bearer credential is sent. The target name
+must match the server's `SERVICE_NAME`, or its executable name when `SERVICE_NAME` is unset. Use characters allowed inside an
 [RFC 6750 bearer token](https://datatracker.ietf.org/doc/html/rfc6750#section-2.1)
 for the service name and ID. Choose an underscore-free ID so the verifier can
 locate the secret.
 
-Add the records directly to `transport.opaque.tokens`. Each record
-contains a public ID, a subject, the hex-encoded SHA-256 digest of the complete
-token, and an optional expiry. The normal configuration decoder reads these
+Each record contains a public ID, a subject, the hex-encoded SHA-256 digest
+of the complete token, and an optional expiry. The normal configuration decoder reads these
 records from YAML, JSON, HJSON, or TOML.
 
 Store `expires_at` in UTC as an RFC 3339 timestamp ending in `Z` so every
@@ -40,28 +46,85 @@ a time zone and interpret it using the host's local time.
 
 ```yaml
 transport:
-  opaque:
-    tokens:
-      - id: reports
-        subject: service:reporting
-        hash: "<digest returned by opaque.Generate>"
-        expires_at: "2027-12-31T23:59:59Z"
+  http:
+    token:
+      kind: opaque
+      opaque:
+        tokens:
+          - id: reports
+            subject: service:reporting
+            hash: "<digest returned by issuer.Generate>"
+            expires_at: "2027-12-31T23:59:59Z"
+  grpc:
+    token:
+      kind: opaque
+      opaque:
+        tokens:
+          - id: exporter
+            subject: service:exporter
+            hash: "<digest for the exporter token>"
 ```
 
-Restrict who can change these records. The configured subject is the verified
-identity and can serve as the Casbin `sub`. Startup rejects missing or duplicate
-IDs, IDs containing underscores, blank subjects, invalid digests, and expiries
-the decoder cannot parse. Omit `opaque` to disable verification or use
-`tokens: []` to accept no tokens.
+Restrict who can change these records. Selecting `opaque` without a registry
+fails server startup. A configured registry requires a `tokens` list. Startup
+rejects missing or duplicate IDs, IDs containing underscores, blank subjects,
+invalid digests, and expiries the decoder cannot parse. Use `tokens: []` to
+reject every token.
 
-The standard server bundle calls `cfg.Tokens.Validate()` at startup and makes
-`*opaque.Verifier` available for injection. If you construct a verifier directly,
-call `cfg.Tokens.Validate()` and check the error before `opaque.NewVerifier(cfg, name)`.
-Its `Verify` method checks service scope and expiry and returns the registry
-subject. It accepts an audience argument for the shared `token.Verifier`
-interface and ignores that argument. Application code must explicitly use the
-verifier to authenticate callers. HTTP and gRPC continue using their configured
-signed token kinds.
+Send `Authorization: Bearer <token>` over HTTP or set gRPC metadata
+`authorization` to `Bearer <token>`. For protected HTTP requests, unary RPCs,
+and new gRPC streams, the middleware checks the target service, digest, and
+expiry. Missing, invalid, or expired tokens return HTTP 401 or gRPC
+`Unauthenticated`. Registered operations and routes or methods marked
+unauthenticated retain their exemptions.
+
+The middleware stores the configured subject in `meta.UserID(ctx)` and uses it
+as the Casbin `sub` when access control is enabled. Opaque tokens have no
+per-request audience. Use [access control](#access-control-casbin) to restrict
+which operations a subject may invoke. Handlers need no verification code.
+The authentication middleware only verifies tokens. Provision credentials
+offline. Generating a bearer never adds it to a running server's registry.
+
+### Sending a provisioned bearer
+
+In the outbound client's configuration, point `token.opaque.bearer` at the
+credential issued for the destination service. Store only the token value in
+the environment variable or file, without the `Bearer ` prefix.
+
+```yaml
+token:
+  kind: opaque
+  opaque:
+    bearer: env:REPORTS_TOKEN
+```
+
+For a file source, use `file:/run/secrets/reports-token`. Pass the configured
+generator to `WithClientTokenGenerator` when constructing the client. For
+example, with `cfg` of type `*client.Config` and `fs` of type `*os.FS`:
+
+```go
+// http and httptoken refer to transport/http and transport/http/token.
+tkn := httptoken.NewToken(httptoken.TokenParams{Config: cfg.Token, FS: fs})
+opt := http.WithClientTokenGenerator("", httptoken.NewGenerator(tkn))
+conn, endpoint, err := http.NewClientFromConfig(cfg, opt)
+```
+
+For gRPC use `transport/grpc/token.NewGenerator` with
+`transport/grpc.WithClientTokenGenerator`. Both transports resolve the source
+on each request or RPC, including when a stream opens. A missing or empty
+credential fails the call before transmission. The destination registry
+supplies the subject. The client's user ID and request audience do not change
+the credential.
+
+For opaque tokens, `token.Token.Generate` reads the configured bearer.
+With only a server registry it returns `ErrInvalidConfig`. Use
+`opaque.Token.Generate` to issue credentials offline.
+
+A configured generator replaces any caller-supplied authorization value.
+Omit `WithClientTokenGenerator` to supply the HTTP header or gRPC metadata
+yourself.
+
+### Rotation
 
 To rotate a token, add a new ID and digest with the same subject, restart every
 instance, and deliver the new bearer token to the caller. Once the caller has
@@ -130,13 +193,12 @@ shape, so they include `invoke`. The `g` rows define role membership and match
 > startup. Validate policy files before deployment; a successful startup does
 > not prove that every configured row was loaded.
 
-For HTTP servers the object uses the matched route pattern when available, such
-as `http:GET /users/{id}`. HTTP tokens are authenticated against the concrete
-request method and path, such as `GET /users/123`; access policy enforcement
-uses the canonical route pattern. gRPC tokens are authenticated against the full
-method name, such as `/greet.v1.GreeterService/SayHello`; access policy
-enforcement uses the transport service-method object, such as
-`grpc:/greet.v1.GreeterService/SayHello`.
+HTTP access policies use the matched route pattern when available, such as
+`http:GET /users/{id}`. JWT and PASETO audiences use the concrete method and
+path, such as `GET /users/123`. For gRPC, the policy object includes the
+transport prefix, such as `grpc:/greet.v1.GreeterService/SayHello`. The JWT
+or PASETO audience is the full method name, such as
+`/greet.v1.GreeterService/SayHello`.
 
 > [!NOTE]
 > `access.model` and `access.policy` are resolved through `os.FS.ReadSource`; use `file:` for files, `env:` for environment-provided content, or literal content.

@@ -14,12 +14,12 @@ import (
 )
 
 func TestNewTokenUsesDefaultConfiguration(t *testing.T) {
-	tkn := http.NewToken(test.NewHTTPTransportConfig(), nil, nil)
+	tkn := http.NewToken(http.TokenParams{Config: test.NewHTTPTransportConfig()})
 	require.Nil(t, tkn)
 }
 
 func TestNewTokenWithoutSharedServerConfig(t *testing.T) {
-	tkn := http.NewToken(&http.Config{Timeout: time.Second}, nil, nil)
+	tkn := http.NewToken(http.TokenParams{Config: &http.Config{Timeout: time.Second}})
 	require.Nil(t, tkn)
 }
 
@@ -28,7 +28,7 @@ func TestNewTokenUsesConfiguredTokenSettings(t *testing.T) {
 	cfg.Token = test.NewToken("jwt")
 	gen := uuid.NewGenerator()
 
-	tkn := http.NewToken(cfg, test.FS, gen)
+	tkn := http.NewToken(http.TokenParams{Config: cfg, FS: test.FS, ID: gen, Name: test.Name})
 
 	require.NotNil(t, tkn)
 	require.NotNil(t, token.NewGenerator(tkn))

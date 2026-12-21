@@ -30,6 +30,12 @@ private = "file:../test/secrets/rsa_private"
 endpoint = "localhost:9000"
 timeout = "10s"
 
+[feature.token]
+kind = "opaque"
+
+[feature.token.opaque]
+bearer = "env:FEATURE_TOKEN"
+
 [feature.breaker]
 max_requests = 2
 interval = "15s"
@@ -125,12 +131,6 @@ endpoint = "time.cloudflare.com"
 model = "file:../test/configs/rbac.conf"
 policy = "file:../test/configs/rbac.csv"
 
-[[transport.opaque.tokens]]
-id = "reports"
-subject = "service:reporting"
-hash = "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
-expires_at = "2030-01-01T00:00:00Z"
-
 [transport.http]
 address = "tcp://localhost:11000"
 max_receive_size = "2MB"
@@ -153,6 +153,12 @@ max_header_bytes = "32KB"
 
 [transport.http.token]
 kind = "jwt"
+
+[[transport.http.token.opaque.tokens]]
+id = "reports"
+subject = "service:reporting"
+hash = "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+expires_at = "2030-01-01T00:00:00Z"
 
 [transport.http.token.jwt]
 iss = "iss"

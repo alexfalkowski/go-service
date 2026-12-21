@@ -18,17 +18,27 @@ import (
 	middleware "github.com/grpc-ecosystem/go-grpc-middleware/v2"
 )
 
-// NewToken constructs a token service when token auth is enabled.
-//
-// The returned service is responsible for generating and verifying tokens according to cfg (for example,
-// JWT/PASETO token kinds as configured by the underlying token package).
-//
-// If cfg is disabled, it returns nil so callers can treat token auth as not configured.
-func NewToken(cfg *token.Config, fs *os.FS, gen id.Generator) *Token {
-	if !cfg.IsEnabled() {
+// TokenParams defines the dependencies for [NewToken].
+type TokenParams struct {
+	// ID generates identifiers for signed tokens.
+	ID id.Generator
+
+	// Config selects the token kind and its settings.
+	Config *token.Config
+
+	// FS resolves signing keys, verification keys, and opaque bearer sources.
+	FS *os.FS
+
+	// Name scopes opaque tokens to the service.
+	Name env.Name
+}
+
+// NewToken constructs a token service or returns nil when authentication is disabled.
+func NewToken(params TokenParams) *Token {
+	if !params.Config.IsEnabled() {
 		return nil
 	}
-	return &Token{Token: token.NewToken(cfg, fs, gen)}
+	return &Token{Token: token.NewToken(params.Config, params.FS, params.ID, params.Name)}
 }
 
 // Token wraps *[github.com/alexfalkowski/go-service/v3/token.Token] for gRPC transport integration.
@@ -73,8 +83,9 @@ type Server struct {
 // Operation and unauthenticated methods bypass verification.
 //
 // The interceptor expects an Authorization value to have been extracted into the context by the metadata
-// interceptor ([github.com/alexfalkowski/go-service/v3/net/grpc/meta.NewServer]). It verifies the token using verifier, scoping
-// verification to the RPC `FullMethod`.
+// interceptor ([github.com/alexfalkowski/go-service/v3/net/grpc/meta.NewServer]). It passes the RPC's
+// FullMethod to the verifier as the audience. JWT and PASETO verify this audience. Opaque tokens are
+// scoped to the service. Use access control to restrict which methods an opaque token's subject may invoke.
 //
 // Behavior:
 //   - If verification fails, it returns [codes.Unauthenticated].
@@ -105,8 +116,9 @@ func (s *Server) UnaryInterceptor() grpc.UnaryServerInterceptor {
 // Operation and unauthenticated methods bypass verification.
 //
 // The interceptor expects an Authorization value to have been extracted into the stream context by the
-// metadata interceptor ([github.com/alexfalkowski/go-service/v3/net/grpc/meta.NewServer]). It verifies the token using verifier,
-// scoping verification to the RPC `FullMethod`.
+// metadata interceptor ([github.com/alexfalkowski/go-service/v3/net/grpc/meta.NewServer]). It passes the RPC's
+// FullMethod to the verifier as the audience. JWT and PASETO verify this audience. Opaque tokens are
+// scoped to the service. Use access control to restrict which methods an opaque token's subject may invoke.
 //
 // Behavior:
 //   - If verification fails, it returns [codes.Unauthenticated].
@@ -195,10 +207,7 @@ func bypassAuth(policy *method.Policy, fullMethod string) bool {
 	return policy.IsOperation(fullMethod) || policy.IsUnauthenticated(fullMethod)
 }
 
-// NewGenerator returns a [Generator] backed by token.
-//
-// If token is nil, it returns nil. This pattern allows DI graphs to inject a token generator only when token
-// auth is enabled/configured, and to leave client token-injection interceptors disabled otherwise.
+// NewGenerator returns a [Generator] backed by token, or nil if token is nil.
 func NewGenerator(token *Token) Generator {
 	if token != nil {
 		return token
@@ -208,7 +217,7 @@ func NewGenerator(token *Token) Generator {
 
 // Generator is an alias for [token.Generator].
 //
-// Generators create Authorization tokens for outbound RPCs, typically scoped to the RPC full method name
+// Generators supply Authorization tokens for outbound RPCs, typically scoped to the RPC full method name
 // and a caller identity (user id).
 type Generator token.Generator
 
@@ -225,12 +234,12 @@ type Client struct {
 
 // UnaryInterceptor returns a gRPC unary client interceptor that injects an Authorization token.
 //
-// For each outbound unary RPC, it generates a token scoped to `fullMethod` and the provided user id and
-// stores it in outgoing metadata under the "authorization" key using the `Bearer` scheme.
+// For each outbound unary RPC, it passes fullMethod and the user id to the generator.
+// Opaque clients reuse a provisioned bearer. The interceptor sets the "authorization" metadata.
 //
 // The interceptor also stores the Authorization value in the context via [meta.WithAttributes], which can
 // be useful for downstream instrumentation. Any existing outgoing "authorization" metadata is replaced so
-// stale values do not take precedence over the newly generated token.
+// stale values do not take precedence over the supplied token.
 //
 // Failure behavior:
 //   - If token generation fails, it returns [codes.Unauthenticated].
@@ -263,12 +272,12 @@ func (c *Client) UnaryInterceptor() grpc.UnaryClientInterceptor {
 
 // StreamInterceptor returns a gRPC stream client interceptor that injects an Authorization token.
 //
-// For each outbound streaming RPC, it generates a token scoped to `fullMethod` and the provided user id and
-// stores it in outgoing metadata under the "authorization" key using the `Bearer` scheme.
+// When a stream opens, it passes fullMethod and the user id to the generator.
+// Opaque clients reuse a provisioned bearer. The interceptor sets the "authorization" metadata.
 //
 // The interceptor also stores the Authorization value in the context via [meta.WithAttributes]. Any
 // existing outgoing "authorization" metadata is replaced so stale values do not take precedence over the
-// newly generated token.
+// supplied token.
 //
 // Failure behavior:
 //   - If token generation fails, it returns [codes.Unauthenticated].

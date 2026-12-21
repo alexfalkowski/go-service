@@ -4,11 +4,19 @@ import (
 	"testing"
 
 	"github.com/alexfalkowski/go-service/v3/debug"
+	"github.com/alexfalkowski/go-service/v3/env"
+	"github.com/alexfalkowski/go-service/v3/flag"
 	"github.com/alexfalkowski/go-service/v3/internal/test"
+	"github.com/alexfalkowski/go-service/v3/module"
 	"github.com/alexfalkowski/go-service/v3/net/server"
+	"github.com/alexfalkowski/go-service/v3/os"
+	"github.com/alexfalkowski/go-service/v3/token/errors"
 	"github.com/alexfalkowski/go-service/v3/transport"
 	transportgrpc "github.com/alexfalkowski/go-service/v3/transport/grpc"
+	grpctoken "github.com/alexfalkowski/go-service/v3/transport/grpc/token"
 	transporthttp "github.com/alexfalkowski/go-service/v3/transport/http"
+	httptoken "github.com/alexfalkowski/go-service/v3/transport/http/token"
+	"github.com/alexfalkowski/go-signal/v2"
 	"github.com/stretchr/testify/require"
 )
 
@@ -68,6 +76,55 @@ func TestNewServersReturnsConfiguredServicesInOrder(t *testing.T) {
 			require.Equal(t, tt.want, transport.NewServers(tt.params))
 		})
 	}
+}
+
+func TestServerUsesSeparateOpaqueRegistries(t *testing.T) {
+	var http httptoken.Verifier
+	var grpc grpctoken.Verifier
+	var httpGenerator httptoken.Generator
+	var grpcGenerator grpctoken.Generator
+	app, err := signal.NewApp(
+		module.Server,
+		signal.Constructor(func() (*os.FS, env.Name, env.Version, *flag.FlagSet) {
+			set := flag.NewFlagSet("test")
+			set.AddConfig(test.FilePath("configs/opaque.config.yaml"))
+			return test.FS, test.Name, test.Version, set
+		}),
+		signal.Register(func(h httptoken.Verifier, g grpctoken.Verifier) {
+			http, grpc = h, g
+		}),
+		signal.Register(func(h httptoken.Generator, g grpctoken.Generator) {
+			httpGenerator, grpcGenerator = h, g
+		}),
+	)
+	require.NoError(t, err)
+	require.NoError(t, app.Run(t.Context()))
+
+	bearer := []byte(test.OpaqueToken("reports"))
+	subject, err := http.Verify(bearer, "GET /reports")
+	require.NoError(t, err)
+	require.Equal(t, "reporting", subject)
+
+	_, err = grpc.Verify(bearer, "/greet.v1.GreeterService/SayHello")
+	require.ErrorIs(t, err, errors.ErrInvalidMatch)
+
+	bearer = []byte(test.OpaqueToken("stream"))
+	_, err = http.Verify(bearer, "GET /reports")
+	require.ErrorIs(t, err, errors.ErrInvalidMatch)
+
+	subject, err = grpc.Verify(bearer, "/greet.v1.GreeterService/SayHello")
+	require.NoError(t, err)
+	require.Equal(t, "reporting", subject)
+
+	require.NotNil(t, httpGenerator)
+	issued, err := httpGenerator.Generate("GET /reports", subject)
+	require.ErrorIs(t, err, errors.ErrInvalidConfig)
+	require.Empty(t, issued)
+
+	require.NotNil(t, grpcGenerator)
+	issued, err = grpcGenerator.Generate("/greet.v1.GreeterService/SayHello", subject)
+	require.ErrorIs(t, err, errors.ErrInvalidConfig)
+	require.Empty(t, issued)
 }
 
 func newService(name string) *server.Service {

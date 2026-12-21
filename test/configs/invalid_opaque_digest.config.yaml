@@ -1,6 +1,9 @@
 transport:
-  opaque:
-    tokens:
-      - id: reports
-        subject: service:reporting
-        hash: invalid-opaque-digest
+  http:
+    token:
+      kind: opaque
+      opaque:
+        tokens:
+          - id: reports
+            subject: service:reporting
+            hash: invalid-opaque-digest

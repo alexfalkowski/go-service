@@ -352,14 +352,6 @@ func verifyConfig(t *testing.T, cfg *config.Config) {
 	verifyTimeConfig(t, cfg)
 	verifyGRPCConfig(t, cfg)
 	verifyHTTPConfig(t, cfg)
-
-	require.NotNil(t, cfg.Transport.Opaque)
-	require.Equal(t, opaque.Tokens{{
-		ID:        "reports",
-		Subject:   "service:reporting",
-		Hash:      opaque.Digest(strings.Repeat("\xdd", 32)),
-		ExpiresAt: new(time.Date(2030, time.January, 1, 0, 0, 0, 0, time.UTC)),
-	}}, cfg.Transport.Opaque.Tokens)
 }
 
 func verifyDebugConfig(t *testing.T, cfg *config.Config) {
@@ -402,6 +394,8 @@ func verifyFeatureConfig(t *testing.T, cfg *config.Config) {
 	require.Equal(t, "development", cfg.Environment.String())
 	require.True(t, cfg.Feature.IsEnabled())
 	require.Equal(t, "localhost:9000", cfg.Feature.Endpoint)
+	require.Equal(t, "opaque", cfg.Feature.Token.Kind)
+	require.Equal(t, "env:FEATURE_TOKEN", cfg.Feature.Token.Opaque.Bearer)
 	require.Equal(t, 10*time.Second, cfg.Feature.Timeout)
 	require.Equal(t, uint32(2), cfg.Feature.Breaker.MaxRequests)
 	require.Equal(t, 15*time.Second, cfg.Feature.Breaker.Interval)
@@ -536,6 +530,13 @@ func verifyHTTPConfig(t *testing.T, cfg *config.Config) {
 	require.Equal(t, "1234567890", cfg.Transport.HTTP.Token.JWT.Key)
 	require.Equal(t, "file:../test/secrets/ed25519_public", cfg.Transport.HTTP.Token.JWT.Keys.Get("1234567890").Public)
 	require.Equal(t, "file:../test/secrets/ed25519_private", cfg.Transport.HTTP.Token.JWT.Keys.Get("1234567890").Private)
+	require.NotNil(t, cfg.Transport.HTTP.Token.Opaque)
+	require.Equal(t, opaque.Tokens{{
+		ID:        "reports",
+		Subject:   "service:reporting",
+		Hash:      opaque.Digest(strings.Repeat("\xdd", 32)),
+		ExpiresAt: new(time.Date(2030, time.January, 1, 0, 0, 0, 0, time.UTC)),
+	}}, cfg.Transport.HTTP.Token.Opaque.Tokens)
 	require.True(t, cfg.Transport.HTTP.Config.IsEnabled())
 	require.Equal(t, "tcp://localhost:11000", cfg.Transport.HTTP.Address)
 	require.Equal(t, 10*time.Second, cfg.Transport.HTTP.Timeout)

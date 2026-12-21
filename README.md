@@ -429,9 +429,9 @@ See [docs/telemetry.md](docs/telemetry.md) for the config shape, metadata, propa
 
 ## 🎫 Tokens
 
-Token configuration is rooted at `token.Config`, usually nested under `transport.http.token` and/or `transport.grpc.token`. Supported kinds are `jwt` and `paseto`, plus a shared Casbin-based access-control layer configured at `transport.access`.
+Set `transport.http.token.kind` and `transport.grpc.token.kind` independently to `jwt`, `paseto`, or `opaque`. Each transport has its own `token.opaque.tokens` registry. Both servers use the optional Casbin policy under `transport.access`.
 
-See [docs/tokens.md](docs/tokens.md) for Casbin RBAC access control, and the JWT/PASETO config shapes, key rotation, and verification semantics.
+See [docs/tokens.md](docs/tokens.md) for configuration examples, offline opaque token issuance, key rotation, and access control.
 
 ---
 

@@ -2,6 +2,7 @@ package token
 
 import (
 	"github.com/alexfalkowski/go-service/v3/token/jwt"
+	"github.com/alexfalkowski/go-service/v3/token/opaque"
 	"github.com/alexfalkowski/go-service/v3/token/paseto"
 )
 
@@ -23,10 +24,11 @@ import (
 // Kind selects the token implementation used by the token facade. Supported kinds are:
 //
 //   - "jwt": JSON Web Tokens (see package token/jwt)
+//   - "opaque": service-scoped bearer tokens (see package token/opaque)
 //   - "paseto": PASETO v4 public tokens (see package token/paseto)
 //
 // The selected implementation's nested configuration must be provided in the
-// corresponding field (JWT/Paseto).
+// corresponding field (JWT/Opaque/Paseto).
 //
 // Config validation rejects unknown Kind values. If validation is bypassed, the
 // token facade treats the configuration as invalid and [Token.Generate]/[Token.Verify]
@@ -37,6 +39,9 @@ type Config struct {
 	// When Kind == "jwt", this configuration is consumed by token/jwt.
 	JWT *jwt.Config `yaml:"jwt,omitempty" json:"jwt,omitempty" toml:"jwt,omitempty" validate:"required_if=Kind jwt"`
 
+	// Opaque configures a provisioned client bearer or a server registry for tokens issued offline.
+	Opaque *opaque.Config `yaml:"opaque,omitempty" json:"opaque,omitempty" toml:"opaque,omitempty" validate:"required_if=Kind opaque"`
+
 	// Paseto configures the PASETO token implementation.
 	//
 	// When Kind == "paseto", this configuration is consumed by token/paseto.
@@ -44,8 +49,8 @@ type Config struct {
 
 	// Kind selects the token implementation to use.
 	//
-	// Supported values: "jwt", "paseto".
-	Kind string `yaml:"kind,omitempty" json:"kind,omitempty" toml:"kind,omitempty" validate:"required,oneof=jwt paseto"`
+	// Supported values: "jwt", "opaque", "paseto".
+	Kind string `yaml:"kind,omitempty" json:"kind,omitempty" toml:"kind,omitempty" validate:"required,oneof=jwt opaque paseto"`
 }
 
 // IsEnabled reports whether token configuration is present.

@@ -1,9 +1,12 @@
 transport:
-  opaque:
-    tokens:
-      - id: reports
-        subject: service:reporting
-        hash: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
-      - id: reports
-        subject: service:reporting
-        hash: "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+  grpc:
+    token:
+      kind: opaque
+      opaque:
+        tokens:
+          - id: reports
+            subject: service:reporting
+            hash: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+          - id: reports
+            subject: service:reporting
+            hash: "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"

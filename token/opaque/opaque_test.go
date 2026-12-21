@@ -6,12 +6,10 @@ import (
 	"testing"
 	"testing/synctest"
 
-	"github.com/alexfalkowski/go-service/v3/crypto/rand"
 	"github.com/alexfalkowski/go-service/v3/encoding/json"
 	"github.com/alexfalkowski/go-service/v3/internal/test"
 	"github.com/alexfalkowski/go-service/v3/strings"
 	"github.com/alexfalkowski/go-service/v3/time"
-	"github.com/alexfalkowski/go-service/v3/token"
 	tokenerrors "github.com/alexfalkowski/go-service/v3/token/errors"
 	"github.com/alexfalkowski/go-service/v3/token/opaque"
 	"github.com/stretchr/testify/require"
@@ -19,9 +17,9 @@ import (
 
 func TestGenerateReturnsBearerAndDigest(t *testing.T) {
 	const prefix = "example_eu_reports.v1_"
-	gen := rand.NewGenerator(rand.NewReader())
+	issuer := opaque.NewToken(&opaque.Config{Tokens: opaque.Tokens{}}, "example_eu")
 
-	bearer, digest, err := opaque.Generate("example_eu", "reports.v1", gen)
+	bearer, digest, err := issuer.Generate("reports.v1", test.Rand)
 	require.NoError(t, err)
 	require.True(t, strings.HasPrefix(bearer, prefix))
 	require.Len(t, strings.TrimPrefix(bearer, prefix), 43, "32 bytes of unpadded base64url")
@@ -39,51 +37,51 @@ func TestDigestRoundTripsHex(t *testing.T) {
 }
 
 func TestIssuedTokenVerifiesForItsTargetService(t *testing.T) {
-	gen := rand.NewGenerator(rand.NewReader())
-	bearer, digest, err := opaque.Generate("example_eu", "reports.v1", gen)
+	issuer := opaque.NewToken(&opaque.Config{Tokens: opaque.Tokens{}}, "example_eu")
+	bearer, digest, err := issuer.Generate("reports.v1", test.Rand)
 	require.NoError(t, err)
 	cfg := &opaque.Config{Tokens: opaque.Tokens{tokenConfig(t, "reports.v1", digest)}}
 	require.NoError(t, cfg.Tokens.Validate())
 
-	target := opaque.NewVerifier(cfg, "example_eu")
-	_, err = target.Verify([]byte(bearer), "")
+	target := opaque.NewToken(cfg, "example_eu")
+	_, err = target.Verify(bearer)
 	require.NoError(t, err)
 
-	other := opaque.NewVerifier(cfg, "example_us")
+	other := opaque.NewToken(cfg, "example_us")
 	assertInvalidToken(t, other, bearer)
 }
 
-func TestVerifierReturnsSubjectForMatchingToken(t *testing.T) {
-	gen := rand.NewGenerator(rand.NewReader())
-	reports, reportsDigest, err := opaque.Generate("example", "reports", gen)
+func TestTokenReturnsSubjectForMatchingToken(t *testing.T) {
+	issuer := opaque.NewToken(&opaque.Config{Tokens: opaque.Tokens{}}, "example")
+	reports, reportsDigest, err := issuer.Generate("reports", test.Rand)
 	require.NoError(t, err)
-	audit, auditDigest, err := opaque.Generate("example", "audit", gen)
+	audit, auditDigest, err := issuer.Generate("audit", test.Rand)
 	require.NoError(t, err)
 
 	auditRecord := tokenConfig(t, "audit", auditDigest)
 	auditRecord.Subject = "service:audit"
 	cfg := &opaque.Config{Tokens: opaque.Tokens{tokenConfig(t, "reports", reportsDigest), auditRecord}}
 	require.NoError(t, cfg.Tokens.Validate())
-	v := opaque.NewVerifier(cfg, "example")
+	v := opaque.NewToken(cfg, "example")
 
-	subject, err := v.Verify([]byte(reports), "GET /reports")
+	subject, err := v.Verify(reports)
 	require.NoError(t, err)
 	require.Equal(t, "service:reporting", subject)
 
-	subject, err = v.Verify([]byte(audit), "GET /reports")
+	subject, err = v.Verify(audit)
 	require.NoError(t, err)
 	require.Equal(t, "service:audit", subject)
 }
 
-func TestVerifierRejectsInvalidTokens(t *testing.T) {
-	gen := rand.NewGenerator(rand.NewReader())
-	bearer, digest, err := opaque.Generate("example", "reports", gen)
+func TestTokenRejectsInvalidTokens(t *testing.T) {
+	issuer := opaque.NewToken(&opaque.Config{Tokens: opaque.Tokens{}}, "example")
+	bearer, digest, err := issuer.Generate("reports", test.Rand)
 	require.NoError(t, err)
-	replacement, _, err := opaque.Generate("example", "reports", gen)
+	replacement, _, err := issuer.Generate("reports", test.Rand)
 	require.NoError(t, err)
 	cfg := &opaque.Config{Tokens: opaque.Tokens{tokenConfig(t, "reports", digest)}}
 	require.NoError(t, cfg.Tokens.Validate())
-	v := opaque.NewVerifier(cfg, "example")
+	v := opaque.NewToken(cfg, "example")
 
 	for _, tt := range []struct{ name, bearer string }{
 		{name: "unknown ID", bearer: "example_unknown_" + strings.TrimPrefix(bearer, "example_reports_")},
@@ -97,7 +95,7 @@ func TestVerifierRejectsInvalidTokens(t *testing.T) {
 	}
 }
 
-func TestVerifierRequiresCanonicalSecretEvenWhenDigestMatches(t *testing.T) {
+func TestTokenRequiresCanonicalSecretEvenWhenDigestMatches(t *testing.T) {
 	secret := "__________________________________________8"
 	for _, tt := range []struct{ name, secret string }{
 		{name: "padding", secret: secret + "="},
@@ -110,23 +108,23 @@ func TestVerifierRequiresCanonicalSecretEvenWhenDigestMatches(t *testing.T) {
 			digest := fmt.Sprintf("%x", sha256.Sum256([]byte(bearer)))
 			cfg := &opaque.Config{Tokens: opaque.Tokens{tokenConfig(t, "reports", digest)}}
 			require.NoError(t, cfg.Tokens.Validate())
-			v := opaque.NewVerifier(cfg, "example")
+			v := opaque.NewToken(cfg, "example")
 
 			assertInvalidToken(t, v, bearer)
 		})
 	}
 }
 
-func TestVerifierRejectsTokensAtExpiry(t *testing.T) {
+func TestTokenRejectsTokensAtExpiry(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		gen := rand.NewGenerator(rand.NewReader())
-		bearer, digest, err := opaque.Generate("example", "reports", gen)
+		issuer := opaque.NewToken(&opaque.Config{Tokens: opaque.Tokens{}}, "example")
+		bearer, digest, err := issuer.Generate("reports", test.Rand)
 		require.NoError(t, err)
 		cfg := &opaque.Config{Tokens: opaque.Tokens{tokenConfig(t, "reports", digest)}}
 		cfg.Tokens[0].ExpiresAt = new(time.Now().Add(time.Second.Duration()))
 		require.NoError(t, cfg.Tokens.Validate())
-		v := opaque.NewVerifier(cfg, "example")
-		subject, err := v.Verify([]byte(bearer), "")
+		v := opaque.NewToken(cfg, "example")
+		subject, err := v.Verify(bearer)
 		require.NoError(t, err)
 		require.Equal(t, "service:reporting", subject)
 
@@ -136,41 +134,41 @@ func TestVerifierRejectsTokensAtExpiry(t *testing.T) {
 }
 
 func TestReloadingRegistryRevokesOnlyRemovedID(t *testing.T) {
-	gen := rand.NewGenerator(rand.NewReader())
-	old, oldDigest, err := opaque.Generate("example", "reports-old", gen)
+	issuer := opaque.NewToken(&opaque.Config{Tokens: opaque.Tokens{}}, "example")
+	old, oldDigest, err := issuer.Generate("reports-old", test.Rand)
 	require.NoError(t, err)
-	next, nextDigest, err := opaque.Generate("example", "reports-new", gen)
+	next, nextDigest, err := issuer.Generate("reports-new", test.Rand)
 	require.NoError(t, err)
 	cfg := &opaque.Config{Tokens: opaque.Tokens{
 		tokenConfig(t, "reports-new", nextDigest),
 		tokenConfig(t, "reports-old", oldDigest),
 	}}
 	require.NoError(t, cfg.Tokens.Validate())
-	v := opaque.NewVerifier(cfg, "example")
+	v := opaque.NewToken(cfg, "example")
 
 	for _, bearer := range []string{old, next} {
-		subject, err := v.Verify([]byte(bearer), "")
+		subject, err := v.Verify(bearer)
 		require.NoError(t, err)
 		require.Equal(t, "service:reporting", subject)
 	}
 
 	cfg = &opaque.Config{Tokens: opaque.Tokens{tokenConfig(t, "reports-new", nextDigest)}}
 	require.NoError(t, cfg.Tokens.Validate())
-	restarted := opaque.NewVerifier(cfg, "example")
+	restarted := opaque.NewToken(cfg, "example")
 	assertInvalidToken(t, restarted, old)
-	subject, err := restarted.Verify([]byte(next), "")
+	subject, err := restarted.Verify(next)
 	require.NoError(t, err)
 	require.Equal(t, "service:reporting", subject)
-	_, err = v.Verify([]byte(old), "")
+	_, err = v.Verify(old)
 	require.NoError(t, err, "the original instance retains its startup registry")
 }
 
-func TestVerifierWithNoConfiguredTokens(t *testing.T) {
-	require.Nil(t, opaque.NewVerifier(nil, "example"))
+func TestTokenWithNoConfiguredTokens(t *testing.T) {
+	require.Nil(t, opaque.NewToken(nil, "example"))
 
 	cfg := &opaque.Config{Tokens: opaque.Tokens{}}
 	require.NoError(t, cfg.Tokens.Validate())
-	empty := opaque.NewVerifier(cfg, "example")
+	empty := opaque.NewToken(cfg, "example")
 	require.NotNil(t, empty)
 	assertInvalidToken(t, empty, "example_reports_"+strings.Repeat("A", 43))
 }
@@ -212,10 +210,15 @@ func TestTokenConfigRejectsMalformedFields(t *testing.T) {
 	}
 }
 
-func TestGeneratePropagatesEntropyErrors(t *testing.T) {
-	gen := rand.NewGenerator(&test.ErrReaderCloser{})
+func TestGenerateRejectsMissingOrFailedGenerator(t *testing.T) {
+	issuer := opaque.NewToken(&opaque.Config{Tokens: opaque.Tokens{}}, "example")
 
-	bearer, digest, err := opaque.Generate("example", "reports", gen)
+	bearer, digest, err := issuer.Generate("reports", nil)
+	require.ErrorIs(t, err, tokenerrors.ErrInvalidConfig)
+	require.Empty(t, bearer)
+	require.Empty(t, digest)
+
+	bearer, digest, err = issuer.Generate("reports", test.ErrRand)
 	require.ErrorIs(t, err, test.ErrFailed)
 	require.Empty(t, bearer)
 	require.Empty(t, digest)
@@ -228,9 +231,9 @@ func tokenConfig(t *testing.T, id, digest string) opaque.TokenConfig {
 	return opaque.TokenConfig{ID: id, Subject: "service:reporting", Hash: hash}
 }
 
-func assertInvalidToken(t *testing.T, verifier token.Verifier, bearer string) {
+func assertInvalidToken(t *testing.T, verifier *opaque.Token, bearer string) {
 	t.Helper()
-	subject, err := verifier.Verify([]byte(bearer), "")
+	subject, err := verifier.Verify(bearer)
 	require.ErrorIs(t, err, tokenerrors.ErrInvalidMatch)
 	require.Empty(t, subject)
 }

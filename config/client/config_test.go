@@ -10,6 +10,8 @@ import (
 	"github.com/alexfalkowski/go-service/v3/crypto/tls/config"
 	"github.com/alexfalkowski/go-service/v3/internal/test"
 	"github.com/alexfalkowski/go-service/v3/time"
+	"github.com/alexfalkowski/go-service/v3/token"
+	"github.com/alexfalkowski/go-service/v3/token/opaque"
 	"github.com/alexfalkowski/go-service/v3/transport/breaker"
 	"github.com/stretchr/testify/require"
 )
@@ -22,6 +24,14 @@ func TestConfigIsEnabledUnlessNil(t *testing.T) {
 func TestConfigRejectsNegativeTimeout(t *testing.T) {
 	cfg := &client.Config{Timeout: -time.Second}
 	require.Error(t, test.Validator.Struct(cfg))
+}
+
+func TestOpaqueClientRequiresBearerSource(t *testing.T) {
+	cfg := &client.Config{Token: &token.Config{Kind: "opaque", Opaque: &opaque.Config{Tokens: opaque.Tokens{}}}}
+	require.Error(t, test.Validator.Struct(cfg))
+
+	cfg.Token.Opaque.Bearer = "env:REPORTS_TOKEN"
+	require.NoError(t, test.Validator.Struct(cfg))
 }
 
 func TestConfigRejectsNegativeBreakerDurations(t *testing.T) {

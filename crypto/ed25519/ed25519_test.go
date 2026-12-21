@@ -33,7 +33,7 @@ func TestGeneratorProducesUsableKeyPairOrReturnsEntropyError(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, verifier.Verify(sig, strings.Bytes("test")))
 
-	gen = ed25519.NewGenerator(rand.NewGenerator(&test.ErrReaderCloser{}))
+	gen = ed25519.NewGenerator(test.ErrRand)
 	pub, pri, err = gen.Generate()
 	require.Error(t, err)
 	require.Empty(t, pub)

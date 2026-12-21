@@ -1,10 +1,9 @@
 package token
 
-// Generator generates authentication tokens for a given audience and subject.
+// Generator supplies authentication tokens for outbound requests.
 //
-// This interface represents the "issuance" side of a token system. Concrete
-// implementations may generate different token formats depending on
-// configuration (for example JWT, PASETO, or other schemes).
+// JWT and PASETO generators sign a new token. Opaque generators read a
+// provisioned bearer credential.
 //
 // # Parameters
 //
@@ -16,9 +15,8 @@ package token
 // In claim-based token formats (for example JWT/PASETO), aud and sub are
 // typically encoded into standard claims.
 //
-// Some token kinds may ignore one or both parameters (for example formats that
-// do not carry claims or that encode identity differently). Callers should
-// consult the concrete implementation's documentation for exact semantics.
+// Opaque tokens ignore both parameters. The destination service looks up
+// the subject in its registry.
 //
 // # Return value
 //
@@ -27,13 +25,9 @@ package token
 //
 // # Errors
 //
-// Generate returns an error when token issuance fails (for example invalid
-// configuration, missing key material, signing failures, or serialization
-// errors).
+// Generate returns an error if it cannot read the configured credential
+// or sign the requested token.
 type Generator interface {
-	// Generate creates a new token for the given audience and subject.
-	//
-	// Implementations should treat aud/sub as logical identity inputs and produce
-	// a token suitable for later validation by a corresponding Verifier.
+	// Generate returns a token for the given audience and subject.
 	Generate(aud, sub string) ([]byte, error)
 }
