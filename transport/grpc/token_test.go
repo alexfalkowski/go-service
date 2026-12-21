@@ -12,7 +12,7 @@ import (
 )
 
 func TestNewTokenWithoutSharedServerConfig(t *testing.T) {
-	tkn := grpc.NewToken(&grpc.Config{Timeout: time.Second}, nil, nil)
+	tkn := grpc.NewToken(grpc.TokenParams{Config: &grpc.Config{Timeout: time.Second}})
 	require.Nil(t, tkn)
 }
 
@@ -24,6 +24,6 @@ func TestNewServerLimiterWithoutSharedServerConfig(t *testing.T) {
 }
 
 func TestNewTokenUsesDefaultConfiguration(t *testing.T) {
-	tkn := grpc.NewToken(test.NewGRPCTransportConfig(), nil, nil)
+	tkn := grpc.NewToken(grpc.TokenParams{Config: test.NewGRPCTransportConfig()})
 	require.Nil(t, tkn)
 }

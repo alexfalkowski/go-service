@@ -125,7 +125,7 @@ and carry the same mandatory weight.
   `"service-method"`, `"ip"`, and `"user-agent"`; `"token"` is
   intentionally not a limiter key. Server limiters run after metadata
   extraction and token verification, so `"user-id"` is the verified principal
-  (JWT/PASETO subject), and missing, malformed, or invalid auth
+  (JWT/PASETO subject or opaque registry subject), and missing, malformed, or invalid auth
   is rejected before the limiter by design. Do not flag that bypass; use an
   external edge, gateway, ingress, load balancer, or service mesh limiter when
   those attempts need quota enforcement.

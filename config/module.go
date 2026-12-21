@@ -9,8 +9,8 @@ import (
 //
 // It provides the core configuration components:
 //   - [validate.Validator] ([validate.Module]) used to validate decoded config structs. The
-//     `config_size`, `duration_second_precision`, `otlp_cadence`, and `otlp_batch_config` validation
-//     tags are contributed by `bytes`, `time`, and `telemetry/otlp`'s own `Module`s, composed via
+//     `config_size`, `duration_second_precision`, `otlp_cadence`, `otlp_batch_config`, and `opaque_tokens` validation
+//     tags are contributed by the `bytes`, `time`, `telemetry/otlp`, and `token` modules, composed via
 //     [github.com/alexfalkowski/go-service/v3/module.Library] rather than here, so this package does
 //     not need to know about their rules by name.
 //   - Decoder (NewDecoder) that dispatches config loading based on the "-config" / "-c" flag.
@@ -37,5 +37,5 @@ var Module = signal.Module(
 	signal.Constructor(attributeMap), signal.Constructor(metadataLimit),
 	signal.Constructor(loggerConfig), signal.Constructor(tracerConfig), signal.Constructor(metricsConfig),
 	signal.Constructor(propagationConfig),
-	signal.Constructor(accessConfig), signal.Constructor(grpcConfig), signal.Constructor(httpConfig), signal.Constructor(opaqueConfig),
+	signal.Constructor(accessConfig), signal.Constructor(grpcConfig), signal.Constructor(httpConfig),
 )

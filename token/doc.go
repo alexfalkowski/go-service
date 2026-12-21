@@ -13,6 +13,8 @@
 // [Config.Kind]:
 //
 //   - "jwt": JSON Web Tokens signed using Ed25519 (see the token/jwt package).
+//   - "opaque": clients read a provisioned credential from token.opaque.bearer.
+//     Servers verify it against their token.opaque.tokens registry (see the token/opaque package).
 //   - "paseto": PASETO v4 public tokens (see the token/paseto package).
 //
 // Concrete packages document their own token formats, claims, cryptographic
@@ -20,7 +22,7 @@
 //
 // # Cross-kind verification consistency
 //
-// The supported token kinds intentionally share the same high-level verification
+// JWT and PASETO share the same high-level verification
 // contract where their formats overlap:
 //
 //   - generated tokens bind the requested audience to the token,
@@ -49,7 +51,7 @@
 //
 // The standard startup path through
 // [github.com/alexfalkowski/go-service/v3/config.NewConfig] validates that the
-// nested JWT or PASETO block matching [Config.Kind] is present. Direct
+// nested JWT, opaque, or PASETO block matching [Config.Kind] is present. Direct
 // callers that construct [Config] without validation remain fail-closed:
 // [Token.Generate] and [Token.Verify] return
 // [github.com/alexfalkowski/go-service/v3/token/errors.ErrInvalidConfig] when

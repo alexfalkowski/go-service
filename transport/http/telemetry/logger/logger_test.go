@@ -147,7 +147,7 @@ func TestHandlerLogsStatusError(t *testing.T) {
 
 func TestHandlerLogsRedactedPasetoTokenError(t *testing.T) {
 	cfg := test.NewToken("paseto")
-	verifier := token.NewToken(cfg, test.FS, uuid.NewGenerator())
+	verifier := token.NewToken(token.TokenParams{Config: cfg, FS: test.FS, ID: uuid.NewGenerator(), Name: test.Name})
 	auth := token.NewHandler(http.NewRoutePolicy(), verifier)
 	var logs bytes.Buffer
 	slogLogger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{}))

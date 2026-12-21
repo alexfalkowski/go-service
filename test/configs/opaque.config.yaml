@@ -1,0 +1,36 @@
+environment: production
+id:
+  kind: uuid
+transport:
+  http:
+    address: tcp://localhost:0
+    token:
+      kind: opaque
+      opaque:
+        tokens:
+          - id: reports
+            subject: reporting
+            hash: "07b9297e2df6c13fad53cebbf6b3b553c2847cf9133950726f15b3ac2836e41a"
+          - id: expired
+            subject: reporting
+            hash: "8d574ece50b8ec008a3279e53e6e1920e509f8075b71d330f5eb40b8ecb33841"
+            expires_at: "2000-01-01T00:00:00Z"
+          - id: other
+            subject: other
+            hash: "d38dd94c0c63ce309c5d6c7c626c110b7e12d1977695fb43bce5b3c11439ead4"
+  grpc:
+    address: tcp://localhost:0
+    token:
+      kind: opaque
+      opaque:
+        tokens:
+          - id: stream
+            subject: reporting
+            hash: "96ad599023bc4d30c0fe6d19e48861d01f151bd762251fb9fe63e17a50c590b6"
+          - id: expired
+            subject: reporting
+            hash: "8d574ece50b8ec008a3279e53e6e1920e509f8075b71d330f5eb40b8ecb33841"
+            expires_at: "2000-01-01T00:00:00Z"
+          - id: other
+            subject: other
+            hash: "d38dd94c0c63ce309c5d6c7c626c110b7e12d1977695fb43bce5b3c11439ead4"

@@ -5,20 +5,42 @@ import (
 	"encoding/hex"
 	"fmt"
 
+	"github.com/alexfalkowski/go-service/v3/bytes"
+	"github.com/alexfalkowski/go-service/v3/net/header"
+	"github.com/alexfalkowski/go-service/v3/os"
 	"github.com/alexfalkowski/go-service/v3/strings"
 	"github.com/alexfalkowski/go-service/v3/time"
 	"github.com/alexfalkowski/go-service/v3/token/errors"
 )
 
-// Config configures opaque token verification for a service.
+// Config configures an outbound bearer credential and inbound token verification.
 type Config struct {
+	// Bearer is the client credential source (env:NAME or file:<path>), without the Bearer scheme.
+	Bearer string `yaml:"bearer,omitempty" json:"bearer,omitempty" toml:"bearer,omitempty"`
+
 	// Tokens is required when verification is enabled. An empty list accepts no tokens.
-	Tokens Tokens `yaml:"tokens" json:"tokens" toml:"tokens"`
+	Tokens Tokens `yaml:"tokens" json:"tokens" toml:"tokens" validate:"required_without=Bearer,omitnil,opaque_tokens"`
 }
 
-// IsEnabled reports whether the service has configured opaque token verification.
+// IsEnabled reports whether opaque token configuration is present.
 func (c *Config) IsEnabled() bool {
 	return c != nil
+}
+
+// GetBearer reads the provisioned credential with [os.FS.ReadSource] on each call.
+// Empty values, whitespace and invalid metadata bytes are rejected without disclosing the value.
+func (c *Config) GetBearer(fs *os.FS) ([]byte, error) {
+	bearer, err := fs.ReadSource(c.Bearer)
+	if err != nil {
+		return nil, err
+	}
+
+	value := bytes.String(bearer)
+	if strings.IsEmpty(value) || strings.Contains(value, strings.Space) || !header.ValidMetadataValue(value) {
+		return nil, errors.ErrInvalidConfig
+	}
+
+	return bearer, nil
 }
 
 // Tokens keeps the configured records in order so duplicate IDs survive decoding.
@@ -60,13 +82,13 @@ func (ts Tokens) Validate() error {
 	return nil
 }
 
-// TokenConfig binds an opaque token to the identity returned by [Verifier.Verify].
+// TokenConfig binds an opaque token to the identity returned by [Token.Verify].
 type TokenConfig struct {
 	// ExpiresAt is the optional instant when the token stops working.
 	// Store it in UTC as an RFC 3339 timestamp ending in Z.
 	ExpiresAt *time.Time `yaml:"expires_at,omitempty" json:"expires_at,omitempty" toml:"expires_at,omitempty"`
 
-	// ID is the unique, underscore-free ID supplied to [Generate].
+	// ID is the unique, underscore-free ID supplied to [Token.Generate].
 	ID string `yaml:"id" json:"id" toml:"id"`
 
 	// Subject is the identity to return on successful verification.

@@ -17,6 +17,7 @@ import (
 	"github.com/alexfalkowski/go-service/v3/telemetry"
 	"github.com/alexfalkowski/go-service/v3/telemetry/otlp"
 	"github.com/alexfalkowski/go-service/v3/time"
+	"github.com/alexfalkowski/go-service/v3/token"
 	"github.com/alexfalkowski/go-service/v3/transport"
 	"github.com/alexfalkowski/go-service/v3/transport/http"
 	"github.com/alexfalkowski/go-service/v3/transport/http/hooks"
@@ -33,8 +34,8 @@ import (
 //   - [encoding.Module] (encoding registry and default encoders)
 //   - [stream.Module] (streaming encoding registry and default streaming encoders/decoders)
 //   - [crypto.Module] (crypto primitives and helpers)
-//   - [bytes.Module], [time.Module], [otlp.Module] (time providers/utilities, plus the `config_size`,
-//     `duration_second_precision`, `otlp_cadence`, and `otlp_batch_config` validation rules consumed
+//   - [bytes.Module], [time.Module], [otlp.Module], [token.Module] (time providers/utilities, plus the `config_size`,
+//     `duration_second_precision`, `otlp_cadence`, `otlp_batch_config`, and `opaque_tokens` validation rules consumed
 //     by [config.Module])
 //   - [sync.Module] (shared buffer pool wiring)
 //   - [id.Module] (ID generator implementations and selection)
@@ -49,6 +50,7 @@ var Library = signal.Module(
 	bytes.Module,
 	time.Module,
 	otlp.Module,
+	token.Module,
 	sync.Module,
 	id.Module,
 )

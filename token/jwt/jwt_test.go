@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	"github.com/alexfalkowski/go-service/v3/crypto/ed25519"
-	"github.com/alexfalkowski/go-service/v3/crypto/rand"
 	"github.com/alexfalkowski/go-service/v3/id/uuid"
 	"github.com/alexfalkowski/go-service/v3/internal/test"
 	"github.com/alexfalkowski/go-service/v3/time"
@@ -232,7 +231,7 @@ func TestTokenRejectsInvalidSignature(t *testing.T) {
 	cfg := test.NewToken("jwt")
 	token := jwt.NewToken(cfg.JWT, test.FS, uuid.NewGenerator())
 
-	_, private, err := ed25519.NewGenerator(rand.NewGenerator(rand.NewReader())).Generate()
+	_, private, err := ed25519.NewGenerator(test.Rand).Generate()
 	require.NoError(t, err)
 
 	wrongCfg := cloneConfig(cfg.JWT)

@@ -61,23 +61,17 @@ func TestGenerateBytesReadsShortChunksFully(t *testing.T) {
 
 func TestGeneratorPropagatesEntropyErrors(t *testing.T) {
 	t.Run("bytes", func(t *testing.T) {
-		gen := rand.NewGenerator(&test.ErrReaderCloser{})
-
-		_, err := gen.GenerateBytes(5)
+		_, err := test.ErrRand.GenerateBytes(5)
 		require.Error(t, err)
 	})
 
 	t.Run("text", func(t *testing.T) {
-		gen := rand.NewGenerator(&test.ErrReaderCloser{})
-
-		_, err := gen.GenerateText(5)
+		_, err := test.ErrRand.GenerateText(5)
 		require.Error(t, err)
 	})
 
 	t.Run("base32 text", func(t *testing.T) {
-		gen := rand.NewGenerator(&test.ErrReaderCloser{})
-
-		text, err := gen.Text()
+		text, err := test.ErrRand.Text()
 		require.ErrorIs(t, err, test.ErrFailed)
 		require.Empty(t, text)
 	})

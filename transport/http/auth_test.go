@@ -7,11 +7,14 @@ import (
 	"github.com/alexfalkowski/go-service/v3/bytes"
 	"github.com/alexfalkowski/go-service/v3/id/uuid"
 	"github.com/alexfalkowski/go-service/v3/internal/test"
+	"github.com/alexfalkowski/go-service/v3/meta"
 	"github.com/alexfalkowski/go-service/v3/net/http"
 	"github.com/alexfalkowski/go-service/v3/net/http/media"
 	"github.com/alexfalkowski/go-service/v3/strings"
 	"github.com/alexfalkowski/go-service/v3/token"
 	"github.com/alexfalkowski/go-service/v3/token/access"
+	"github.com/alexfalkowski/go-service/v3/token/errors"
+	httptoken "github.com/alexfalkowski/go-service/v3/transport/http/token"
 	"github.com/stretchr/testify/require"
 )
 
@@ -20,9 +23,9 @@ func TestUnaryHandlerAuthenticatesSupportedToken(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			cfg := test.NewToken(kind)
 			gen := uuid.NewGenerator()
-			tkn := token.NewToken(cfg, test.FS, gen)
+			tkn := httptoken.NewToken(httptoken.TokenParams{Config: cfg, FS: test.FS, ID: gen, Name: test.Name})
 
-			world := test.NewStartedWorld(t, test.WithWorldTelemetry("otlp"), test.WithWorldToken(tkn, tkn), test.WithWorldHTTP())
+			world := test.NewStartedWorld(t, test.WithWorldTelemetry("otlp"), test.WithWorldToken(httptoken.NewGenerator(tkn), tkn), test.WithWorldHTTP())
 
 			world.RPCServer.Route("/hello", test.SuccessSayHello)
 
@@ -42,9 +45,75 @@ func TestUnaryHandlerAuthenticatesSupportedToken(t *testing.T) {
 	}
 }
 
+func TestOpaqueClientUsesProvisionedBearer(t *testing.T) {
+	t.Setenv("REPORTS_TOKEN", test.OpaqueToken("reports"))
+	cfg := test.NewOpaqueClientToken("env:REPORTS_TOKEN")
+	tkn := httptoken.NewToken(httptoken.TokenParams{Config: cfg, FS: test.FS, Name: "client"})
+	world := test.NewWorld(t, test.WithWorldHTTP(), test.WithWorldOpaqueTokens(t, httptoken.NewGenerator(tkn)))
+	world.HandleRoute("GET /reports", http.HandlerFunc(func(res http.ResponseWriter, req *http.Request) {
+		_, _ = res.Write([]byte(meta.UserID(req.Context()).Value()))
+	}))
+	world.Start()
+
+	url := world.PathServerURL("http", "reports")
+	res, body, err := world.GetBody(t.Context(), url, nil)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, res.StatusCode)
+	require.Equal(t, "reporting", body)
+
+	t.Setenv("REPORTS_TOKEN", test.OpaqueToken("other"))
+	res, _, err = world.GetBody(t.Context(), url, nil)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusForbidden, res.StatusCode)
+
+	t.Setenv("REPORTS_TOKEN", "")
+	res, _, err = world.GetBody(t.Context(), url, nil)
+	require.ErrorIs(t, err, errors.ErrInvalidConfig)
+	require.Nil(t, res)
+}
+
+func TestOpaqueTokenAuthentication(t *testing.T) {
+	world := test.NewWorld(t, test.WithWorldHTTP(), test.WithWorldOpaqueTokens(t, nil))
+	handler := http.HandlerFunc(func(res http.ResponseWriter, req *http.Request) {
+		_, _ = res.Write([]byte(meta.UserID(req.Context()).Value()))
+	})
+	world.HandleRoute("GET /reports", handler)
+	world.HandleRoute("GET /public", handler, http.WithRouteUnauthenticated())
+	world.HandleRoute("GET /ops", handler, http.WithRouteOperation())
+	world.Start()
+
+	for _, tt := range []struct {
+		name   string
+		path   string
+		bearer string
+		status int
+		body   string
+	}{
+		{"valid", "reports", test.OpaqueToken("reports"), http.StatusOK, "reporting"},
+		{"missing", "reports", strings.Empty, http.StatusUnauthorized, "http: unauthorized"},
+		{"invalid", "reports", "test_reports_B" + strings.Repeat("A", 42), http.StatusUnauthorized, "http: unauthorized"},
+		{"expired", "reports", test.OpaqueToken("expired"), http.StatusUnauthorized, "http: unauthorized"},
+		{"denied", "reports", test.OpaqueToken("other"), http.StatusForbidden, "http: forbidden"},
+		{"unauthenticated route", "public", strings.Empty, http.StatusOK, strings.Empty},
+		{"operation", "ops", strings.Empty, http.StatusOK, strings.Empty},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			header := http.Header{}
+			if !strings.IsEmpty(tt.bearer) {
+				header.Set(http.AuthorizationKey, "Bearer "+tt.bearer)
+			}
+
+			res, body, err := world.GetBody(t.Context(), world.PathServerURL("http", tt.path), header)
+			require.NoError(t, err)
+			require.Equal(t, tt.status, res.StatusCode)
+			require.Equal(t, tt.body, body)
+		})
+	}
+}
+
 func TestUnaryHandlerRejectsUnknownTokenKind(t *testing.T) {
 	cfg := test.NewToken("none")
-	tkn := token.NewToken(cfg, test.FS, nil)
+	tkn := token.NewToken(cfg, test.FS, nil, test.Name)
 
 	world := test.NewStartedWorld(t, test.WithWorldTelemetry("otlp"), test.WithWorldToken(test.NewGenerator("test", nil), tkn), test.WithWorldHTTP())
 

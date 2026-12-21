@@ -2,10 +2,49 @@ package test
 
 import (
 	"strconv"
+	"testing"
 
 	"github.com/alexfalkowski/go-service/v3/bytes"
+	"github.com/alexfalkowski/go-service/v3/config"
+	"github.com/alexfalkowski/go-service/v3/flag"
 	"github.com/alexfalkowski/go-service/v3/strings"
+	"github.com/alexfalkowski/go-service/v3/token"
+	"github.com/alexfalkowski/go-service/v3/token/access"
+	"github.com/stretchr/testify/require"
 )
+
+// WithWorldOpaqueTokens loads the transport's registry and access policy and sets the client generator.
+func WithWorldOpaqueTokens(tb testing.TB, generator token.Generator) WorldOption {
+	tb.Helper()
+
+	set := flag.NewFlagSet("test")
+	set.AddConfig(FilePath("configs/opaque.config.yaml"))
+	cfg, err := config.NewConfig[config.Config](NewDecoder(set), Validator)
+	require.NoError(tb, err)
+
+	controller, err := access.NewController(&access.Config{
+		Model: FilePath("configs/rbac.conf"),
+		Policy: `p, reporting, http:GET /reports, invoke
+p, reporting, grpc:/greet.v1.GreeterService/SayHello, invoke
+p, reporting, grpc:/greet.v1.GreeterService/SayStreamHello, invoke`,
+	}, FS)
+	require.NoError(tb, err)
+
+	return worldOptionFunc(func(o *options) {
+		c := cfg.Transport.HTTP.Token
+		if o.grpc {
+			c = cfg.Transport.GRPC.Token
+		}
+		o.generator = generator
+		o.verifier = token.NewToken(c, nil, nil, Name)
+		o.access = controller
+	})
+}
+
+// OpaqueToken returns the bearer matching the fixture's all-zero test secret.
+func OpaqueToken(id string) string {
+	return strings.Concat("test_", id, "_", strings.Repeat("A", 43))
+}
 
 // NewGenerator returns a token generator test double that always yields the configured token and error.
 func NewGenerator(token string, err error) *Generator {

@@ -131,8 +131,10 @@ func TestApplicationServerRejectsInvalidConfiguration(t *testing.T) {
 		{name: "rejects invalid HTTP configuration", config: test.FilePath("configs/invalid_http.config.yaml"), want: "unknown port"},
 		{name: "rejects invalid grpc configuration", config: test.FilePath("configs/invalid_grpc.config.yaml"), want: "unknown port"},
 		{name: "rejects invalid debug configuration", config: test.FilePath("configs/invalid_debug.config.yaml"), want: "unknown port"},
+		{name: "rejects HTTP opaque auth without a registry", config: test.FilePath("configs/invalid_opaque_http.config.yaml"), want: "Token.Opaque"},
+		{name: "rejects gRPC opaque auth without a registry", config: test.FilePath("configs/invalid_opaque_grpc.config.yaml"), want: "Token.Opaque"},
 		{name: "rejects an invalid opaque token digest", config: test.FilePath("configs/invalid_opaque_digest.config.yaml"), want: "invalid opaque token hash"},
-		{name: "rejects duplicate opaque token IDs", config: test.FilePath("configs/invalid_opaque_duplicate_id.config.yaml"), want: "duplicate opaque.tokens[1].id"},
+		{name: "rejects duplicate opaque token IDs", config: test.FilePath("configs/invalid_opaque_duplicate_id.config.yaml"), want: "opaque_tokens"},
 	}
 
 	for _, tt := range tests {

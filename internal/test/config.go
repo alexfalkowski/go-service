@@ -30,6 +30,7 @@ import (
 	"github.com/alexfalkowski/go-service/v3/token/access"
 	"github.com/alexfalkowski/go-service/v3/token/jwt"
 	"github.com/alexfalkowski/go-service/v3/token/keys"
+	"github.com/alexfalkowski/go-service/v3/token/opaque"
 	"github.com/alexfalkowski/go-service/v3/token/paseto"
 	"github.com/alexfalkowski/go-service/v3/transport"
 	"github.com/alexfalkowski/go-service/v3/transport/breaker"
@@ -51,15 +52,12 @@ const (
 // Validator is the shared config validator used by test helpers.
 var Validator = newValidator()
 
-// newValidator builds a Validator with every repository-owned validation rule registered, by composing
-// the same contributing modules as [config.Module] plus [time.Module] (which [config.Module] relies on
-// [github.com/alexfalkowski/go-service/v3/module.Library] to provide in real applications), outside of
-// a full server/client app.
+// newValidator registers the same validation rules as [github.com/alexfalkowski/go-service/v3/module.Library].
 func newValidator() *validate.Validator {
 	var v *validate.Validator
 
 	_, err := signal.NewApp(
-		bytes.Module, time.Module, otlp.Module,
+		bytes.Module, time.Module, otlp.Module, token.Module,
 		signal.Constructor(validate.NewValidator),
 		signal.Register(func(validator *validate.Validator) { v = validator }),
 	)
@@ -128,6 +126,11 @@ func NewToken(kind string) *token.Config {
 			},
 		},
 	}
+}
+
+// NewOpaqueClientToken configures a client to read its provisioned bearer from source.
+func NewOpaqueClientToken(source string) *token.Config {
+	return &token.Config{Kind: "opaque", Opaque: &opaque.Config{Bearer: source}}
 }
 
 // NewEd25519 returns Ed25519 key sources that point at the shared test secret fixtures.

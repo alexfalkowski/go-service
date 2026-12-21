@@ -14,17 +14,27 @@ import (
 	"github.com/alexfalkowski/go-service/v3/token/access"
 )
 
-// NewToken constructs a token service when token auth is enabled.
-//
-// The returned service is responsible for generating and verifying tokens according to cfg (for example,
-// JWT/PASETO token kinds as configured by the underlying token package).
-//
-// If cfg is disabled, it returns nil so callers can treat token auth as not configured.
-func NewToken(cfg *token.Config, fs *os.FS, gen id.Generator) *Token {
-	if !cfg.IsEnabled() {
+// TokenParams defines the dependencies for [NewToken].
+type TokenParams struct {
+	// ID generates identifiers for signed tokens.
+	ID id.Generator
+
+	// Config selects the token kind and its settings.
+	Config *token.Config
+
+	// FS resolves signing keys, verification keys, and opaque bearer sources.
+	FS *os.FS
+
+	// Name scopes opaque tokens to the service.
+	Name env.Name
+}
+
+// NewToken constructs a token service or returns nil when authentication is disabled.
+func NewToken(params TokenParams) *Token {
+	if !params.Config.IsEnabled() {
 		return nil
 	}
-	return &Token{Token: token.NewToken(cfg, fs, gen)}
+	return &Token{Token: token.NewToken(params.Config, params.FS, params.ID, params.Name)}
 }
 
 // Token wraps *[github.com/alexfalkowski/go-service/v3/token.Token] for HTTP transport integration.
@@ -70,7 +80,9 @@ type Handler struct {
 // Registered operation paths (health/metrics/etc.) and registered unauthenticated routes bypass verification.
 //
 // The handler expects an Authorization value to be available in the request context (typically injected by
-// [github.com/alexfalkowski/go-service/v3/net/http/meta.Handler]). It verifies the token using verifier, scoping verification to the request method and path.
+// [github.com/alexfalkowski/go-service/v3/net/http/meta.Handler]). It passes the request method and path
+// to the verifier as the audience. JWT and PASETO verify this audience. Opaque tokens are scoped to
+// the service. Use access control to restrict which routes an opaque token's subject may invoke.
 //
 // Behavior:
 //   - If verification fails, it writes an HTTP 401 error response and does not call next.
@@ -139,10 +151,7 @@ func (h *AccessHandler) ServeHTTP(res http.ResponseWriter, req *http.Request, ne
 	next(res, req)
 }
 
-// NewGenerator returns a [Generator] backed by token.
-//
-// If token is nil, it returns nil. This pattern allows DI graphs to inject a token generator only when token
-// auth is enabled/configured, and to leave client token-injection middleware disabled otherwise.
+// NewGenerator returns a [Generator] backed by token, or nil if token is nil.
 func NewGenerator(token *Token) Generator {
 	if token != nil {
 		return token
@@ -152,13 +161,13 @@ func NewGenerator(token *Token) Generator {
 
 // Generator is an alias for [token.Generator].
 //
-// Generators create Authorization tokens for outbound HTTP requests, typically scoped to the request method
+// Generators supply Authorization tokens for outbound HTTP requests, typically scoped to the request method
 // and path plus a caller identity (user id).
 type Generator token.Generator
 
 // NewRoundTripper constructs client-side token injection middleware for HTTP requests.
 //
-// For each outbound request, the RoundTripper generates a token and sets the request's Authorization
+// For each outbound request, the RoundTripper obtains a token and sets the request's Authorization
 // header to a single `Bearer` value.
 //
 // Callers should only install this RoundTripper when generator is non-nil.
@@ -173,10 +182,10 @@ type RoundTripper struct {
 	id        env.UserID
 }
 
-// RoundTrip sets the Authorization header using a generated token.
+// RoundTrip sets the Authorization header using the supplied token.
 //
-// For each request, it generates a token scoped to the request method and path and the configured user id
-// and then writes it as a single `Bearer` token in the Authorization header.
+// For each request, it passes the method, path, and configured user id to the generator.
+// Opaque clients reuse a provisioned credential. The result replaces the Authorization header.
 //
 // Failure behavior:
 //   - If token generation fails, it returns an unauthorized status error.

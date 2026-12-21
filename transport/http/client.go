@@ -71,10 +71,10 @@ func WithClientCompression() ClientOption {
 
 // WithClientTokenGenerator enables token injection using gen and id.
 //
-// When configured, the client will generate an Authorization token per request and add it to the outbound
-// request using the `Bearer` scheme. Token generation is scoped to the request
-// method plus URL path (for example `DELETE /users/123`) and the configured user
-// id. Query parameters are not included in the audience.
+// The client sets a Bearer Authorization header for each request. JWT and PASETO
+// use the configured user id as the subject and the method plus URL path
+// (for example `DELETE /users/123`) as the audience, excluding query parameters.
+// Opaque clients read a provisioned bearer.
 //
 // Token-enabled clients use [http.SameOriginRedirect] so credentials are not forwarded to cross-origin
 // redirect targets. Cross-origin redirects are returned to the caller as [http.ErrUseLastResponse].

@@ -24,7 +24,7 @@ func TestGeneratorGeneratesKeyOrReturnsEntropyError(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, signer)
 
-	gen = hmac.NewGenerator(rand.NewGenerator(&test.ErrReaderCloser{}))
+	gen = hmac.NewGenerator(test.ErrRand)
 	key, err = gen.Generate()
 	require.Error(t, err)
 	require.ErrorContains(t, err, "hmac")

@@ -1,21 +1,39 @@
 package grpc
 
 import (
+	"github.com/alexfalkowski/go-service/v3/env"
 	"github.com/alexfalkowski/go-service/v3/id"
 	"github.com/alexfalkowski/go-service/v3/os"
 	"github.com/alexfalkowski/go-service/v3/transport/grpc/token"
+	"github.com/alexfalkowski/go-signal/v2"
 )
 
-// NewToken constructs a token service for gRPC transport integration.
-//
-// The returned service is responsible for generating and verifying tokens according to cfg.Token (for example,
-// JWT/PASETO token kinds as configured by the underlying token package).
-//
-// If cfg is disabled or cfg.Token is omitted, it returns nil so downstream wiring can treat token auth
-// as not configured.
-func NewToken(cfg *Config, fs *os.FS, gen id.Generator) *token.Token {
-	if !cfg.IsEnabled() || !cfg.Token.IsEnabled() {
+// TokenParams defines dependencies for constructing the gRPC token service.
+type TokenParams struct {
+	signal.In
+
+	// ID generates identifiers for signed tokens.
+	ID id.Generator
+
+	// Config provides the gRPC token configuration.
+	Config *Config
+
+	// FS resolves signing keys, verification keys, and opaque bearer sources.
+	FS *os.FS
+
+	// Name scopes opaque tokens to the service.
+	Name env.Name
+}
+
+// NewToken constructs the gRPC token service or returns nil when authentication is disabled.
+func NewToken(params TokenParams) *token.Token {
+	if !params.Config.IsEnabled() {
 		return nil
 	}
-	return token.NewToken(cfg.Token, fs, gen)
+	return token.NewToken(token.TokenParams{
+		Config: params.Config.Token,
+		FS:     params.FS,
+		ID:     params.ID,
+		Name:   params.Name,
+	})
 }

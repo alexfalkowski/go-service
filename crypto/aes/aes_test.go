@@ -20,7 +20,7 @@ func TestGeneratorGeneratesKeyOrReturnsEntropyError(t *testing.T) {
 	require.NotEmpty(t, key)
 	require.Len(t, key, 32)
 
-	gen = aes.NewGenerator(rand.NewGenerator(&test.ErrReaderCloser{}))
+	gen = aes.NewGenerator(test.ErrRand)
 	key, err = gen.Generate()
 	require.Error(t, err)
 	require.Empty(t, key)
@@ -75,9 +75,7 @@ func TestNewCipherRejectsInvalidKeyConfiguration(t *testing.T) {
 
 func TestCipherRejectsInvalidCiphertext(t *testing.T) {
 	t.Run("nonce generation error", func(t *testing.T) {
-		gen := rand.NewGenerator(&test.ErrReaderCloser{})
-
-		cipher, err := aes.NewCipher(gen, test.FS, test.NewAES())
+		cipher, err := aes.NewCipher(test.ErrRand, test.FS, test.NewAES())
 		require.NoError(t, err)
 
 		_, err = cipher.Encrypt(crypto.Message{Data: strings.Bytes("test")})

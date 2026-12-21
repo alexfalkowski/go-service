@@ -20,8 +20,8 @@ type Config struct {
 	// TLS configures client-side TLS settings (for example trusted roots, certs, and keys where applicable).
 	TLS *tlsconfig.Config `yaml:"tls,omitempty" json:"tls,omitempty" toml:"tls,omitempty"`
 
-	// Token configures client-side token handling (for example minting/attaching auth tokens).
-	Token *token.Config `yaml:"token,omitempty" json:"token,omitempty" toml:"token,omitempty"`
+	// Token configures client-side token handling. Opaque clients require a bearer source.
+	Token *token.Config `yaml:"token,omitempty" json:"token,omitempty" toml:"token,omitempty" validate:"omitnil,excluded_if=Token.Kind opaque Token.Opaque.Bearer ''"`
 
 	// Retry configures client-side retry behavior for outbound requests.
 	Retry *retry.Config `yaml:"retry,omitempty" json:"retry,omitempty" toml:"retry,omitempty"`
