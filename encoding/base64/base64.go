@@ -4,8 +4,12 @@ import (
 	"encoding/base64"
 
 	"github.com/alexfalkowski/go-service/v3/bytes"
+	"github.com/alexfalkowski/go-service/v3/errors"
 	"github.com/alexfalkowski/go-service/v3/strings"
 )
+
+// ErrInvalidDecodedSize indicates that the input has the wrong length for the destination buffer.
+var ErrInvalidDecodedSize = errors.New("base64: invalid decoded size")
 
 // Encode encodes src using standard base64 encoding (RFC 4648) and returns the encoded string.
 //
@@ -34,4 +38,26 @@ func Decode(s string) ([]byte, error) {
 	n, err := base64.StdEncoding.Decode(buf, strings.Bytes(s))
 
 	return buf[:n], err
+}
+
+// EncodeRawURL encodes src as unpadded base64url text.
+func EncodeRawURL(src []byte) string {
+	return base64.RawURLEncoding.EncodeToString(src)
+}
+
+// DecodeRawURL decodes canonical, unpadded base64url text into dst.
+// It returns [ErrInvalidDecodedSize] if the decoded bytes do not fill dst exactly.
+func DecodeRawURL(dst []byte, s string) error {
+	if len(s) != base64.RawURLEncoding.EncodedLen(len(dst)) {
+		return ErrInvalidDecodedSize
+	}
+
+	n, err := base64.RawURLEncoding.Strict().Decode(dst, strings.Bytes(s))
+	if err != nil {
+		return err
+	}
+	if n != len(dst) {
+		return ErrInvalidDecodedSize
+	}
+	return nil
 }

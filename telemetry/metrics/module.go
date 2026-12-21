@@ -19,4 +19,7 @@ var Module = signal.Module(
 	signal.Register(registerMeterProvider),
 )
 
-func registerMeterProvider(_ MeterProvider) {}
+// registerMeterProvider forces [NewMeterProvider] to run at startup so instrumentation
+// that uses OpenTelemetry's global provider works even when no component requests a meter.
+func registerMeterProvider(_ MeterProvider) {
+}

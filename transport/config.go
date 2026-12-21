@@ -2,6 +2,7 @@ package transport
 
 import (
 	"github.com/alexfalkowski/go-service/v3/token/access"
+	"github.com/alexfalkowski/go-service/v3/token/opaque"
 	"github.com/alexfalkowski/go-service/v3/transport/grpc"
 	"github.com/alexfalkowski/go-service/v3/transport/http"
 )
@@ -38,6 +39,10 @@ type Config struct {
 	// When nil, HTTP transport wiring is effectively
 	// turned off and constructors such as [github.com/alexfalkowski/go-service/v3/transport/http.NewServer] typically return nil.
 	HTTP *http.Config `yaml:"http,omitempty" json:"http,omitempty" toml:"http,omitempty"`
+
+	// Opaque configures the shared opaque token registry loaded at server startup.
+	// A nil value disables the registry.
+	Opaque *opaque.Config `yaml:"opaque,omitempty" json:"opaque,omitempty" toml:"opaque,omitempty"`
 }
 
 // IsEnabled reports whether transport configuration is present.

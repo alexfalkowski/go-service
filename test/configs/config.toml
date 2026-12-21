@@ -125,6 +125,12 @@ endpoint = "time.cloudflare.com"
 model = "file:../test/configs/rbac.conf"
 policy = "file:../test/configs/rbac.csv"
 
+[[transport.opaque.tokens]]
+id = "reports"
+subject = "service:reporting"
+hash = "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+expires_at = "2030-01-01T00:00:00Z"
+
 [transport.http]
 address = "tcp://localhost:11000"
 max_receive_size = "2MB"

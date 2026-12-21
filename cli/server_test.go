@@ -126,10 +126,13 @@ func TestApplicationServerRejectsInvalidConfiguration(t *testing.T) {
 	tests := []struct {
 		name   string
 		config string
+		want   string
 	}{
-		{name: "rejects invalid HTTP configuration", config: test.FilePath("configs/invalid_http.config.yaml")},
-		{name: "rejects invalid grpc configuration", config: test.FilePath("configs/invalid_grpc.config.yaml")},
-		{name: "rejects invalid debug configuration", config: test.FilePath("configs/invalid_debug.config.yaml")},
+		{name: "rejects invalid HTTP configuration", config: test.FilePath("configs/invalid_http.config.yaml"), want: "unknown port"},
+		{name: "rejects invalid grpc configuration", config: test.FilePath("configs/invalid_grpc.config.yaml"), want: "unknown port"},
+		{name: "rejects invalid debug configuration", config: test.FilePath("configs/invalid_debug.config.yaml"), want: "unknown port"},
+		{name: "rejects an invalid opaque token digest", config: test.FilePath("configs/invalid_opaque_digest.config.yaml"), want: "invalid opaque token hash"},
+		{name: "rejects duplicate opaque token IDs", config: test.FilePath("configs/invalid_opaque_duplicate_id.config.yaml"), want: "duplicate opaque.tokens[1].id"},
 	}
 
 	for _, tt := range tests {
@@ -144,8 +147,8 @@ func TestApplicationServerRejectsInvalidConfiguration(t *testing.T) {
 			)
 
 			err := app.Run(t.Context())
-			require.Error(t, err)
-			require.ErrorContains(t, err, "unknown port")
+			require.ErrorContains(t, err, tt.want)
+			require.NotContains(t, err.Error(), "invalid-opaque-digest")
 		})
 	}
 }

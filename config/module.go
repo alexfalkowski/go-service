@@ -37,5 +37,5 @@ var Module = signal.Module(
 	signal.Constructor(attributeMap), signal.Constructor(metadataLimit),
 	signal.Constructor(loggerConfig), signal.Constructor(tracerConfig), signal.Constructor(metricsConfig),
 	signal.Constructor(propagationConfig),
-	signal.Constructor(accessConfig), signal.Constructor(grpcConfig), signal.Constructor(httpConfig),
+	signal.Constructor(accessConfig), signal.Constructor(grpcConfig), signal.Constructor(httpConfig), signal.Constructor(opaqueConfig),
 )

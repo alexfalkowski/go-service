@@ -2,6 +2,7 @@ package transport
 
 import (
 	"github.com/alexfalkowski/go-service/v3/net/server"
+	"github.com/alexfalkowski/go-service/v3/token/opaque"
 	"github.com/alexfalkowski/go-service/v3/transport/grpc"
 	"github.com/alexfalkowski/go-service/v3/transport/http"
 	"github.com/alexfalkowski/go-service/v3/transport/http/events"
@@ -17,6 +18,7 @@ import (
 //   - [github.com/alexfalkowski/go-service/v3/transport/grpc.Module]: gRPC transport server wiring (including TLS filesystem registration, interceptors, and health).
 //   - [github.com/alexfalkowski/go-service/v3/transport/http.Module]: HTTP transport server wiring (routing helpers, middleware, TLS filesystem registration, metrics, and health).
 //   - [github.com/alexfalkowski/go-service/v3/transport/http/events.Module]: CloudEvents HTTP receiver and webhook verification wiring.
+//   - [opaque.Module]: opaque token verifier and startup validation of its configuration.
 //
 // Server lifecycle wiring:
 // This module also provides [NewServers] (to collect enabled *[server.Service] instances) and registers
@@ -29,6 +31,7 @@ var Module = signal.Module(
 	grpc.Module,
 	http.Module,
 	events.Module,
+	opaque.Module,
 	signal.Constructor(NewAccessController),
 	signal.Constructor(NewServers),
 	signal.Register(server.Register),
