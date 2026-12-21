@@ -109,6 +109,13 @@ func TestAccessHandler(t *testing.T) {
 
 			require.Equal(t, tt.status, res.Code)
 			require.Equal(t, tt.called, called)
+
+			challenges := res.Result().Header.Values(http.WWWAuthenticateKey)
+			if tt.status == http.StatusUnauthorized {
+				require.Equal(t, []string{"Bearer"}, challenges)
+			} else {
+				require.Empty(t, challenges)
+			}
 		})
 	}
 }

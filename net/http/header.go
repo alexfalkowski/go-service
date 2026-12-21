@@ -72,6 +72,9 @@ const ServiceVersionKey = "Service-Version"
 // UserAgentKey is the HTTP header key used for User-Agent.
 const UserAgentKey = "User-Agent"
 
+// WWWAuthenticateKey is the HTTP header key used for WWW-Authenticate.
+const WWWAuthenticateKey = "WWW-Authenticate"
+
 // XForwardedForKey is the HTTP header key used for X-Forwarded-For.
 const XForwardedForKey = "X-Forwarded-For"
 

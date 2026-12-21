@@ -11,8 +11,11 @@ Supported token `kind` values:
 - `opaque`
 
 For all three kinds, the HTTP server checks tokens and access policy on
-matched protected routes. [HTTP route misses](transport.md#http-route-misses)
-keep the router's 404 or 405 response without requiring a token.
+matched protected routes. If token verification fails or the access check
+finds no verified user ID, the server returns HTTP 401 with
+`WWW-Authenticate: Bearer`. A policy denial returns HTTP 403 without a challenge.
+[HTTP route misses](transport.md#http-route-misses) keep the router's 404 or 405
+response without requiring a token.
 
 ## Opaque integration tokens
 
