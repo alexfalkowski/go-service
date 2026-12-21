@@ -8,12 +8,15 @@
 // external limiter at the edge, gateway, ingress, load balancer, or service-mesh
 // boundary for consistent enforcement before requests spend application CPU.
 //
-// Server-side HTTP limiter middleware is installed after metadata extraction
-// and token verification in the standard transport chain. Requests with
-// missing, malformed, or invalid authorization are rejected before they reach
-// this limiter; that is intentional and should be handled by an external edge,
-// gateway, ingress, load balancer, or service-mesh limiter when those attempts
-// need quota enforcement.
+// The standard HTTP transport rejects malformed authorization headers before
+// rate limiting. Routes that require token verification also reject missing or
+// invalid tokens before the limiter runs. Use an external limiter to put quotas
+// on those attempts.
+//
+// Route misses skip token verification and consume the default quota unless
+// the path is exempt. The service-method keys separate missed paths from
+// matched routes. With "user-id", misses share the empty user ID bucket even
+// when the request carries a bearer token.
 //
 // Start with [NewHandler] for server-side limiting and [NewRoundTripper] for client-side limiting.
 package limiter

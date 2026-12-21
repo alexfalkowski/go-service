@@ -31,6 +31,14 @@ func TestRequestResponseReturnsNilWithoutMetadata(t *testing.T) {
 	require.Nil(t, httpmeta.Response(t.Context()))
 }
 
+func TestWithRouteMissStoresMuxResult(t *testing.T) {
+	require.False(t, httpmeta.IsRouteMiss(t.Context()), "before routing")
+
+	ctx := httpmeta.WithRouteMiss(t.Context(), true)
+	require.True(t, httpmeta.IsRouteMiss(ctx), "route miss")
+	require.False(t, httpmeta.IsRouteMiss(httpmeta.WithRouteMiss(ctx, false)), "subsequent match")
+}
+
 func TestLimiterReturnsNilWithoutWithLimiter(t *testing.T) {
 	require.Nil(t, httpmeta.Limiter(t.Context()))
 }

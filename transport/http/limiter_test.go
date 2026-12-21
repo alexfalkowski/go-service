@@ -102,6 +102,44 @@ func TestServerLimiterMatchesRoutePattern(t *testing.T) {
 	require.Contains(t, res.Header.Get(http.RateLimitKey), `"default";r=1;`)
 }
 
+func TestServerLimiterSeparatesRouteMisses(t *testing.T) {
+	for _, kind := range []string{"service-method", "transport-service-method"} {
+		t.Run(kind, func(t *testing.T) {
+			cfg := test.NewLimiterConfig(kind, "1m", 1)
+			cfg.Paths = map[string]limiter.PathConfig{"/api/reports": {Tokens: new(uint64(2))}}
+			world := test.NewWorld(t, test.WithWorldHTTP(), test.WithWorldServerLimiter(cfg),
+				test.WithWorldToken(nil, test.NewVerifier("test")))
+			for _, path := range []string{"/api/reports", "/api/users"} {
+				world.HandleRoute(path, http.HandlerFunc(func(res http.ResponseWriter, _ *http.Request) {
+					res.WriteHeader(http.StatusNoContent)
+				}))
+			}
+			world.Start()
+
+			miss := world.PathServerURL("http", "api%2Freports")
+			res, err := world.GetNoBody(t.Context(), miss, nil)
+			require.NoError(t, err)
+			require.Equal(t, http.StatusNotFound, res.StatusCode)
+			require.Equal(t, `"default";q=1;w=60`, res.Header.Get(http.RateLimitPolicyKey))
+
+			res, err = world.GetNoBody(t.Context(), miss, nil)
+			require.NoError(t, err)
+			require.Equal(t, http.StatusTooManyRequests, res.StatusCode)
+
+			res, err = world.GetNoBody(t.Context(), world.PathServerURL("http", "api%2Fusers"), nil)
+			require.NoError(t, err)
+			require.Equal(t, http.StatusNotFound, res.StatusCode)
+
+			header := http.Header{http.AuthorizationKey: {"Bearer test"}}
+			for _, path := range []string{"api/reports", "api/users"} {
+				res, err = world.GetNoBody(t.Context(), world.PathServerURL("http", path), header)
+				require.NoError(t, err)
+				require.Equal(t, http.StatusNoContent, res.StatusCode, path)
+			}
+		})
+	}
+}
+
 func TestServerLimiterSetsRetryAfter(t *testing.T) {
 	world := test.NewWorld(t,
 		test.WithWorldTelemetry("otlp"),

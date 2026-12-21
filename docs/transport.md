@@ -195,6 +195,20 @@ The HTTP transport uses `net/http.NewMuxErrorHandler` to offer generated
 404 and 405 responses to [MVC status views](#http-status-views). Matched
 routes keep control of their responses.
 
+When token verification or access control is enabled, the mux resolves the
+request before either check. An unknown path returns 404. For a protected
+RPC registered as `POST /hello`, a `GET /hello` returns 405 with `Allow: POST`,
+while a `POST /hello` without a valid token returns 401. A matching wildcard
+or catch-all route follows its registered policy.
+
+Route misses skip token verification, access control and application
+middleware (`ServerParams.Handlers`) so a rewrite cannot send an unchecked
+request to a protected handler. On a match, clearing the request pattern
+in one handler does not skip later middleware. Misses use the unary timeout
+and request body limit, even when the decoded path resembles a streaming
+route. Metadata parsing and [rate limits](limiter.md#per-path-quotas) can
+also reject the request before the mux responds.
+
 - Register `server.Error(http.StatusNotFound, controller)` for a missing
   route. The transport uses `status.WriteError` and its usual `text/error`
   fallback.

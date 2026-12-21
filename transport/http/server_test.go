@@ -186,6 +186,36 @@ func TestServerMaxReceiveSizeWithUnknownLength(t *testing.T) {
 	require.Equal(t, "http: request entity too large", body)
 }
 
+func TestRouteMissKeepsUnaryLimits(t *testing.T) {
+	cfg := test.NewInsecureTransportConfig()
+	cfg.HTTP.MaxReceiveSize = 64
+	world := test.NewWorld(t, test.WithWorldHTTP(), test.WithWorldTransportConfig(cfg),
+		test.WithWorldToken(nil, test.NewVerifier("test")))
+	world.HandleRoute("POST /service/watch", http.HandlerFunc(func(res http.ResponseWriter, _ *http.Request) {
+		res.WriteHeader(http.StatusNoContent)
+	}), http.WithRouteStreaming())
+	view := world.MVCServer.NewFullView("views/error.tmpl")
+	world.MVCServer.Error(http.StatusNotFound, func(ctx context.Context) (*mvc.View, *mvc.Error[any]) {
+		if _, ok := ctx.Deadline(); !ok {
+			return nil, nil
+		}
+		return view, &mvc.Error[any]{Message: "Missing page"}
+	})
+	world.Start()
+
+	url := world.PathServerURL("http", "service%2Fwatch")
+	header := http.Header{http.AcceptKey: {media.HTML}}
+	res, body, err := world.PostBody(t.Context(), url, header, http.NoBody)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusNotFound, res.StatusCode)
+	require.Contains(t, body, "Missing page")
+
+	reader := &test.UnknownLengthReader{Reader: strings.NewReader(strings.Repeat("a", 65))}
+	res, _, err = world.PostBody(t.Context(), url, header, reader)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusRequestEntityTooLarge, res.StatusCode)
+}
+
 func TestServerRecoversPanic(t *testing.T) {
 	log, capture := newPanicTestLogger(t)
 	world := test.NewWorld(t, test.WithWorldHTTP(), test.WithWorldLogger(log))

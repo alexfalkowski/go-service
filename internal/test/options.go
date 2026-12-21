@@ -38,6 +38,7 @@ type options struct {
 	transport     *transport.Config
 	telemetry     string
 	loggerConfig  string
+	httpHandlers  []http.ChainedHandler
 	secure        bool
 	compression   bool
 	http          bool
@@ -156,10 +157,11 @@ func WithWorldRoundTripper(rt http.RoundTripper) WorldOption {
 	})
 }
 
-// WithWorldHTTP enables registration of the HTTP transport server.
-func WithWorldHTTP() WorldOption {
+// WithWorldHTTP enables the HTTP server with the supplied application middleware.
+func WithWorldHTTP(handlers ...http.ChainedHandler) WorldOption {
 	return worldOptionFunc(func(o *options) {
 		o.http = true
+		o.httpHandlers = handlers
 	})
 }
 

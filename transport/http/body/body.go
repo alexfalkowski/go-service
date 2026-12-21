@@ -3,6 +3,7 @@ package body
 import (
 	"github.com/alexfalkowski/go-service/v3/net/http"
 	"github.com/alexfalkowski/go-service/v3/net/http/body"
+	"github.com/alexfalkowski/go-service/v3/net/http/meta"
 )
 
 // NewHandler constructs request body size limiting middleware that never buffers request-streaming routes in routePolicy,
@@ -43,7 +44,7 @@ type Handler struct {
 // any, is applied by next itself (see
 // [github.com/alexfalkowski/go-service/v3/net/http/content/stream.RequestStream.Recv]), not by ServeHTTP.
 func (h *Handler) ServeHTTP(res http.ResponseWriter, req *http.Request, next http.HandlerFunc) {
-	if h.routePolicy != nil && h.routePolicy.IsRequestStreaming(req) {
+	if !meta.IsRouteMiss(req.Context()) && h.routePolicy != nil && h.routePolicy.IsRequestStreaming(req) {
 		body.NewLazyHandler(next, h.limit).ServeHTTP(res, req)
 		return
 	}
