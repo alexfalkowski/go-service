@@ -5,11 +5,13 @@ import (
 	"testing"
 
 	"github.com/alexfalkowski/go-service/v3/bytes"
+	"github.com/alexfalkowski/go-service/v3/context"
 	"github.com/alexfalkowski/go-service/v3/id/uuid"
 	"github.com/alexfalkowski/go-service/v3/internal/test"
 	"github.com/alexfalkowski/go-service/v3/meta"
 	"github.com/alexfalkowski/go-service/v3/net/http"
 	"github.com/alexfalkowski/go-service/v3/net/http/media"
+	"github.com/alexfalkowski/go-service/v3/net/http/mvc"
 	"github.com/alexfalkowski/go-service/v3/strings"
 	"github.com/alexfalkowski/go-service/v3/token"
 	"github.com/alexfalkowski/go-service/v3/token/access"
@@ -40,7 +42,48 @@ func TestUnaryHandlerAuthenticatesSupportedToken(t *testing.T) {
 			res, body, err := world.ResponseWithBody(t.Context(), url, http.MethodPost, header, bytes.NewBufferString(`{"name":"test"}`))
 			require.NoError(t, err)
 			require.Equal(t, http.StatusOK, res.StatusCode)
-			require.NotEmpty(t, body)
+			require.Contains(t, body, "Hello test")
+		})
+	}
+}
+
+func TestAuthenticationPreservesRouteMisses(t *testing.T) {
+	pages := []struct {
+		path       string
+		status     int
+		message    string
+		allow      string
+		middleware string
+	}{
+		{"public", http.StatusOK, test.Model.Title, strings.Empty, "true"},
+		{"missing", http.StatusNotFound, "Missing page", strings.Empty, strings.Empty},
+		{"hello", http.StatusMethodNotAllowed, "Choose another method", http.MethodPost, strings.Empty},
+	}
+
+	for _, kind := range []string{"opaque", "jwt", "paseto"} {
+		t.Run(kind, func(t *testing.T) {
+			world := newMixedAuthWorld(t, kind)
+
+			for _, tt := range pages {
+				t.Run("GET /"+tt.path, func(t *testing.T) {
+					header := http.Header{http.AcceptKey: {media.HTML}}
+					res, body, err := world.GetBody(t.Context(), world.PathServerURL("http", tt.path), header)
+					require.NoError(t, err)
+					require.Equal(t, tt.status, res.StatusCode)
+					require.Equal(t, tt.allow, res.Header.Get("Allow"))
+					require.Equal(t, tt.middleware, res.Header.Get("X-Test-Middleware"))
+					require.NotEmpty(t, res.Header.Get(http.RateLimitKey))
+					require.Equal(t, "text/html; charset=utf-8", res.Header.Get(http.ContentTypeKey))
+					require.Contains(t, body, tt.message)
+				})
+			}
+
+			t.Run("POST /hello", func(t *testing.T) {
+				res, body, err := world.PostBody(t.Context(), world.PathServerURL("http", "hello"), nil, strings.NewReader(`{"name":"test"}`))
+				require.NoError(t, err)
+				require.Equal(t, http.StatusUnauthorized, res.StatusCode)
+				require.Equal(t, "http: unauthorized", body)
+			})
 		})
 	}
 }
@@ -78,6 +121,7 @@ func TestOpaqueTokenAuthentication(t *testing.T) {
 		_, _ = res.Write([]byte(meta.UserID(req.Context()).Value()))
 	})
 	world.HandleRoute("GET /reports", handler)
+	world.HandleRoute("GET /reports/{id}", handler)
 	world.HandleRoute("GET /public", handler, http.WithRouteUnauthenticated())
 	world.HandleRoute("GET /ops", handler, http.WithRouteOperation())
 	world.Start()
@@ -94,6 +138,9 @@ func TestOpaqueTokenAuthentication(t *testing.T) {
 		{"invalid", "reports", "test_reports_B" + strings.Repeat("A", 42), http.StatusUnauthorized, "http: unauthorized"},
 		{"expired", "reports", test.OpaqueToken("expired"), http.StatusUnauthorized, "http: unauthorized"},
 		{"denied", "reports", test.OpaqueToken("other"), http.StatusForbidden, "http: forbidden"},
+		{"protected wildcard", "reports/42", strings.Empty, http.StatusUnauthorized, "http: unauthorized"},
+		{"unknown route with invalid token", "missing", test.OpaqueToken("invalid"), http.StatusNotFound, "http: not found"},
+		{"unknown route", "missing", test.OpaqueToken("reports"), http.StatusNotFound, "http: not found"},
 		{"unauthenticated route", "public", strings.Empty, http.StatusOK, strings.Empty},
 		{"operation", "ops", strings.Empty, http.StatusOK, strings.Empty},
 	} {
@@ -332,4 +379,44 @@ func TestUnaryHandlerReturnsBreakerError(t *testing.T) {
 		})
 	}
 	require.Error(t, err)
+}
+
+func newMixedAuthWorld(t *testing.T, kind string) *test.World {
+	t.Helper()
+
+	var auth test.WorldOption
+	if kind == "opaque" {
+		auth = test.WithWorldOpaqueTokens(t, nil)
+	} else {
+		auth = test.WithWorldToken(nil, token.NewToken(test.NewToken(kind), test.FS, uuid.NewGenerator(), test.Name))
+	}
+
+	world := test.NewWorld(t, test.WithWorldHTTP(clearPatternHandler{}, &test.HeaderHandler{}), auth,
+		test.WithWorldServerLimiter(test.NewLimiterConfig("user-agent", "1s", 100)),
+	)
+	world.RPCServer.Route("/hello", test.SuccessSayHello)
+
+	page := world.MVCServer.NewFullView("views/hello.tmpl")
+	world.MVCServer.Get("/public", mvc.Action[test.Page]{
+		Handle: func(context.Context) (*mvc.View, *test.Page, error) {
+			return page, &test.Model, nil
+		},
+	}, mvc.WithRouteUnauthenticated())
+
+	view := world.MVCServer.NewFullView("views/error.tmpl")
+	world.MVCServer.Error(http.StatusNotFound, func(context.Context) (*mvc.View, *mvc.Error[any]) {
+		return view, &mvc.Error[any]{Message: "Missing page"}
+	})
+	world.MVCServer.Error(http.StatusMethodNotAllowed, func(context.Context) (*mvc.View, *mvc.Error[any]) {
+		return view, &mvc.Error[any]{Message: "Choose another method"}
+	})
+
+	return world.Start()
+}
+
+type clearPatternHandler struct{}
+
+func (clearPatternHandler) ServeHTTP(res http.ResponseWriter, req *http.Request, next http.HandlerFunc) {
+	req.Pattern = strings.Empty
+	next(res, req)
 }

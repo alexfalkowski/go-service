@@ -65,6 +65,8 @@ type Server struct {
 	Logger *logger.Logger
 	// Generator generates request identifiers.
 	Generator id.Generator
+	// HTTPHandlers supplies application middleware in registration order.
+	HTTPHandlers []http.ChainedHandler
 	// RegisterHTTP enables HTTP server construction.
 	RegisterHTTP bool
 	// RegisterGRPC enables gRPC server construction.
@@ -92,7 +94,7 @@ func (s *Server) Register() error {
 			Config:   s.TransportConfig.HTTP,
 			Logger:   s.Logger,
 			Limiter:  s.HTTPLimiter,
-			Handlers: []http.ChainedHandler{&EmptyHandler{}},
+			Handlers: s.HTTPHandlers,
 			Verifier: s.Verifier, Access: s.Access, ID: s.Generator,
 			UserAgent: UserAgent, Version: Version,
 			RoutePolicy: s.RoutePolicy, RequestFilter: s.RequestFilter,
@@ -147,11 +149,12 @@ func (s *Server) Register() error {
 	return nil
 }
 
-// EmptyHandler is a no-op chained middleware used in server tests.
-type EmptyHandler struct{}
+// HeaderHandler marks responses that pass through application middleware.
+type HeaderHandler struct{}
 
-// ServeHTTP implements [http.ChainedHandler] and just calls the next handler.
-func (*EmptyHandler) ServeHTTP(rw http.ResponseWriter, r *http.Request, next http.HandlerFunc) {
+// ServeHTTP sets the test header before the next handler writes the response.
+func (*HeaderHandler) ServeHTTP(rw http.ResponseWriter, r *http.Request, next http.HandlerFunc) {
+	rw.Header().Set("X-Test-Middleware", "true")
 	next(rw, r)
 }
 

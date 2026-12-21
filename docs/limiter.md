@@ -34,7 +34,8 @@ transport:
 > - The `user-id` key uses the verified principal stored in metadata. For JWT/PASETO tokens this is the subject claim. Prefer it when authenticated identity is available.
 > - The `transport-service-method` key prefixes the service-method value with the transport name, such as `http:GET /users/{id}` or `grpc:/users.v1.Users/Get`, so HTTP and gRPC operations use separate buckets.
 > - The `service-method` key uses HTTP route/path metadata or the gRPC full method name. Prefer `transport-service-method` unless cross-transport operations intentionally share quota.
-> - Server-side HTTP and gRPC limiters run after metadata extraction and token verification, so missing, malformed, or invalid authorization is rejected before it reaches the limiter. This is intentional; enforce quotas for those attempts with an external edge, gateway, ingress, load balancer, or service-mesh limiter.
+> - On HTTP routes and gRPC methods that require token verification, missing or invalid tokens are rejected before rate limiting. Use an external limiter to enforce quotas on those attempts.
+> - [HTTP route misses](transport.md#http-route-misses) skip token verification and still consume quota unless the path is exempt. With `user-id`, these requests share the empty user ID bucket even when a bearer token is present. Metadata parsing still rejects malformed authorization headers before rate limiting.
 > - Server-side HTTP limiters set `RateLimit` and `RateLimit-Policy` headers; denied HTTP requests also set `Retry-After` when reset timing is available. Server-side gRPC limiters set `ratelimit` and `ratelimit-policy` response metadata; denied gRPC requests also attach a `google.rpc.RetryInfo` detail when reset timing is available.
 > - gRPC stream limiters consume one token when the stream opens and one token for each `RecvMsg` and `SendMsg` operation. Unary HTTP and gRPC requests consume one token per request/RPC.
 
@@ -66,7 +67,9 @@ transport:
           interval: 1m
 ```
 
-Keys match the service-method metadata exactly. On HTTP servers, use the registered pattern, including its method prefix when present. Requests for `GET /users/123` and `GET /users/456` share the same user's 50-token quota. HTTP falls back to the URL path when no pattern is available. For gRPC, use the full method name including the leading slash.
+On HTTP servers, use the registered pattern, including its method prefix when present. Requests for `GET /users/123` and `GET /users/456` share the same user's 50-token quota. For gRPC, use the full method name including the leading slash.
+
+HTTP route misses use the default quota unless the path is exempt. With `service-method` or `transport-service-method`, each missed path has a separate key from any registered route, even when their decoded paths are identical.
 
 HTTP clients use the URL path. Configure `"/"` to give `https://example.com` and `https://example.com/` the same root quota. Empty keys are invalid. Without a `"/"` entry, the default quota keeps the original URL path for key selection.
 

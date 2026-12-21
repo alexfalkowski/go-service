@@ -130,6 +130,9 @@ type ServerParams struct {
 //   - gzip compression wrapping the final mux handler, including 404 and 405 fallbacks
 //     ([github.com/alexfalkowski/go-service/v3/net/http/compress.GzipHandler] with [http.NewMuxErrorHandler])
 //
+// When token verification or access control is enabled, mux misses skip both checks and
+// user-provided handlers. Rate and body limits still apply before the mux renders a 404 or 405.
+//
 // Route policy from `params.RoutePolicy` controls middleware bypasses. Registered operation routes
 // (health/metrics/etc.) bypass logging, token verification, rate limiting, and access control.
 // Registered unauthenticated routes bypass token verification and access control only. Registered
@@ -168,7 +171,7 @@ func NewServer(params ServerParams) (*Server, error) {
 	neg.Use(&recoveryHandler{})
 
 	if params.Verifier != nil {
-		neg.Use(token.NewHandler(params.RoutePolicy, params.Verifier))
+		useRouteHandler(neg, params, token.NewHandler(params.RoutePolicy, params.Verifier))
 	}
 
 	if params.Limiter != nil {
@@ -176,13 +179,13 @@ func NewServer(params ServerParams) (*Server, error) {
 	}
 
 	if params.Access != nil {
-		neg.Use(token.NewAccessHandler(params.RoutePolicy, params.Access))
+		useRouteHandler(neg, params, token.NewAccessHandler(params.RoutePolicy, params.Access))
 	}
 
 	neg.Use(body.NewHandler(params.RoutePolicy, params.Config.GetMaxReceiveSize().Bytes()))
 
 	for _, hd := range params.Handlers {
-		neg.Use(hd)
+		useRouteHandler(neg, params, hd)
 	}
 
 	handler := http.NewMuxErrorHandler(params.Mux, params.Pool, status.HandleMuxError)
@@ -232,12 +235,16 @@ type timeoutHandler struct {
 }
 
 func (h *timeoutHandler) ServeHTTP(res http.ResponseWriter, req *http.Request, next http.HandlerFunc) {
-	if h.routePolicy != nil && (h.routePolicy.IsRequestStreaming(req) || h.routePolicy.IsResponseStreaming(req)) {
+	ctx := req.Context()
+	policy := h.routePolicy
+	usePolicy := policy != nil && !httpmeta.IsRouteMiss(ctx)
+	streaming := usePolicy && (policy.IsRequestStreaming(req) || policy.IsResponseStreaming(req))
+	if streaming {
 		next(res, req)
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(req.Context(), h.timeout)
+	ctx, cancel := context.WithTimeout(ctx, h.timeout)
 	defer cancel()
 
 	if h.defaultWriteTimeout {
@@ -245,6 +252,22 @@ func (h *timeoutHandler) ServeHTTP(res http.ResponseWriter, req *http.Request, n
 		_ = http.NewResponseController(res).SetWriteDeadline(deadline.Add(time.DefaultTimeout.Duration()))
 	}
 	next(res, req.WithContext(ctx))
+}
+
+func useRouteHandler(chain *ChainedHandlers, params ServerParams, handler ChainedHandler) {
+	if params.Verifier == nil && params.Access == nil {
+		chain.Use(handler)
+		return
+	}
+
+	// Use the original mux decision even if application middleware clears the pattern.
+	chain.UseFunc(func(res http.ResponseWriter, req *http.Request, next http.HandlerFunc) {
+		if httpmeta.IsRouteMiss(req.Context()) {
+			next(res, req)
+		} else {
+			handler.ServeHTTP(res, req, next)
+		}
+	})
 }
 
 func newConfig(fs *os.FS, cfg *Config) (*config.Config, error) {

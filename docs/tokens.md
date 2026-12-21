@@ -10,6 +10,10 @@ Supported token `kind` values:
 - `paseto`
 - `opaque`
 
+For all three kinds, the HTTP server checks tokens and access policy on
+matched protected routes. [HTTP route misses](transport.md#http-route-misses)
+keep the router's 404 or 405 response without requiring a token.
+
 ## Opaque integration tokens
 
 Set `kind: opaque` under `transport.http.token`, `transport.grpc.token`, or both.

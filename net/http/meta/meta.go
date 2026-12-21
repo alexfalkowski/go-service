@@ -8,6 +8,8 @@ import (
 
 const requestResponseKey = context.Key("request-response")
 
+const routeMissKey = context.Key("route-miss")
+
 const limiterKey = context.Key("limiter")
 
 // Map is an alias for [meta.Map].
@@ -63,6 +65,17 @@ func Response(ctx context.Context) http.ResponseWriter {
 // WithRequestResponse stores the HTTP request and response writer in ctx and returns the derived context.
 func WithRequestResponse(ctx context.Context, req *http.Request, res http.ResponseWriter) context.Context {
 	return context.WithValue(ctx, requestResponseKey, requestResponse{request: req, response: res})
+}
+
+// WithRouteMiss records whether the mux found no matching route before application middleware ran.
+func WithRouteMiss(ctx context.Context, miss bool) context.Context {
+	return context.WithValue(ctx, routeMissKey, miss)
+}
+
+// IsRouteMiss reports the result stored by [WithRouteMiss]. It returns false when unset.
+func IsRouteMiss(ctx context.Context) bool {
+	miss, _ := ctx.Value(routeMissKey).(bool)
+	return miss
 }
 
 // RateLimiter is the minimal per-message load-control interface a streaming handler charges against.

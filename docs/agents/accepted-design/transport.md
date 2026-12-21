@@ -124,11 +124,14 @@ and carry the same mandatory weight.
 - Transport limiter keys are `"user-id"`, `"transport-service-method"`,
   `"service-method"`, `"ip"`, and `"user-agent"`; `"token"` is
   intentionally not a limiter key. Server limiters run after metadata
-  extraction and token verification, so `"user-id"` is the verified principal
-  (JWT/PASETO subject or opaque registry subject), and missing, malformed, or invalid auth
-  is rejected before the limiter by design. Do not flag that bypass; use an
+  extraction and token verification. On routes and methods that require
+  verification, `"user-id"` is the verified principal (JWT/PASETO subject or
+  opaque registry subject). Missing, malformed, or invalid authorization is
+  rejected before the limiter by design. Do not flag that bypass. Use an
   external edge, gateway, ingress, load balancer, or service mesh limiter when
-  those attempts need quota enforcement.
+  those attempts need quota enforcement. [HTTP route misses](../../transport.md#http-route-misses)
+  skip verification and consume quota without a verified principal unless the
+  operation path exemption applies.
 - The built-in transport limiter is intentionally in-memory and per-process. Treat it as a last-resort local safeguard; prefer external edge/gateway/ingress/load-balancer/service-mesh limiting for production abuse protection.
 - The built-in transport limiter's memory store returns an error from `Take`
   only after the store has been closed by its lifecycle hook. Do not report
