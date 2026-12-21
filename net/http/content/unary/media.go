@@ -23,29 +23,29 @@ var (
 	textType         = media.MustParse(media.Text)
 	tomlType         = media.MustParse(media.TOML)
 	yamlType         = media.MustParse(media.YAML)
-)
 
-// unaryKinds maps a media subtype alias to the [encoding.Map] kind that actually encodes/decodes it,
-// mirroring how streamKinds in stream_media.go maps a subtype to a [stream.Map] kind. encoding.Map
-// registers each encoder under exactly one canonical kind (see [encoding.NewMap]), so every other
-// spelling HTTP clients may send has to be translated here.
-//
-// Unlike streamKinds, this is deliberately not an allowlist: a subtype absent from this map still
-// resolves by using the subtype as the kind directly (see unaryKind), because most media subtypes
-// already match their encoding.Map kind by name (see
-// TestNewFromRequestBodyDecodesFallthroughReachableMediaTypes). The entries below exist only for the
-// subtypes that do not.
-var unaryKinds = map[string]string{
-	"pb":           "protobuf",
-	"pbbin":        "protobuf",
-	"proto":        "protobuf",
-	"protobin":     "protobuf",
-	"pbtxt":        "prototext",
-	"prototxt":     "prototext",
-	"pbjson":       "protojson",
-	"octet-stream": "bytes",
-	"plain":        "bytes",
-}
+	// unaryKinds maps a media subtype alias to the [encoding.Map] kind that actually encodes/decodes it,
+	// mirroring how streamKinds in stream_media.go maps a subtype to a [stream.Map] kind. encoding.Map
+	// registers each encoder under exactly one canonical kind (see [encoding.NewMap]), so every other
+	// spelling HTTP clients may send has to be translated here.
+	//
+	// Unlike streamKinds, this is deliberately not an allowlist: a subtype absent from this map still
+	// resolves by using the subtype as the kind directly (see unaryKind), because most media subtypes
+	// already match their encoding.Map kind by name (see
+	// TestNewFromRequestBodyDecodesFallthroughReachableMediaTypes). The entries below exist only for the
+	// subtypes that do not.
+	unaryKinds = map[string]string{
+		"pb":           "protobuf",
+		"pbbin":        "protobuf",
+		"proto":        "protobuf",
+		"protobin":     "protobuf",
+		"pbtxt":        "prototext",
+		"prototxt":     "prototext",
+		"pbjson":       "protojson",
+		"octet-stream": "bytes",
+		"plain":        "bytes",
+	}
+)
 
 // unaryKind resolves subtype to its registered encoding.Map kind, defaulting to subtype itself when no
 // explicit entry exists in unaryKinds.

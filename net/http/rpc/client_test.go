@@ -84,8 +84,11 @@ func TestPostUsesConfiguredTimeout(t *testing.T) {
 func TestPostRequiresNonNilTypedRequest(t *testing.T) {
 	client := rpc.NewClient("http://example.com", test.NewContentClient())
 
-	var req *test.Request
-	var res test.Response
+	var (
+		req *test.Request
+		res test.Response
+	)
+
 	require.ErrorIs(t, client.Post(t.Context(), "/hello", req, &res), rpc.ErrInvalidRequest)
 }
 

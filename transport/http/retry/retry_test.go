@@ -441,8 +441,11 @@ func TestRoundTripperReturnsFinalRetryableResponseWhenExhausted(t *testing.T) {
 }
 
 func TestRoundTripperReusesConnectionWhenRetryingResponse(t *testing.T) {
-	var calls int
-	var remoteAddresses []string
+	var (
+		calls           int
+		remoteAddresses []string
+	)
+
 	server := httptest.NewServer(http.HandlerFunc(func(res http.ResponseWriter, req *http.Request) {
 		calls++
 		remoteAddresses = append(remoteAddresses, req.RemoteAddr)

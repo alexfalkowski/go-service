@@ -13,9 +13,11 @@ import (
 func TestAppendNotZeroExcludesZeroValues(t *testing.T) {
 	t.Parallel()
 
-	var writer *test.ErrWriter
-	var elem io.Writer = writer
-	var nilSlice []string
+	var (
+		writer   *test.ErrWriter
+		elem     io.Writer = writer
+		nilSlice []string
+	)
 
 	tests := []struct {
 		append func() any

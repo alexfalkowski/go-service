@@ -53,8 +53,11 @@ func TestHandlerDoesNotLimitRequestStreamingRoutesMidStream(t *testing.T) {
 	require.NoError(t, err)
 	res := httptest.NewRecorder()
 
-	var data []byte
-	var readErr error
+	var (
+		data    []byte
+		readErr error
+	)
+
 	handler.ServeHTTP(res, req, func(_ http.ResponseWriter, req *http.Request) {
 		data, _, readErr = io.ReadAll(req.Body)
 	})
