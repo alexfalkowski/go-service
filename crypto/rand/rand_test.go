@@ -81,8 +81,11 @@ func TestGeneratorRejectsNegativeSize(t *testing.T) {
 	t.Run("bytes", func(t *testing.T) {
 		gen := rand.NewGenerator(rand.NewReader())
 
-		var data []byte
-		var err error
+		var (
+			data []byte
+			err  error
+		)
+
 		require.NotPanics(t, func() {
 			data, err = gen.GenerateBytes(-1)
 		})
@@ -93,8 +96,11 @@ func TestGeneratorRejectsNegativeSize(t *testing.T) {
 	t.Run("text", func(t *testing.T) {
 		gen := rand.NewGenerator(rand.NewReader())
 
-		var text string
-		var err error
+		var (
+			text string
+			err  error
+		)
+
 		require.NotPanics(t, func() {
 			text, err = gen.GenerateText(-1)
 		})

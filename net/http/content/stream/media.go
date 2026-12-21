@@ -8,18 +8,20 @@ import (
 	"github.com/alexfalkowski/go-service/v3/net/http/media"
 )
 
-// ndjsonType is the parsed form of [media.NDJSON], the only streaming media type this package currently
-// produces. matchStreamAccept uses its major type to decide whether an Accept wildcard is satisfiable.
-var ndjsonType = media.MustParse(media.NDJSON)
+var (
+	// ndjsonType is the parsed form of [media.NDJSON], the only streaming media type this package currently
+	// produces. matchStreamAccept uses its major type to decide whether an Accept wildcard is satisfiable.
+	ndjsonType = media.MustParse(media.NDJSON)
 
-// streamKinds maps a normalized media type to the [stream.Map] kind that encodes/decodes it.
-//
-// This mapping is explicit rather than reusing the media type as the kind directly:
-// "application/x-ndjson" is framed newline-delimited JSON, so it reuses the "json" streaming kind rather
-// than needing its own codec.
-var streamKinds = map[string]string{
-	media.NDJSON: "json",
-}
+	// streamKinds maps a normalized media type to the [stream.Map] kind that encodes/decodes it.
+	//
+	// This mapping is explicit rather than reusing the media type as the kind directly:
+	// "application/x-ndjson" is framed newline-delimited JSON, so it reuses the "json" streaming kind rather
+	// than needing its own codec.
+	streamKinds = map[string]string{
+		media.NDJSON: "json",
+	}
+)
 
 // Media describes a resolved streaming media type and its encoder/decoder constructors.
 //

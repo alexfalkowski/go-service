@@ -79,10 +79,13 @@ func TestNewServersReturnsConfiguredServicesInOrder(t *testing.T) {
 }
 
 func TestServerUsesSeparateOpaqueRegistries(t *testing.T) {
-	var http httptoken.Verifier
-	var grpc grpctoken.Verifier
-	var httpGenerator httptoken.Generator
-	var grpcGenerator grpctoken.Generator
+	var (
+		http          httptoken.Verifier
+		grpc          grpctoken.Verifier
+		httpGenerator httptoken.Generator
+		grpcGenerator grpctoken.Generator
+	)
+
 	app, err := signal.NewApp(
 		module.Server,
 		signal.Constructor(func() (*os.FS, env.Name, env.Version, *flag.FlagSet) {

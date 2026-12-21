@@ -154,8 +154,11 @@ func redisCache(lc signal.Lifecycle) (*cache.Cache, cache.Pinger, error) {
 func newWorldCache(tb testing.TB, lc signal.Lifecycle, opts *options) (*cache.Cache, cache.Pinger) {
 	tb.Helper()
 
-	var kind *cache.Cache
-	var pinger cache.Pinger
+	var (
+		kind   *cache.Cache
+		pinger cache.Pinger
+	)
+
 	if opts.cache == nil {
 		var err error
 		kind, pinger, err = redisCache(lc)
