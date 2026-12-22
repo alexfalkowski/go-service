@@ -1,4 +1,6 @@
 transport:
+  grpc:
+    address: tcp://localhost:12000
   http:
     token:
       kind: opaque

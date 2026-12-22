@@ -1,0 +1,22 @@
+environment: production
+id:
+  kind: uuid
+transport:
+  http:
+    address: tcp://localhost:0
+    token:
+      kind: opaque
+      opaque:
+        tokens:
+          - id: reports
+            subject: reporting
+            hash: file:../test/secrets/reports-token-hash
+  grpc:
+    address: tcp://localhost:0
+    token:
+      kind: opaque
+      opaque:
+        tokens:
+          - id: stream
+            subject: reporting
+            hash: file:../test/secrets/stream-token-hash

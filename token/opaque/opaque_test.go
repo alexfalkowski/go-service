@@ -8,10 +8,12 @@ import (
 
 	"github.com/alexfalkowski/go-service/v3/encoding/json"
 	"github.com/alexfalkowski/go-service/v3/internal/test"
+	"github.com/alexfalkowski/go-service/v3/os"
 	"github.com/alexfalkowski/go-service/v3/strings"
 	"github.com/alexfalkowski/go-service/v3/time"
 	tokenerrors "github.com/alexfalkowski/go-service/v3/token/errors"
 	"github.com/alexfalkowski/go-service/v3/token/opaque"
+	"github.com/avfs/avfs/vfs/memfs"
 	"github.com/stretchr/testify/require"
 )
 
@@ -26,22 +28,50 @@ func TestGenerateReturnsBearerAndDigest(t *testing.T) {
 	require.Equal(t, fmt.Sprintf("%x", sha256.Sum256([]byte(bearer))), digest)
 }
 
-func TestDigestRoundTripsHex(t *testing.T) {
-	digest := strings.Repeat("ab", sha256.Size)
-	var hash opaque.Digest
-	require.NoError(t, hash.UnmarshalText([]byte(digest)))
+func TestTokensRejectInvalidHashesWithoutDisclosingContents(t *testing.T) {
+	const marker = "credential-material"
+	valid := tokenConfig("audit", strings.Repeat("AB", sha256.Size))
+	dir := t.TempDir()
+	empty := test.FS.Join(dir, "empty")
+	malformed := test.FS.Join(dir, "malformed")
+	require.NoError(t, test.FS.WriteFile(empty, nil, 0o600))
+	require.NoError(t, test.FS.WriteFile(malformed, []byte(marker), 0o600))
+	t.Setenv("MISSING_HASH", strings.Empty)
+	require.NoError(t, os.Unsetenv("MISSING_HASH"))
+	t.Setenv("EMPTY_HASH", strings.Empty)
+	t.Setenv("INVALID_HASH", marker)
+	t.Setenv("PADDED_HASH", valid.Hash+"\n")
 
-	encoded, err := hash.MarshalText()
-	require.NoError(t, err)
-	require.Equal(t, digest, string(encoded))
+	for _, tt := range []struct{ name, source string }{
+		{name: "missing file", source: "file:" + test.FS.Join(dir, marker)},
+		{name: "directory", source: "file:" + dir},
+		{name: "empty file", source: "file:" + empty},
+		{name: "malformed file", source: "file:" + malformed},
+		{name: "missing environment variable", source: "env:MISSING_HASH"},
+		{name: "empty environment variable", source: "env:EMPTY_HASH"},
+		{name: "malformed environment variable", source: "env:INVALID_HASH"},
+		{name: "untrimmed environment variable", source: "env:PADDED_HASH"},
+		{name: "short hash", source: "abcd"},
+		{name: "nonhex hash", source: strings.Repeat("z", 64)},
+		{name: "malformed literal", source: marker},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			tokens := opaque.Tokens{valid, tokenConfig("reports", tt.source)}
+			err := tokens.Secrets(test.FS)
+			require.ErrorIs(t, err, tokenerrors.ErrInvalidConfig)
+			require.NotContains(t, err.Error(), marker)
+			require.Equal(t, valid, tokens[0], "failed resolution must leave earlier records unchanged")
+		})
+	}
 }
 
 func TestIssuedTokenVerifiesForItsTargetService(t *testing.T) {
 	issuer := opaque.NewToken(&opaque.Config{Tokens: opaque.Tokens{}}, "example_eu")
 	bearer, digest, err := issuer.Generate("reports.v1", test.Rand)
 	require.NoError(t, err)
-	cfg := &opaque.Config{Tokens: opaque.Tokens{tokenConfig(t, "reports.v1", digest)}}
+	cfg := &opaque.Config{Tokens: opaque.Tokens{tokenConfig("reports.v1", strings.ToUpper(digest))}}
 	require.NoError(t, cfg.Tokens.Validate())
+	cfg.Tokens.MustSecrets(test.FS)
 
 	target := opaque.NewToken(cfg, "example_eu")
 	_, err = target.Verify(bearer)
@@ -51,18 +81,29 @@ func TestIssuedTokenVerifiesForItsTargetService(t *testing.T) {
 	assertInvalidToken(t, other, bearer)
 }
 
-func TestTokenReturnsSubjectForMatchingToken(t *testing.T) {
+func TestTokenReturnsMatchingSubjectAfterHashSourcesChange(t *testing.T) {
 	issuer := opaque.NewToken(&opaque.Config{Tokens: opaque.Tokens{}}, "example")
 	reports, reportsDigest, err := issuer.Generate("reports", test.Rand)
 	require.NoError(t, err)
 	audit, auditDigest, err := issuer.Generate("audit", test.Rand)
 	require.NoError(t, err)
 
-	auditRecord := tokenConfig(t, "audit", auditDigest)
-	auditRecord.Subject = "service:audit"
-	cfg := &opaque.Config{Tokens: opaque.Tokens{tokenConfig(t, "reports", reportsDigest), auditRecord}}
+	base := memfs.New()
+	require.NoError(t, base.WriteFile("/reports-token-hash", []byte(reportsDigest+"\n"), 0o600))
+	t.Setenv("AUDIT_TOKEN_HASH", auditDigest)
+
+	cfg := &opaque.Config{Tokens: opaque.Tokens{
+		{ID: "reports", Subject: "service:reporting", Hash: "file:/reports-token-hash"},
+		{ID: "audit", Subject: "service:audit", Hash: "env:AUDIT_TOKEN_HASH"},
+	}}
 	require.NoError(t, cfg.Tokens.Validate())
+	require.NoError(t, cfg.Tokens.Secrets(&os.FS{VFS: base}))
+	require.Equal(t, reportsDigest, cfg.Tokens[0].Hash)
+	require.Equal(t, auditDigest, cfg.Tokens[1].Hash)
 	v := opaque.NewToken(cfg, "example")
+
+	require.NoError(t, base.Remove("/reports-token-hash"))
+	t.Setenv("AUDIT_TOKEN_HASH", reportsDigest)
 
 	subject, err := v.Verify(reports)
 	require.NoError(t, err)
@@ -79,7 +120,7 @@ func TestTokenRejectsInvalidTokens(t *testing.T) {
 	require.NoError(t, err)
 	replacement, _, err := issuer.Generate("reports", test.Rand)
 	require.NoError(t, err)
-	cfg := &opaque.Config{Tokens: opaque.Tokens{tokenConfig(t, "reports", digest)}}
+	cfg := &opaque.Config{Tokens: opaque.Tokens{tokenConfig("reports", digest)}}
 	require.NoError(t, cfg.Tokens.Validate())
 	v := opaque.NewToken(cfg, "example")
 
@@ -106,7 +147,7 @@ func TestTokenRequiresCanonicalSecretEvenWhenDigestMatches(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			bearer := "example_reports_" + tt.secret
 			digest := fmt.Sprintf("%x", sha256.Sum256([]byte(bearer)))
-			cfg := &opaque.Config{Tokens: opaque.Tokens{tokenConfig(t, "reports", digest)}}
+			cfg := &opaque.Config{Tokens: opaque.Tokens{tokenConfig("reports", digest)}}
 			require.NoError(t, cfg.Tokens.Validate())
 			v := opaque.NewToken(cfg, "example")
 
@@ -120,7 +161,7 @@ func TestTokenRejectsTokensAtExpiry(t *testing.T) {
 		issuer := opaque.NewToken(&opaque.Config{Tokens: opaque.Tokens{}}, "example")
 		bearer, digest, err := issuer.Generate("reports", test.Rand)
 		require.NoError(t, err)
-		cfg := &opaque.Config{Tokens: opaque.Tokens{tokenConfig(t, "reports", digest)}}
+		cfg := &opaque.Config{Tokens: opaque.Tokens{tokenConfig("reports", digest)}}
 		cfg.Tokens[0].ExpiresAt = new(time.Now().Add(time.Second.Duration()))
 		require.NoError(t, cfg.Tokens.Validate())
 		v := opaque.NewToken(cfg, "example")
@@ -140,8 +181,8 @@ func TestReloadingRegistryRevokesOnlyRemovedID(t *testing.T) {
 	next, nextDigest, err := issuer.Generate("reports-new", test.Rand)
 	require.NoError(t, err)
 	cfg := &opaque.Config{Tokens: opaque.Tokens{
-		tokenConfig(t, "reports-new", nextDigest),
-		tokenConfig(t, "reports-old", oldDigest),
+		tokenConfig("reports-new", nextDigest),
+		tokenConfig("reports-old", oldDigest),
 	}}
 	require.NoError(t, cfg.Tokens.Validate())
 	v := opaque.NewToken(cfg, "example")
@@ -152,7 +193,7 @@ func TestReloadingRegistryRevokesOnlyRemovedID(t *testing.T) {
 		require.Equal(t, "service:reporting", subject)
 	}
 
-	cfg = &opaque.Config{Tokens: opaque.Tokens{tokenConfig(t, "reports-new", nextDigest)}}
+	cfg = &opaque.Config{Tokens: opaque.Tokens{tokenConfig("reports-new", nextDigest)}}
 	require.NoError(t, cfg.Tokens.Validate())
 	restarted := opaque.NewToken(cfg, "example")
 	assertInvalidToken(t, restarted, old)
@@ -175,7 +216,7 @@ func TestTokenWithNoConfiguredTokens(t *testing.T) {
 
 func TestTokensRejectInvalidConfigWithoutDisclosingContents(t *testing.T) {
 	const marker = "credential-material"
-	digest := make(opaque.Digest, sha256.Size)
+	digest := strings.Repeat("ab", sha256.Size)
 	valid := opaque.TokenConfig{ID: marker, Subject: "service:reporting", Hash: digest}
 	for _, tt := range []struct {
 		name   string
@@ -197,17 +238,9 @@ func TestTokensRejectInvalidConfigWithoutDisclosingContents(t *testing.T) {
 	}
 }
 
-func TestTokenConfigRejectsMalformedFields(t *testing.T) {
-	for _, tt := range []struct{ name, field string }{
-		{name: "short hash", field: `"hash":"abcd"`},
-		{name: "nonhex hash", field: `"hash":"` + strings.Repeat("z", 64) + `"`},
-		{name: "malformed expiry", field: `"expires_at":"invalid-date"`},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			var cfg opaque.TokenConfig
-			require.Error(t, json.Unmarshal([]byte("{"+tt.field+"}"), &cfg))
-		})
-	}
+func TestTokenConfigRejectsMalformedExpiry(t *testing.T) {
+	var cfg opaque.TokenConfig
+	require.Error(t, json.Unmarshal([]byte(`{"expires_at":"invalid-date"}`), &cfg))
 }
 
 func TestGenerateRejectsMissingOrFailedGenerator(t *testing.T) {
@@ -224,11 +257,8 @@ func TestGenerateRejectsMissingOrFailedGenerator(t *testing.T) {
 	require.Empty(t, digest)
 }
 
-func tokenConfig(t *testing.T, id, digest string) opaque.TokenConfig {
-	t.Helper()
-	var hash opaque.Digest
-	require.NoError(t, hash.UnmarshalText([]byte(digest)))
-	return opaque.TokenConfig{ID: id, Subject: "service:reporting", Hash: hash}
+func tokenConfig(id, source string) opaque.TokenConfig {
+	return opaque.TokenConfig{ID: id, Subject: "service:reporting", Hash: source}
 }
 
 func assertInvalidToken(t *testing.T, verifier *opaque.Token, bearer string) {

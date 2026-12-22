@@ -90,7 +90,7 @@ func TestServerUsesSeparateOpaqueRegistries(t *testing.T) {
 		module.Server,
 		signal.Constructor(func() (*os.FS, env.Name, env.Version, *flag.FlagSet) {
 			set := flag.NewFlagSet("test")
-			set.AddConfig(test.FilePath("configs/opaque.config.yaml"))
+			set.AddConfig(test.FilePath("configs/opaque_sources.config.yaml"))
 			return test.FS, test.Name, test.Version, set
 		}),
 		signal.Register(func(h httptoken.Verifier, g grpctoken.Verifier) {

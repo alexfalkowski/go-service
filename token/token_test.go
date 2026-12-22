@@ -70,10 +70,8 @@ func TestVerifyDispatchesOpaqueToConcreteImplementation(t *testing.T) {
 	bearer, digest, err := issuer.Generate("reports", test.Rand)
 	require.NoError(t, err)
 
-	var hash opaque.Digest
-	require.NoError(t, hash.UnmarshalText([]byte(digest)))
-	cfg := &opaque.Config{Tokens: opaque.Tokens{{ID: "reports", Subject: "reporting", Hash: hash}}}
-	require.NoError(t, cfg.Tokens.Validate())
+	cfg := &opaque.Config{Tokens: opaque.Tokens{{ID: "reports", Subject: "reporting", Hash: digest}}}
+	require.NoError(t, test.Validator.Struct(cfg))
 	tkn := token.NewToken(&token.Config{Kind: "opaque", Opaque: cfg}, test.FS, nil, test.Name)
 
 	sub, err := tkn.Verify([]byte(bearer), "GET /reports")

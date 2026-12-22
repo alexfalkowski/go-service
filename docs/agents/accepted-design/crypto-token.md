@@ -37,9 +37,12 @@ and carry the same mandatory weight.
   public API promise of strict policy-row validation.
 - Opaque integration tokens are issued offline for an explicit target service
   name. HTTP and gRPC select `kind: opaque` independently. Each transport
-  owns its `token.opaque.tokens` list. The decoder parses digests and expiries
-  once at startup. Config validation checks each list. The verifier checks
-  expiry on each call.
+  owns its `token.opaque.tokens` list. The decoder parses expiries and config
+  validation checks the records. HTTP and gRPC share a config projection that
+  calls `Tokens.MustSecrets` with the injected filesystem to replace hash
+  sources with validated hexadecimal hashes. Both registries must resolve
+  before either server binds its listener so a failed load leaves both
+  addresses available. The verifier checks expiry on each call.
   Changes require restarting every instance. See
   [Opaque integration tokens](../../tokens.md#opaque-integration-tokens).
 - JWT verification requires both the expected algorithm and a `kid` header.

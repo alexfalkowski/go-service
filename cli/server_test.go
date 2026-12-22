@@ -22,16 +22,7 @@ import (
 )
 
 func TestApplicationRunsServerCommand(t *testing.T) {
-	config := test.FilePath("configs/config.yaml")
-	test.SetupCLI("server", "-config", config)
-
-	app := cli.NewApplication(
-		func(c cli.Commander) {
-			cmd := c.AddServer("server", "Start the server.", test.Options()...)
-			cmd.AddConfig(strings.Empty)
-		},
-	)
-	require.NoError(t, app.Run(t.Context()))
+	require.NoError(t, runServer(t, test.FilePath("configs/config.yaml")))
 }
 
 func TestApplicationServerRunCodeWithError(t *testing.T) {
@@ -133,38 +124,27 @@ func TestApplicationServerRejectsInvalidConfiguration(t *testing.T) {
 		{name: "rejects invalid debug configuration", config: test.FilePath("configs/invalid_debug.config.yaml"), want: "unknown port"},
 		{name: "rejects HTTP opaque auth without a registry", config: test.FilePath("configs/invalid_opaque_http.config.yaml"), want: "Token.Opaque"},
 		{name: "rejects gRPC opaque auth without a registry", config: test.FilePath("configs/invalid_opaque_grpc.config.yaml"), want: "Token.Opaque"},
-		{name: "rejects an invalid opaque token digest", config: test.FilePath("configs/invalid_opaque_digest.config.yaml"), want: "invalid opaque token hash"},
 		{name: "rejects duplicate opaque token IDs", config: test.FilePath("configs/invalid_opaque_duplicate_id.config.yaml"), want: "opaque_tokens"},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			test.SetupCLI("server", "-config", tt.config)
-
-			app := cli.NewApplication(
-				func(c cli.Commander) {
-					cmd := c.AddServer("server", "Start the server.", test.Options()...)
-					cmd.AddConfig(strings.Empty)
-				},
-			)
-
-			err := app.Run(t.Context())
-			require.ErrorContains(t, err, tt.want)
-			require.NotContains(t, err.Error(), "invalid-opaque-digest")
+			require.ErrorContains(t, runServer(t, tt.config), tt.want)
 		})
 	}
 }
 
-func TestApplicationRunsWhenServerIsDisabled(t *testing.T) {
-	test.SetupCLI("server", "-config", test.FilePath("configs/disabled.config.yaml"))
+func TestApplicationServerStartsAfterInvalidHTTPOpaqueTokenHash(t *testing.T) {
+	err := runServer(t, test.FilePath("configs/invalid_opaque_digest.config.yaml"))
+	require.ErrorContains(t, err, "invalid opaque token hash")
+	require.NotContains(t, err.Error(), "invalid-opaque-digest")
 
-	app := cli.NewApplication(
-		func(c cli.Commander) {
-			cmd := c.AddServer("server", "Start the server.", test.Options()...)
-			cmd.AddConfig(strings.Empty)
-		},
-	)
-	require.NoError(t, app.Run(t.Context()))
+	// Both configurations use the same gRPC address.
+	require.NoError(t, runServer(t, test.FilePath("configs/config.yaml")))
+}
+
+func TestApplicationRunsWhenServerIsDisabled(t *testing.T) {
+	require.NoError(t, runServer(t, test.FilePath("configs/disabled.config.yaml")))
 }
 
 func TestApplicationServerHonorsContextCancellation(t *testing.T) {
@@ -310,6 +290,19 @@ func TestApplicationServerServeFailureReturnsServeFailureExitCode(t *testing.T) 
 	)
 
 	require.Equal(t, os.ExitCodeServeFailure, app.RunCode(t.Context()))
+}
+
+func runServer(t *testing.T, config string) error {
+	t.Helper()
+
+	test.SetupCLI("server", "-config", config)
+	app := cli.NewApplication(
+		func(c cli.Commander) {
+			cmd := c.AddServer("server", "Start the server.", test.Options()...)
+			cmd.AddConfig(strings.Empty)
+		},
+	)
+	return app.Run(t.Context())
 }
 
 func startDrainingApplication(t *testing.T) (context.CancelFunc, <-chan int) {
