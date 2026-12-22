@@ -14,8 +14,9 @@ import (
 )
 
 // NewToken scopes opaque tokens to name. A nil cfg disables token support.
-// The server calls [Tokens.Validate] during config validation. Direct callers
-// must call it successfully before constructing a verifier.
+// The framework checks [Tokens.Validate] during config validation and resolves
+// [Tokens.Secrets] during transport setup. Direct callers must complete both
+// steps before constructing a verifier.
 func NewToken(cfg *Config, name env.Name) *Token {
 	if !cfg.IsEnabled() {
 		return nil
@@ -47,8 +48,7 @@ func (t *Token) Generate(id string, rng *rand.Generator) (bearer, hash string, e
 	}
 
 	bearer = strings.Concat(t.prefix, id, "_", base64.EncodeRawURL(secret))
-	digest := sha256.Sum256(strings.Bytes(bearer))
-	return bearer, hex.EncodeToString(digest[:]), nil
+	return bearer, hashToken(bearer), nil
 }
 
 // Verify returns the configured subject for an active token scoped to this service.
@@ -73,9 +73,13 @@ func (t *Token) Verify(bearer string) (string, error) {
 		return strings.Empty, token.ErrInvalidMatch
 	}
 
-	digest := sha256.Sum256(strings.Bytes(bearer))
-	if subtle.ConstantTimeCompare(configured.Hash, digest[:]) != 1 {
+	if subtle.ConstantTimeCompare(strings.Bytes(configured.Hash), strings.Bytes(hashToken(bearer))) != 1 {
 		return strings.Empty, token.ErrInvalidMatch
 	}
 	return configured.Subject, nil
+}
+
+func hashToken(bearer string) string {
+	digest := sha256.Sum256(strings.Bytes(bearer))
+	return hex.EncodeToString(digest[:])
 }

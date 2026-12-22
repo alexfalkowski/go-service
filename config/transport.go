@@ -1,23 +1,29 @@
 package config
 
 import (
+	"github.com/alexfalkowski/go-service/v3/os"
 	"github.com/alexfalkowski/go-service/v3/token/access"
 	"github.com/alexfalkowski/go-service/v3/transport/grpc"
 	"github.com/alexfalkowski/go-service/v3/transport/http"
 )
 
-func grpcConfig(cfg *Config) *grpc.Config {
-	if cfg.Transport.IsEnabled() {
-		return cfg.Transport.GRPC
+func transportConfigs(cfg *Config, fs *os.FS) (*grpc.Config, *http.Config) {
+	if !cfg.Transport.IsEnabled() {
+		return nil, nil
 	}
-	return nil
-}
 
-func httpConfig(cfg *Config) *http.Config {
-	if cfg.Transport.IsEnabled() {
-		return cfg.Transport.HTTP
+	g := cfg.Transport.GRPC
+	h := cfg.Transport.HTTP
+
+	if g.IsEnabled() && g.Token.IsEnabled() && g.Token.Opaque.IsEnabled() {
+		g.Token.Opaque.Tokens.MustSecrets(fs)
 	}
-	return nil
+
+	if h.IsEnabled() && h.Token.IsEnabled() && h.Token.Opaque.IsEnabled() {
+		h.Token.Opaque.Tokens.MustSecrets(fs)
+	}
+
+	return g, h
 }
 
 func accessConfig(cfg *Config) *access.Config {

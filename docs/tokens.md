@@ -35,17 +35,21 @@ bearer, digest, err := issuer.Generate("reports", rng)
 ```
 
 Give the caller `bearer`, which has the form `example_reports_<secret>`, through
-a secure channel. Store `digest` in `hash`. Keep the bearer value out of
-configuration and Git. Keep both the bearer and digest out of logs, telemetry,
-and errors. Use TLS wherever a bearer credential is sent. The target name
+a secure channel. Keep the bearer value out of configuration and Git. Keep
+both the bearer and digest out of logs, telemetry, and errors. Use TLS
+wherever a bearer credential is sent. The target name
 must match the server's `SERVICE_NAME`, or its executable name when `SERVICE_NAME` is unset. Use characters allowed inside an
 [RFC 6750 bearer token](https://datatracker.ietf.org/doc/html/rfc6750#section-2.1)
 for the service name and ID. Choose an underscore-free ID so the verifier can
 locate the secret.
 
-Each record contains a public ID, a subject, the hex-encoded SHA-256 digest
-of the complete token, and an optional expiry. The normal configuration decoder reads these
-records from YAML, JSON, HJSON, or TOML.
+Each YAML, JSON, HJSON, or TOML record contains a public ID, a subject, a
+`hash`, and an optional expiry. Set `hash` to `file:<path>`, `env:NAME`, or the
+inline `digest` returned by `issuer.Generate`. The file or environment variable
+must contain the SHA-256 digest of the complete bearer token as 64 hexadecimal
+characters. The loader trims surrounding whitespace from files, including a
+final newline. Omit surrounding whitespace in environment variables and inline
+values.
 
 Store `expires_at` in UTC as an RFC 3339 timestamp ending in `Z` so every
 instance uses the same deadline. The decoder may accept a timestamp without
@@ -59,8 +63,8 @@ transport:
       opaque:
         tokens:
           - id: reports
-            subject: service:reporting
-            hash: "<digest returned by issuer.Generate>"
+            subject: service:reports
+            hash: file:/etc/secrets/reports-token-hash
             expires_at: "2027-12-31T23:59:59Z"
   grpc:
     token:
@@ -69,14 +73,18 @@ transport:
         tokens:
           - id: exporter
             subject: service:exporter
-            hash: "<digest for the exporter token>"
+            hash: env:EXPORTER_TOKEN_HASH
 ```
 
-Restrict who can change these records. Selecting `opaque` without a registry
-fails server startup. A configured registry requires a `tokens` list. Startup
-rejects missing or duplicate IDs, IDs containing underscores, blank subjects,
-invalid digests, and expiries the decoder cannot parse. Use `tokens: []` to
-reject every token.
+Restrict who can change these records and their hash sources. The server reads
+and validates each hash once at startup. The in-memory configuration then
+contains the resolved hashes, so keep it out of logs. Missing, unreadable,
+empty, or malformed hashes prevent startup. Restart every instance after
+changing a file or environment variable.
+
+Selecting `opaque` requires a `tokens` list on the server. Startup rejects
+missing or duplicate IDs, IDs containing underscores, blank subjects, and
+expiries the decoder cannot parse. Use `tokens: []` to reject every token.
 
 Send `Authorization: Bearer <token>` over HTTP or set gRPC metadata
 `authorization` to `Bearer <token>`. For protected HTTP requests, unary RPCs,

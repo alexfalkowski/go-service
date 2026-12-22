@@ -23,9 +23,10 @@ import (
 // Projection constructors are nil-safe by convention: if the parent feature is disabled (i.e. the parent
 // config pointer is nil), the projection returns nil so downstream modules treat that subsystem as disabled.
 //
-// Telemetry logger, metrics, and tracer projections also resolve configured header source strings by calling
-// [github.com/alexfalkowski/go-service/v3/telemetry/header.Map.MustSecrets]. Missing environment variables or
-// unreadable files therefore fail fast during startup projection rather than later exporter construction.
+// Telemetry projections resolve header sources with [github.com/alexfalkowski/go-service/v3/telemetry/header.Map.MustSecrets].
+// HTTP and gRPC share a projection so [github.com/alexfalkowski/go-service/v3/token/opaque.Tokens.MustSecrets]
+// resolves both opaque token registries before either server binds its listener.
+// Missing environment variables and unreadable files fail startup during projection.
 var Module = signal.Module(
 	validate.Module,
 	signal.Constructor(NewDecoder), signal.Constructor(NewConfig[Config]),
@@ -37,5 +38,5 @@ var Module = signal.Module(
 	signal.Constructor(attributeMap), signal.Constructor(metadataLimit),
 	signal.Constructor(loggerConfig), signal.Constructor(tracerConfig), signal.Constructor(metricsConfig),
 	signal.Constructor(propagationConfig),
-	signal.Constructor(accessConfig), signal.Constructor(grpcConfig), signal.Constructor(httpConfig),
+	signal.Constructor(accessConfig), signal.Constructor(transportConfigs),
 )

@@ -534,7 +534,7 @@ func verifyHTTPConfig(t *testing.T, cfg *config.Config) {
 	require.Equal(t, opaque.Tokens{{
 		ID:        "reports",
 		Subject:   "service:reporting",
-		Hash:      opaque.Digest(strings.Repeat("\xdd", 32)),
+		Hash:      strings.Repeat("d", 64),
 		ExpiresAt: new(time.Date(2030, time.January, 1, 0, 0, 0, 0, time.UTC)),
 	}}, cfg.Transport.HTTP.Token.Opaque.Tokens)
 	require.True(t, cfg.Transport.HTTP.Config.IsEnabled())
