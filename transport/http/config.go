@@ -2,6 +2,8 @@ package http
 
 import (
 	"github.com/alexfalkowski/go-service/v3/config/server"
+	"github.com/alexfalkowski/go-service/v3/net/http/content/stream"
+	netserver "github.com/alexfalkowski/go-service/v3/net/server"
 	"github.com/alexfalkowski/go-service/v3/time"
 )
 
@@ -70,4 +72,18 @@ func (c *Config) GetWriteTimeout() time.Duration {
 	}
 
 	return c.Options.NonNegativeDuration("write_timeout", time.DefaultTimeout)
+}
+
+// newStreamOptions shares the HTTP server's limits and drain signal across REST and RPC streams.
+func newStreamOptions(cfg *Config, drain *netserver.Drain) stream.Options {
+	if !cfg.IsEnabled() {
+		return stream.Options{}
+	}
+
+	return stream.Options{
+		ReadTimeout:    cfg.GetReadTimeout(),
+		WriteTimeout:   cfg.GetWriteTimeout(),
+		MaxReceiveSize: cfg.GetMaxReceiveSize(),
+		Drain:          drain.Done(),
+	}
 }

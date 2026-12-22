@@ -76,7 +76,7 @@ func TestNewFromContentTypeRejectsWrongMajorNDJSON(t *testing.T) {
 }
 
 func TestNewFromMediaResolvesUsableDecoderForEveryStreamKind(t *testing.T) {
-	// The client's response-stream path (see net/http/client/stream.go) relies on NewFromMedia staying
+	// The client's response-stream path (see net/http/content/stream.go) relies on NewFromMedia staying
 	// unpoliced: it must keep resolving a usable decoder for every registered streaming kind,
 	// including the ones NewFromContentType rejects for untrusted request bodies.
 	m, err := test.StreamContent.NewFromMedia(media.NDJSON)

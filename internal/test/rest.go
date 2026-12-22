@@ -6,10 +6,8 @@ import (
 	"github.com/alexfalkowski/go-service/v3/context"
 	v1 "github.com/alexfalkowski/go-service/v3/internal/test/greet/v1"
 	"github.com/alexfalkowski/go-service/v3/net/http"
-	"github.com/alexfalkowski/go-service/v3/net/http/client"
 	"github.com/alexfalkowski/go-service/v3/net/http/content/unary"
 	"github.com/alexfalkowski/go-service/v3/net/http/meta"
-	"github.com/alexfalkowski/go-service/v3/net/http/rest"
 )
 
 // RegisterHandlers registers DELETE and GET REST handlers for the service-prefixed path.
@@ -85,13 +83,4 @@ func RestError(_ context.Context) (*Response, error) {
 // RestRequestError returns ErrInvalid for request-body REST handlers.
 func RestRequestError(_ context.Context, _ *Request) (*Response, error) {
 	return nil, ErrInvalid
-}
-
-func restClient(httpClient *http.Client, os *options) *rest.Client {
-	opts := []client.ClientOption{client.WithRedirect(client.RedirectIgnore)}
-	if os.rest {
-		opts = append(opts, client.WithRoundTripper(httpClient.Transport))
-	}
-
-	return rest.NewClient(client.NewClient(UnaryContent, StreamContent, Pool, opts...))
 }

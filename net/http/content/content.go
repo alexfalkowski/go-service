@@ -1,4 +1,4 @@
-package client
+package content
 
 import (
 	"github.com/alexfalkowski/go-service/v3/bytes"
@@ -11,129 +11,8 @@ import (
 	"github.com/alexfalkowski/go-service/v3/net/http/content/unary"
 	"github.com/alexfalkowski/go-service/v3/net/http/status"
 	"github.com/alexfalkowski/go-service/v3/strings"
-	"github.com/alexfalkowski/go-service/v3/time"
 	"github.com/alexfalkowski/go-sync"
 )
-
-// ClientOption configures the HTTP client wrapper constructed by NewClient.
-//
-// Options are applied in the order provided to NewClient. If multiple options configure the same
-// field, the last one wins.
-type ClientOption interface {
-	apply(opts *clientOptions)
-}
-
-// Redirect configures how Client handles HTTP redirects.
-type Redirect int
-
-const (
-	// RedirectFollow follows redirects using the standard library default policy.
-	RedirectFollow Redirect = iota
-
-	// RedirectIgnore returns redirect responses without following them.
-	RedirectIgnore
-
-	// RedirectSameOrigin follows redirects only when scheme and host are unchanged.
-	RedirectSameOrigin
-)
-
-type clientOptions struct {
-	roundTripper    http.RoundTripper
-	timeout         time.Duration
-	maxResponseSize bytes.Size
-	redirect        Redirect
-}
-
-type clientOptionFunc func(*clientOptions)
-
-func (f clientOptionFunc) apply(o *clientOptions) {
-	f(o)
-}
-
-// WithRoundTripper sets the underlying RoundTripper used to execute requests.
-//
-// This is typically used to inject a transport that includes additional middleware such as:
-// retries, circuit breakers, auth/token injection, custom TLS, etc.
-//
-// If not provided, NewClient uses go-service's tuned transport from [http.NewTransport].
-func WithRoundTripper(rt http.RoundTripper) ClientOption {
-	return clientOptionFunc(func(o *clientOptions) {
-		o.roundTripper = rt
-	})
-}
-
-// WithTimeout sets the overall timeout for unary [Client.Do] calls.
-//
-// The timeout includes connection time, redirects, and reading the response body. It is applied to
-// the request context rather than [http.Client.Timeout], so [Stream] and [RequestStream] remain
-// long-lived and are bounded only by their caller-provided contexts.
-//
-// If not provided, NewClient defaults to [time.DefaultTimeout].
-func WithTimeout(timeout time.Duration) ClientOption {
-	return clientOptionFunc(func(o *clientOptions) {
-		o.timeout = timeout
-	})
-}
-
-// WithMaxResponseSize sets the maximum response body size buffered by [Client.Do].
-//
-// For streaming calls made through [Stream] or [RequestStream], the same size instead bounds each
-// decoded value individually rather than the whole response: a stream has no natural total size, so a
-// cumulative cap would either be meaningless for a long-lived stream or reject a legitimately large
-// number of small values. This matches the inbound per-value cap applied to streaming request bodies
-// on the server (see the transport/http/body streaming middleware), so operators use one size
-// vocabulary for both directions.
-//
-// If not provided, NewClient defaults to [bytes.DefaultSize].
-func WithMaxResponseSize(size bytes.Size) ClientOption {
-	return clientOptionFunc(func(o *clientOptions) {
-		o.maxResponseSize = size
-	})
-}
-
-// WithRedirect sets the redirect policy used by the underlying [http.Client].
-//
-// If not provided, NewClient uses RedirectSameOrigin so credential/signature
-// middleware supplied through WithRoundTripper cannot be replayed to a different
-// origin by an upstream redirect. Use RedirectFollow to opt into standard
-// library cross-origin redirect behavior.
-func WithRedirect(redirect Redirect) ClientOption {
-	return clientOptionFunc(func(o *clientOptions) {
-		o.redirect = redirect
-	})
-}
-
-// NewClient constructs a Client that encodes requests and decodes responses using unary and stream content.
-//
-// It reuses buffers from pool and applies the configured transport, unary timeout, and redirect policy.
-//
-// The underlying *[http.Client] is constructed via [http.NewClient] with no timeout. [WithTimeout]
-// applies the configured deadline only to [Client.Do], preserving long-lived streaming calls.
-//
-// [Stream] and [RequestStream] resolve streaming media types through streamContent.
-//
-// Callers should treat the returned Client as safe for concurrent use.
-func NewClient(uc *unary.Content, sc *stream.Content, pool *sync.BufferPool, opts ...ClientOption) *Client {
-	clientOptions := options(opts...)
-
-	client := http.NewClient(clientOptions.roundTripper, 0)
-
-	switch clientOptions.redirect {
-	case RedirectIgnore:
-		client.CheckRedirect = http.IgnoreRedirect
-	case RedirectSameOrigin:
-		client.CheckRedirect = http.SameOriginRedirect
-	}
-
-	return &Client{
-		client:          client,
-		unaryContent:    uc,
-		streamContent:   sc,
-		pool:            pool,
-		timeout:         clientOptions.timeout,
-		maxResponseSize: clientOptions.maxResponseSize.Bytes(),
-	}
-}
 
 // Options describes the request/response payloads and media types for a single call.
 //
@@ -173,55 +52,38 @@ func (o Options) HasResponse() bool {
 	return o.Response != nil
 }
 
-// Client wraps *[http.Client] with content-aware encoding and decoding helpers.
-//
-// It is intended for service-to-service calls where payload formats are selected by Content-Type.
-// The Client uses a shared buffer pool to reduce allocations when encoding/decoding bodies.
-type Client struct {
-	client          *http.Client
+// NewContent shares the supplied codecs and buffer pool across HTTP clients.
+// The default response limit is [bytes.DefaultSize].
+func NewContent(uc *unary.Content, sc *stream.Content, pool *sync.BufferPool) *Content {
+	return &Content{
+		unaryContent:    uc,
+		streamContent:   sc,
+		pool:            pool,
+		maxResponseSize: bytes.DefaultSize.Bytes(),
+	}
+}
+
+// Content encodes requests and decodes responses using the supplied HTTP client.
+// It can be shared concurrently across transports and destinations.
+type Content struct {
 	unaryContent    *unary.Content
 	streamContent   *stream.Content
 	pool            *sync.BufferPool
-	timeout         time.Duration
 	maxResponseSize int64
 }
 
-// Delete issues an HTTP DELETE request to url using opts.
-//
-// It is a convenience wrapper around Do.
-func (c *Client) Delete(ctx context.Context, url string, opts Options) error {
-	return c.Do(ctx, http.MethodDelete, url, opts)
+// WithMaxResponseSize returns a copy with a limit on buffered responses and
+// individual streamed values. A non-positive size restores [bytes.DefaultSize].
+func (c Content) WithMaxResponseSize(size bytes.Size) *Content {
+	if size <= 0 {
+		size = bytes.DefaultSize
+	}
+	c.maxResponseSize = size.Bytes()
+	return &c
 }
 
-// Get issues an HTTP GET request to url using opts.
-//
-// It is a convenience wrapper around Do.
-func (c *Client) Get(ctx context.Context, url string, opts Options) error {
-	return c.Do(ctx, http.MethodGet, url, opts)
-}
-
-// Post issues an HTTP POST request to url using opts.
-//
-// It is a convenience wrapper around Do.
-func (c *Client) Post(ctx context.Context, url string, opts Options) error {
-	return c.Do(ctx, http.MethodPost, url, opts)
-}
-
-// Put issues an HTTP PUT request to url using opts.
-//
-// It is a convenience wrapper around Do.
-func (c *Client) Put(ctx context.Context, url string, opts Options) error {
-	return c.Do(ctx, http.MethodPut, url, opts)
-}
-
-// Patch issues an HTTP PATCH request to url using opts.
-//
-// It is a convenience wrapper around Do.
-func (c *Client) Patch(ctx context.Context, url string, opts Options) error {
-	return c.Do(ctx, http.MethodPatch, url, opts)
-}
-
-// Do issues a request with method and url, encoding and decoding bodies via unary.
+// Unary sends a single request and buffers the response before decoding it.
+// It uses the supplied client's timeout, redirect policy, cookies and transport.
 //
 // Encoding:
 //   - If opts.Request is non-nil, it is encoded into the request body using the encoder selected by
@@ -244,17 +106,13 @@ func (c *Client) Patch(ctx context.Context, url string, opts Options) error {
 // Notes:
 //   - Callers may pass the zero Options value when no request/response bodies are needed.
 //   - This method buffers response bodies in memory up to the configured limit.
-func (c *Client) Do(ctx context.Context, method, url string, opts Options) error {
+func (c *Content) Unary(ctx context.Context, client *http.Client, method, url string, opts Options) error {
 	request, err := c.newRequest(ctx, method, url, opts)
 	if err != nil {
 		return err
 	}
 
-	requestContext, cancel := context.WithTimeout(ctx, c.timeout)
-	defer cancel()
-	request = request.WithContext(requestContext)
-
-	response, err := c.client.Do(request)
+	response, err := client.Do(request)
 	if err != nil {
 		return errors.Prefix("http: do", err)
 	}
@@ -302,9 +160,9 @@ func (c *Client) Do(ctx context.Context, method, url string, opts Options) error
 // request body using the encoder selected by opts.ContentType, and setting the Content-Type/Accept
 // headers.
 //
-// This is shared by Do and Stream; RequestStream builds its own pipe-backed request instead, since a
-// bidirectional streaming request has no single-value body to encode upfront.
-func (c *Client) newRequest(ctx context.Context, method, url string, opts Options) (*http.Request, error) {
+// Unary and Stream share this helper. RequestStream builds a pipe-backed request
+// because it has no single-value body to encode upfront.
+func (c *Content) newRequest(ctx context.Context, method, url string, opts Options) (*http.Request, error) {
 	requestMedia := c.unaryContent.NewFromMedia(opts.ContentType)
 
 	body := io.Reader(http.NoBody)
@@ -319,7 +177,7 @@ func (c *Client) newRequest(ctx context.Context, method, url string, opts Option
 		}
 
 		// Do not use a pooled buffer for the request body: net/http may keep
-		// reading it from a transport goroutine after Do returns.
+		// reading it from a transport goroutine after http.Client.Do returns.
 		body = bytes.NewReader(requestBody.Bytes())
 	}
 
@@ -336,7 +194,7 @@ func (c *Client) newRequest(ctx context.Context, method, url string, opts Option
 	return request, nil
 }
 
-func (c *Client) readResponse(buffer *bytes.Buffer, body io.Reader) error {
+func (c *Content) readResponse(buffer *bytes.Buffer, body io.Reader) error {
 	_, err := buffer.ReadFrom(io.LimitReader(body, c.maxResponseSize+1))
 	if err != nil {
 		return errors.Prefix("http: copy", err)
@@ -352,10 +210,8 @@ func (c *Client) readResponse(buffer *bytes.Buffer, body io.Reader) error {
 // checkResponseStatus applies [mediaStatusError] to response, reading a bounded prefix of
 // response.Body into a pooled buffer only when the response uses the text/error media convention.
 //
-// Unlike Do, which always buffers the whole response body upfront, this only reads the body when the
-// error signal actually requires a message, so a non-error streaming response is left untouched for
-// the caller's decoder.
-func (c *Client) checkResponseStatus(response *http.Response, opts Options) error {
+// This leaves successful streaming responses untouched for the caller's decoder.
+func (c *Content) checkResponseStatus(response *http.Response, opts Options) error {
 	responseMedia := c.unaryContent.NewFromMedia(responseContentType(response.Header, opts))
 
 	message := strings.Empty
@@ -378,10 +234,8 @@ func (c *Client) checkResponseStatus(response *http.Response, opts Options) erro
 // or a 4xx/5xx status code with no such convention. It returns nil when response is not an error by
 // either signal.
 //
-// This is the shared decision behind Do's response handling and the equivalent check applied to the
-// initial response of a [Stream] or [RequestStream] call, before either streams values from/to the
-// caller-supplied handler. Factoring it out keeps both paths honoring the same text/error and status
-// code contract instead of the streaming path silently dropping it (see [Client.checkResponseStatus]).
+// [Content.Unary], [Content.Stream] and [Content.RequestStream] share this check
+// so all three paths interpret error media and status codes consistently.
 func mediaStatusError(response *http.Response, responseMedia unary.Media, message string) error {
 	if responseMedia.IsError() {
 		code := response.StatusCode
@@ -417,25 +271,4 @@ func responseContentType(header http.Header, opts Options) string {
 	}
 
 	return opts.ContentType
-}
-
-func options(opts ...ClientOption) *clientOptions {
-	clientOptions := &clientOptions{redirect: RedirectSameOrigin}
-	for _, o := range opts {
-		o.apply(clientOptions)
-	}
-
-	if clientOptions.maxResponseSize <= 0 {
-		clientOptions.maxResponseSize = bytes.DefaultSize
-	}
-
-	if clientOptions.timeout <= 0 {
-		clientOptions.timeout = time.DefaultTimeout
-	}
-
-	if clientOptions.roundTripper == nil {
-		clientOptions.roundTripper = http.NewTransport(nil)
-	}
-
-	return clientOptions
 }

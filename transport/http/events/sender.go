@@ -9,13 +9,14 @@ import (
 
 // NewSender constructs a CloudEvents HTTP client that can sign outbound requests with the webhook hook.
 //
-// The constructed client uses the go-service CloudEvents HTTP transport. Outbound requests are wrapped with the
-// webhook signing RoundTripper (see [github.com/alexfalkowski/go-service/v3/transport/http/hooks]) so each request is signed before being sent
-// when hook is non-nil. Each Send uses one generated Webhook-Id so retries retain the same id while refreshing
-// their timestamp and signature. When hook is nil, the signing RoundTripper behaves as a pass-through wrapper
-// and requests are sent unsigned.
+// With a hook, each Send generates one Webhook-Id and signs each CloudEvents
+// delivery attempt. Use [events.ContextWithRetriesConstantBackoff] for retries
+// and configure the HTTP client to skip POST retries, which reuse the original
+// signature and timestamp. A nil hook sends unsigned events.
 //
-// If no round tripper is configured via [WithSenderRoundTripper], it uses the default HTTP transport.
+// NewSender copies client for the CloudEvents SDK. The copy shares the transport,
+// timeout and cookie jar. Signing and redirect restrictions are local to the sender.
+// Configure the client before sharing it and keep it alive while the sender is in use.
 //
 // The sender uses structured CloudEvents HTTP encoding by default. Use [WithSenderEncoding] to select binary
 // encoding for outbound integrations that require it.
@@ -25,14 +26,27 @@ import (
 //
 // Note: the provided hook must be configured for signing use, including the expected secret and a non-nil
 // id generator passed to [github.com/alexfalkowski/go-service/v3/transport/http/hooks.NewWebhook].
-func NewSender(hook *hooks.Webhook, opts ...SenderOption) *Sender {
-	resolved := options(opts...)
-	rt := hooks.NewRoundTripper(hook, resolved.roundTripper)
-	httpClient := http.NewClient(rt, resolved.timeout)
-	httpClient.CheckRedirect = http.SameOriginRedirect
+func NewSender(client *http.Client, hook *hooks.Webhook, opts ...SenderOption) *Sender {
+	options := options(opts...)
 
-	sender := events.NewClient(*httpClient)
-	return &Sender{client: sender, encoding: resolved.encoding, hook: hook}
+	c := *client
+	if hook != nil {
+		if c.Transport == nil {
+			c.Transport = http.DefaultTransport
+		}
+		c.Transport = hooks.NewRoundTripper(hook, c.Transport)
+	}
+
+	check := c.CheckRedirect
+	c.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if err := http.SameOriginRedirect(req, via); err != nil || check == nil {
+			return err
+		}
+		return check(req, via)
+	}
+
+	sender := events.NewClient(&c)
+	return &Sender{client: sender, encoding: options.encoding, hook: hook}
 }
 
 // Sender wraps a CloudEvents client and sends outbound events using its configured HTTP encoding.

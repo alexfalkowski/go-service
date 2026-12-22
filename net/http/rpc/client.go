@@ -4,7 +4,8 @@ import (
 	"github.com/alexfalkowski/go-service/v3/context"
 	"github.com/alexfalkowski/go-service/v3/encoding/proto"
 	"github.com/alexfalkowski/go-service/v3/errors"
-	http "github.com/alexfalkowski/go-service/v3/net/http/client"
+	"github.com/alexfalkowski/go-service/v3/net/http"
+	"github.com/alexfalkowski/go-service/v3/net/http/content"
 	"github.com/alexfalkowski/go-service/v3/net/http/meta"
 	"github.com/alexfalkowski/go-service/v3/net/url"
 	"github.com/alexfalkowski/go-service/v3/reflect"
@@ -17,21 +18,18 @@ var ErrInvalidRequest = errors.New("rpc: invalid request")
 // ErrInvalidResponse is returned when the response target is nil.
 var ErrInvalidResponse = errors.New("rpc: invalid response")
 
-// NewClient constructs an RPC client that uses httpClient.
-//
-// The returned client issues RPC-style POST requests to url using the configured Content-Type and
-// Accept options. Construct httpClient with [client.NewClient] to configure codecs, response buffering,
-// transport, timeout, and redirect policy. The client is safe to share with other HTTP helpers.
-// To ignore redirects, configure httpClient with `client.WithRedirect(client.RedirectIgnore)`.
-func NewClient(url string, httpClient *http.Client, opts ...ClientOption) *Client {
-	os := options(opts...)
+// NewClient borrows httpClient and content for RPC requests. Configure timeouts
+// and redirects on httpClient before sharing it. Post appends the method path to url.
+func NewClient(url string, httpClient *http.Client, c *content.Content, opts ...ClientOption) *Client {
+	options := options(opts...)
 
-	return &Client{client: httpClient, url: url, contentType: os.contentType, accept: os.accept}
+	return &Client{client: httpClient, content: c, url: url, contentType: options.contentType, accept: options.accept}
 }
 
 // Client is an RPC client that issues POST requests using the configured content codecs.
 type Client struct {
 	client      *http.Client
+	content     *content.Content
 	contentType string
 	accept      string
 	url         string
@@ -47,7 +45,7 @@ type Client struct {
 //
 // Content-Type behavior:
 // The request Content-Type is set to c.contentType and selects the request encoder via the
-// underlying content-aware client; it is also the fallback response decoder when the response has
+// shared content registry. It is also the fallback response decoder when the response has
 // no Content-Type. When configured, Accept is sent as the response media preference.
 //
 // The res parameter is typically a pointer to the destination value (for example *MyResponse).
@@ -59,8 +57,8 @@ func (c *Client) Post(ctx context.Context, path string, req, res any) error {
 		return ErrInvalidResponse
 	}
 
-	opts := http.Options{ContentType: c.contentType, Accept: c.accept, Request: req, Response: res}
-	return c.client.Post(withInferredRPCMethod(ctx, path), c.url+path, opts)
+	opts := content.Options{ContentType: c.contentType, Accept: c.accept, Request: req, Response: res}
+	return c.content.Unary(withInferredRPCMethod(ctx, path), c.client, http.MethodPost, c.url+path, opts)
 }
 
 func withInferredRPCMethod(ctx context.Context, path string) context.Context {

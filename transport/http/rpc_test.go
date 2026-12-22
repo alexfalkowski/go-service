@@ -9,7 +9,7 @@ import (
 	"github.com/alexfalkowski/go-service/v3/internal/test"
 	v1 "github.com/alexfalkowski/go-service/v3/internal/test/greet/v1"
 	"github.com/alexfalkowski/go-service/v3/net/http"
-	"github.com/alexfalkowski/go-service/v3/net/http/client"
+	"github.com/alexfalkowski/go-service/v3/net/http/content"
 	"github.com/alexfalkowski/go-service/v3/net/http/content/stream"
 	"github.com/alexfalkowski/go-service/v3/net/http/content/unary"
 	"github.com/alexfalkowski/go-service/v3/net/http/media"
@@ -28,7 +28,7 @@ func TestRPCReturnsNoContent(t *testing.T) {
 			httpClient, err := world.NewHTTP()
 			require.NoError(t, err)
 
-			client := rpc.NewClient(world.ServerURL("http"), test.NewContentClient(client.WithRoundTripper(httpClient.Transport)),
+			client := rpc.NewClient(world.ServerURL("http"), httpClient, test.ClientContent,
 				rpc.WithClientContentType(mt.ContentType),
 			)
 			req := &test.Request{Name: "Bob"}
@@ -56,7 +56,7 @@ func TestRPCWritesProtobufResponse(t *testing.T) {
 
 			world.RPCServer.Route("/hello", test.SuccessProtobufSayHello)
 
-			client := rpc.NewClient(world.ServerURL("http"), test.NewContentClient(), rpc.WithClientContentType("application/"+mt))
+			client := rpc.NewClient(world.ServerURL("http"), world.HTTPClient, test.ClientContent, rpc.WithClientContentType("application/"+mt))
 			req := &v1.SayHelloRequest{Name: "Bob"}
 			res := &v1.SayHelloResponse{}
 
@@ -85,7 +85,7 @@ func TestRPCPropagatesProtobufErrors(t *testing.T) {
 
 					world.RPCServer.Route("/hello", handler.handler)
 
-					client := rpc.NewClient(world.ServerURL("http"), test.NewContentClient(), rpc.WithClientContentType("application/"+mt))
+					client := rpc.NewClient(world.ServerURL("http"), world.HTTPClient, test.ClientContent, rpc.WithClientContentType("application/"+mt))
 					req := &v1.SayHelloRequest{Name: "Bob"}
 					res := &v1.SayHelloResponse{}
 
@@ -196,7 +196,7 @@ func TestRPCRejectsDisallowedMediaType(t *testing.T) {
 			httpClient, err := world.NewHTTP()
 			require.NoError(t, err)
 
-			client := rpc.NewClient(world.ServerURL("http"), test.NewContentClient(client.WithRoundTripper(httpClient.Transport)),
+			client := rpc.NewClient(world.ServerURL("http"), httpClient, test.ClientContent,
 				rpc.WithClientContentType(mt),
 			)
 			req := &test.Request{Name: "Bob"}
@@ -237,7 +237,7 @@ func TestRejectsInvalidRPCResponse(t *testing.T) {
 			httpClient, err := world.NewHTTP()
 			require.NoError(t, err)
 
-			client := rpc.NewClient(world.ServerURL("http"), test.NewContentClient(client.WithRoundTripper(httpClient.Transport)),
+			client := rpc.NewClient(world.ServerURL("http"), httpClient, test.ClientContent,
 				rpc.WithClientContentType("application/"+mt),
 			)
 
@@ -260,15 +260,14 @@ func TestRPCStreamRouteRefreshesReadDeadlineOverHTTP2(t *testing.T) {
 	httpClient, err := world.NewHTTP()
 	require.NoError(t, err)
 
-	c := client.NewClient(test.UnaryContent, test.StreamContent, test.Pool, client.WithRoundTripper(httpClient.Transport))
-
 	url := world.PathServerURL("https", "hello")
 
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 
 	var greetings []string
-	err = c.StreamPost(ctx, url, client.Options{ContentType: media.NDJSON, Accept: media.NDJSON}, staleClientAfterFourEchoes(&greetings))
+	opts := content.Options{ContentType: media.NDJSON, Accept: media.NDJSON}
+	err = test.ClientContent.RequestStream(ctx, httpClient, http.MethodPost, url, opts, staleClientAfterFourEchoes(&greetings))
 	require.Error(t, err)
 	require.Equal(t, []string{"Hello Bob", "Hello Alice", "Hello Carol", "Hello Dan"}, greetings)
 }
@@ -282,7 +281,7 @@ func requireSuccessfulRPCPost(t *testing.T, contentType string) {
 	httpClient, err := world.NewHTTP()
 	require.NoError(t, err)
 
-	client := rpc.NewClient(world.ServerURL("http"), test.NewContentClient(client.WithRoundTripper(httpClient.Transport)),
+	client := rpc.NewClient(world.ServerURL("http"), httpClient, test.ClientContent,
 		rpc.WithClientContentType(contentType),
 	)
 	req := &test.Request{Name: "Bob"}

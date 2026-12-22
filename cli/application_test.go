@@ -10,6 +10,7 @@ import (
 	"github.com/alexfalkowski/go-service/v3/feature"
 	"github.com/alexfalkowski/go-service/v3/internal/test"
 	"github.com/alexfalkowski/go-service/v3/module"
+	"github.com/alexfalkowski/go-service/v3/net/http/content"
 	"github.com/alexfalkowski/go-service/v3/os"
 	"github.com/alexfalkowski/go-service/v3/runtime"
 	"github.com/alexfalkowski/go-service/v3/strings"
@@ -65,11 +66,13 @@ func TestApplicationConstructsFeatureProviderWithFileBackedTLS(t *testing.T) {
 			app := cli.NewApplication(func(c cli.Commander) {
 				cmd := tt.addCommand(c, tt.name, "Start the application.", tt.module,
 					signal.Decorate(func(*os.FS) *os.FS { return fs }),
-					signal.Constructor(func(cfg *feature.Config, lc signal.Lifecycle) (openfeature.FeatureProvider, error) {
-						_, _, err := http.NewClientFromConfig(cfg.Config, http.WithClientLifecycle(lc))
+					signal.Constructor(func(cfg *feature.Config, lc signal.Lifecycle, _ *content.Content) (openfeature.FeatureProvider, error) {
+						_, err := http.NewClient(http.WithClientTLS(cfg.TLS), http.WithClientLifecycle(lc))
 						return openfeature.NoopProvider{}, err
 					}),
-					signal.Register(func(sh signal.Shutdowner) { sh.Shutdown(os.ExitCodeSuccess) }),
+					signal.Register(func(sh signal.Shutdowner, _ openfeature.FeatureProvider) {
+						sh.Shutdown(os.ExitCodeSuccess)
+					}),
 				)
 				cmd.AddConfig(strings.Empty)
 			})

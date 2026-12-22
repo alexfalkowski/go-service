@@ -21,7 +21,7 @@ func TestStreamRouteRejectsHTTP1(t *testing.T) {
 	router := http.NewRouter(mux, http.NewRoutePolicy())
 	server := rpc.NewServer(router, test.UnaryContent, test.StreamContent, stream.Options{})
 
-	server.StreamRoute("/hello", func(_ context.Context, _ *stream.RequestStream[test.Request, test.Response]) error {
+	server.StreamRoute("/hello", func(_ context.Context, _ *rpc.RequestStream[test.Request, test.Response]) error {
 		return nil
 	})
 
@@ -58,7 +58,7 @@ func TestStreamRouteRecvAndSendOverHTTP2(t *testing.T) {
 	router := http.NewRouter(mux, policy)
 	server := rpc.NewServer(router, test.UnaryContent, test.StreamContent, stream.Options{})
 
-	server.StreamRoute("/hello", func(_ context.Context, stream *stream.RequestStream[test.Request, test.Response]) error {
+	server.StreamRoute("/hello", func(_ context.Context, stream *rpc.RequestStream[test.Request, test.Response]) error {
 		for {
 			req, err := stream.Recv()
 			if err != nil {

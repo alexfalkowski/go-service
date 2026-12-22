@@ -12,7 +12,7 @@
 // For example, calling server.Route("/greet.v1.Greeter/SayHello", handler) registers the route pattern
 // "POST /greet.v1.Greeter/SayHello".
 //
-// Handlers are constructed using [github.com/alexfalkowski/go-service/v3/net/http/content/unary.NewRequestHandler], which:
+// Unary handlers are constructed using [github.com/alexfalkowski/go-service/v3/net/http/content/unary.NewRequestHandler], which:
 //   - decodes the request body into a request model from Content-Type, falling back to JSON when
 //     Content-Type is absent, and rejecting it with 415 when it is unparseable, unregistered, or
 //     intentionally undecodable, and
@@ -21,8 +21,13 @@
 //
 // Errors are written using net/http/status helpers.
 //
+// [Server.StreamRoute] handlers use a [RequestStream] to receive requests and
+// send responses over HTTP/2.
+//
 // # Client helpers
 //
-// [NewClient] wraps a shared net/http/client.Client. Configure codecs, response buffering, transport,
-// timeouts, and redirect policy when constructing that client.
+// [NewClient] accepts a shared HTTP client and
+// [github.com/alexfalkowski/go-service/v3/net/http/content.Content].
+// Configure transport, redirect policy and timeout on the HTTP client.
+// The caller owns the connection pool and its cleanup.
 package rpc

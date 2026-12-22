@@ -246,19 +246,19 @@ func WithClientLimiter(limiter *limiter.Client) ClientOption {
 //     This default is intended for local and in-cluster/container traffic where transport security is provided
 //     at the platform boundary; use WithClientTLS for calls outside that trusted boundary.
 func NewDialOptions(opts ...ClientOption) ([]grpc.DialOption, error) {
-	resolved := options(opts...)
+	options := options(opts...)
 
-	if resolved.keepalivePing == 0 {
-		resolved.keepalivePing = resolved.timeout
+	if options.keepalivePing == 0 {
+		options.keepalivePing = options.timeout
 	}
 
-	if resolved.keepaliveTimeout == 0 {
-		resolved.keepaliveTimeout = resolved.timeout
+	if options.keepaliveTimeout == 0 {
+		options.keepaliveTimeout = options.timeout
 	}
 
 	var security grpc.DialOption
-	if resolved.security != nil {
-		conf, err := client.NewConfig(fs, resolved.security)
+	if options.security != nil {
+		conf, err := client.NewConfig(fs, options.security)
 		if err != nil {
 			return nil, err
 		}
@@ -269,18 +269,18 @@ func NewDialOptions(opts ...ClientOption) ([]grpc.DialOption, error) {
 	}
 
 	cis := UnaryClientInterceptors(opts...)
-	sto := streamDialOption(resolved)
+	sto := streamDialOption(options)
 	ops := []grpc.DialOption{
-		grpc.WithUserAgent(resolved.userAgent.String()),
-		grpc.WithKeepaliveParams(resolved.keepalivePing, resolved.keepaliveTimeout),
+		grpc.WithUserAgent(options.userAgent.String()),
+		grpc.WithKeepaliveParams(options.keepalivePing, options.keepaliveTimeout),
 		grpc.WithChainUnaryInterceptor(cis...), sto, security,
 	}
 
-	if resolved.compression {
+	if options.compression {
 		ops = append(ops, grpc.WithDefaultCallOptions(grpc.UseCompressor("gzip")))
 	}
 
-	ops = append(ops, resolved.opts...)
+	ops = append(ops, options.opts...)
 
 	return ops, nil
 }
@@ -333,31 +333,31 @@ func NewClient(target string, opts ...ClientOption) (*ClientConn, error) {
 // metadata request id remains stable for the logical RPC.
 // The limiter stays before the breaker so local quota denials are not counted as upstream failures.
 func UnaryClientInterceptors(opts ...ClientOption) []grpc.UnaryClientInterceptor {
-	resolved := options(opts...)
+	options := options(opts...)
 	unary := []grpc.UnaryClientInterceptor{}
 
-	unary = append(unary, meta.NewClient(resolved.userAgent, resolved.generator).UnaryInterceptor())
-	unary = append(unary, resolved.unary...)
-	unary = append(unary, grpc.TimeoutUnaryClientInterceptor(resolved.timeout))
+	unary = append(unary, meta.NewClient(options.userAgent, options.generator).UnaryInterceptor())
+	unary = append(unary, options.unary...)
+	unary = append(unary, grpc.TimeoutUnaryClientInterceptor(options.timeout))
 
-	if resolved.logger != nil {
-		unary = append(unary, logger.NewClient(resolved.logger).UnaryInterceptor())
+	if options.logger != nil {
+		unary = append(unary, logger.NewClient(options.logger).UnaryInterceptor())
 	}
 
-	if resolved.retry != nil {
-		unary = append(unary, retry.NewClient(resolved.retry, resolved.retryPolicies...).UnaryInterceptor())
+	if options.retry != nil {
+		unary = append(unary, retry.NewClient(options.retry, options.retryPolicies...).UnaryInterceptor())
 	}
 
-	if resolved.limiter != nil {
-		unary = append(unary, resolved.limiter.UnaryInterceptor())
+	if options.limiter != nil {
+		unary = append(unary, options.limiter.UnaryInterceptor())
 	}
 
-	if resolved.breaker != nil {
-		unary = append(unary, breaker.NewClient(resolved.breaker.Options()...).UnaryInterceptor())
+	if options.breaker != nil {
+		unary = append(unary, breaker.NewClient(options.breaker.Options()...).UnaryInterceptor())
 	}
 
-	if resolved.gen != nil {
-		unary = append(unary, token.NewClient(resolved.id, resolved.gen).UnaryInterceptor())
+	if options.gen != nil {
+		unary = append(unary, token.NewClient(options.id, options.gen).UnaryInterceptor())
 	}
 
 	return unary

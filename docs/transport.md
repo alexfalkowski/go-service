@@ -18,10 +18,16 @@ Supported stacks include:
 - CloudEvents (<https://github.com/cloudevents/sdk-go>)
 
 Use `transport/http/events.NewReceiver(...).Register(...)` to receive events on a POST route and
-`NewSender(...).Send(...)` with `net/http/events.ContextWithTarget(...)` to
+`NewSender(httpClient, hook, ...).Send(...)` with `net/http/events.ContextWithTarget(...)` to
 send events. The sender uses structured HTTP encoding by default. Configure
 `WithSenderEncoding(SenderEncodingBinary)` for outbound integrations that
 require binary-mode CloudEvents.
+
+For signed events, configure retries with `net/http/events.ContextWithRetriesConstantBackoff`.
+Each SDK attempt keeps the same `Webhook-Id` and signs the payload again.
+HTTP retries reuse the original signature, which can expire during backoff.
+Leave HTTP retries disabled or use `http.WithClientRetry(cfg, retry.SafeMethods)`
+from `transport/http` and `transport/http/retry` to exclude POST requests.
 
 Receiving events requires [webhook configuration](webhooks.md). Handle the
 error returned by `Receiver.Register`, which leaves the route unregistered if
@@ -30,6 +36,62 @@ signature and structured HTTP encoding. Webhook verification authenticates
 these routes, which bypass transport token and access middleware.
 
 Token and access-control configuration is documented separately in [Tokens](tokens.md).
+
+## Sharing an HTTP client
+
+Build one standard `*http.Client` for consumers that share a destination and
+the same credentials, middleware and redirect policy. Pass it directly to REST,
+RPC, CloudEvents or an SDK. Extracting its `Transport` and passing that to
+another instrumented constructor can record each request twice.
+
+Both `module.Server` and `module.Client` provide `*content.Content` from
+`net/http/content`. For manual wiring, call `content.NewContent(uc, sc, pool)`
+with the unary and streaming registries and a buffer pool. Use
+`codecs.WithMaxResponseSize(size)` for a copy with a different response limit.
+
+`rest.Client.Do` and `rpc.Client.Post` use `content.Content.Unary` to buffer and
+decode a single response. For a sequence of values, see [HTTP streaming](#http-streaming-ndjson).
+
+To migrate from `NewClientFromConfig`, handle an absent config in your
+application, validate its endpoint with `net/url.ParseSecureURL` from go-service,
+and pass settings explicitly. For example, given an enabled `cfg`, injected
+`codecs` and lifecycle `lc`, this constructor body returns both clients and an
+error. Here `http` and `breaker` refer to `transport/http` and `transport/http/breaker`.
+
+```go
+endpoint, err := url.ParseSecureURL(cfg.Endpoint)
+if err != nil {
+    return nil, nil, err
+}
+
+conn, err := http.NewClient(
+    http.WithClientLifecycle(lc),
+    http.WithClientTimeout(cfg.Timeout),
+    http.WithClientTLS(cfg.TLS),
+    http.WithClientBreaker(breaker.NewConfig(cfg.Breaker)),
+)
+if err != nil {
+    return nil, nil, err
+}
+
+return rest.NewClient(conn, codecs),
+    rpc.NewClient(strings.TrimRight(endpoint.String(), "/"), conn, codecs), nil
+```
+
+REST methods take complete URLs. RPC appends the method path to its base URL,
+so use a leading slash on the method path in this example. Add retry and token
+options when required. The transport client follows same-origin redirects by
+default. Use `http.WithClientRedirect` with `net/http.IgnoreRedirect` from
+go-service to return all redirects, or pass nil for the standard Go policy
+on clients without token injection. Adapters also accept a standard client
+built elsewhere and inherit that client's policy. CloudEvents always limits
+redirects to the same origin.
+
+Replace the former `net/http/client` wrapper with the shared HTTP client and
+content dependencies. Move `WithSenderTimeout` and `WithSenderRoundTripper`
+settings to `http.WithClientTimeout` and `http.WithClientRoundTripper` when
+constructing the client. Use `http.NewRoundTripper` for integrations that only
+accept a transport.
 
 ## Custom HTTP transports
 
@@ -87,17 +149,23 @@ over HTTP/2, requests) that arrive as a sequence of values instead of one buffer
 | `rest.Server.Post`/`rest.Server.Put`/`rest.Server.Patch`/`rest.Server.RouteRequest` | `rest.Server.StreamPost`/`rest.Server.StreamPut`/`rest.Server.StreamPatch`/`rest.Server.StreamRouteRequest` | bidirectional | yes             |
 | `rpc.Server.Route`                                                                  | `rpc.Server.StreamRoute`                                                                                    | bidirectional | yes             |
 
-A send-only streaming handler gets a `*stream.Stream[Res]` with `Send`; a bidirectional streaming
-handler gets a `*stream.RequestStream[Req, Res]` with both `Send` and `Recv`. Client calls use the
-matching `client.Stream`/`client.RequestStream` functions, which take the same kind of callback.
+On the server, a send-only REST handler calls `Send` on a `*rest.Stream[Res]`.
+Bidirectional handlers use `*rest.RequestStream[Req, Res]` or `*rpc.RequestStream[Req, Res]`
+to receive requests with `Recv` and send responses with `Send`.
 
-For a bidirectional POST, given a configured `*client.Client` named `c`, an
+On the REST client, a `rest.StreamHandler` receives a `*rest.ResponseStream` for reading
+responses. A `rest.RequestStreamHandler` receives a `*rest.RequestResponseStream` for
+sending requests and reading responses.
+These types alias the shared client types used by `content.Content.Stream` and
+`content.Content.RequestStream`.
+
+For a bidirectional POST, given a configured `*rest.Client` named `c`, an
 HTTP/2 endpoint `url`, and application-defined `request` and `response` models:
 
 ```go
 err := c.StreamPost(ctx, url,
-    client.Options{ContentType: media.NDJSON, Accept: media.NDJSON},
-    func(_ context.Context, stream *client.RequestResponseStream) error {
+    rest.Options{ContentType: media.NDJSON, Accept: media.NDJSON},
+    func(_ context.Context, stream *rest.RequestResponseStream) error {
         if err := stream.Send(&request); err != nil {
             return err
         }
@@ -106,7 +174,7 @@ err := c.StreamPost(ctx, url,
 )
 ```
 
-Import `context` from go-service, and `client` and `media` from its `net/http`
+Import `context` from go-service, and `rest` and `media` from its `net/http`
 packages. Handle the returned error before using the response. The configured
 client transport must negotiate HTTP/2, including h2c where applicable.
 
@@ -150,7 +218,7 @@ MVC static helpers keep their `StaticOption` signature; use
 > live in `github.com/alexfalkowski/go-service/v3/net/http/content/stream`. Import `unary` for `Content`, `Media`,
 > `NewContent`, `NewHandler`, and `NewRequestHandler`; import `stream` for incremental request/response helpers.
 > `stream.NewHandler` and `stream.NewRequestHandler` take `*stream.Content`, while unary handlers take
-> `*unary.Content`. `rest.NewServer`, `rpc.NewServer`, and `client.NewClient` take the unary and streaming content
+> `*unary.Content`. `rest.NewServer`, `rpc.NewServer`, and `content.NewContent` take the unary and streaming content
 > owners separately.
 > Migrate root `content` imports and identifiers to `content/unary` and `unary`, respectively; use
 > `net/http.ContentTypeKey` and `net/http.AcceptKey` for the shared header names.
@@ -714,7 +782,7 @@ local or platform-secured traffic; configure client TLS for calls outside that t
 > [!IMPORTANT]
 > If you are using `go-service-template` or composing server transport bundles such as `module.Server` or `transport.Module`, the required transport registration is handled for you by DI.
 >
-> `module.Client` registers the filesystem for outbound HTTP client TLS. To construct an HTTP client before registration, pass `http.WithClientFS(fs)` to `http.NewClientFromConfig` from `transport/http`. The supplied filesystem resolves TLS sources such as `file:` when constructing the default client transport.
+> `module.Client` registers the filesystem for outbound HTTP client TLS. To construct an HTTP client before registration, pass `http.WithClientFS(fs)` to `http.NewClient` from `transport/http`. The supplied filesystem resolves TLS sources such as `file:` when constructing the default client transport.
 >
 > With manual transport wiring, call `transport/http.Register(...)` for HTTP server TLS and for clients that rely on the fallback filesystem. Call `transport/grpc.Register(...)` for gRPC TLS when the transport module does not handle registration.
 >

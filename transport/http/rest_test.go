@@ -6,8 +6,8 @@ import (
 	"github.com/alexfalkowski/go-service/v3/config/options"
 	"github.com/alexfalkowski/go-service/v3/context"
 	"github.com/alexfalkowski/go-service/v3/internal/test"
+	"github.com/alexfalkowski/go-service/v3/meta"
 	"github.com/alexfalkowski/go-service/v3/net/http"
-	"github.com/alexfalkowski/go-service/v3/net/http/client"
 	"github.com/alexfalkowski/go-service/v3/net/http/content/stream"
 	"github.com/alexfalkowski/go-service/v3/net/http/media"
 	"github.com/alexfalkowski/go-service/v3/net/http/rest"
@@ -19,7 +19,7 @@ import (
 func TestRESTResponseWritesNoContent(t *testing.T) {
 	for _, method := range []string{http.MethodDelete, http.MethodGet} {
 		t.Run(method, func(t *testing.T) {
-			world := test.NewStartedWorld(t, test.WithWorldTelemetry("otlp"), test.WithWorldRest(), test.WithWorldHTTP())
+			world := test.NewStartedWorld(t, test.WithWorldTelemetry("otlp"), test.WithWorldHTTP())
 
 			world.RegisterHandlers("/hello", test.RestNoContent)
 
@@ -33,7 +33,7 @@ func TestRESTResponseWritesNoContent(t *testing.T) {
 func TestRESTRequestWritesNoContent(t *testing.T) {
 	for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodPatch} {
 		t.Run(method, func(t *testing.T) {
-			world := test.NewStartedWorld(t, test.WithWorldTelemetry("otlp"), test.WithWorldRest(), test.WithWorldHTTP())
+			world := test.NewStartedWorld(t, test.WithWorldTelemetry("otlp"), test.WithWorldHTTP())
 
 			world.RegisterRequestHandlers("/hello", test.RestRequestNoContent)
 
@@ -52,7 +52,7 @@ func TestRESTRequestWritesNoContent(t *testing.T) {
 func TestRESTReturnsStatusError(t *testing.T) {
 	for _, method := range []string{http.MethodDelete, http.MethodGet} {
 		t.Run(method, func(t *testing.T) {
-			world := test.NewStartedWorld(t, test.WithWorldTelemetry("otlp"), test.WithWorldRest(), test.WithWorldHTTP(), test.WithWorldLoggerConfig("tint"))
+			world := test.NewStartedWorld(t, test.WithWorldTelemetry("otlp"), test.WithWorldHTTP(), test.WithWorldLoggerConfig("tint"))
 
 			world.RegisterHandlers("/hello", test.RestError)
 
@@ -64,7 +64,7 @@ func TestRESTReturnsStatusError(t *testing.T) {
 }
 
 func TestRESTReturnsNotFound(t *testing.T) {
-	world := test.NewStartedWorld(t, test.WithWorldTelemetry("otlp"), test.WithWorldRest(), test.WithWorldHTTP())
+	world := test.NewStartedWorld(t, test.WithWorldTelemetry("otlp"), test.WithWorldHTTP())
 
 	header := http.Header{}
 	header.Set(http.ContentTypeKey, media.JSON)
@@ -79,7 +79,7 @@ func TestRESTReturnsNotFound(t *testing.T) {
 func TestRESTRequestWritesError(t *testing.T) {
 	for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodPatch} {
 		t.Run(method, func(t *testing.T) {
-			world := test.NewStartedWorld(t, test.WithWorldTelemetry("otlp"), test.WithWorldRest(), test.WithWorldHTTP())
+			world := test.NewStartedWorld(t, test.WithWorldTelemetry("otlp"), test.WithWorldHTTP())
 
 			world.RegisterRequestHandlers("/hello", test.RestRequestError)
 
@@ -107,9 +107,11 @@ func TestRESTResponseWritesContent(t *testing.T) {
 			opts := rest.Options{
 				Response: resp,
 			}
-			err := world.Rest.Do(t.Context(), method, url, opts)
+			ctx := meta.WithAttributes(t.Context(), meta.WithRequestID(meta.String("test-id")))
+			err := world.Rest.Do(ctx, method, url, opts)
 			require.NoError(t, err)
 			require.Equal(t, "Hello Bob", resp.Greeting)
+			require.Equal(t, "test-id", resp.Meta[meta.RequestIDKey])
 		})
 	}
 }
@@ -192,9 +194,9 @@ func TestRESTResponseRejectsInvalidStatusCode(t *testing.T) {
 }
 
 func TestRestStreamPostRecvAndSendOverRealServer(t *testing.T) {
-	world := test.NewStartedWorld(t, test.WithWorldSecure(), test.WithWorldTelemetry("otlp"), test.WithWorldRest(), test.WithWorldHTTP())
+	world := test.NewStartedWorld(t, test.WithWorldSecure(), test.WithWorldTelemetry("otlp"), test.WithWorldHTTP())
 
-	world.RestServer.StreamPost("/hello", func(_ context.Context, stream *stream.RequestStream[test.Request, test.Response]) error {
+	world.RestServer.StreamPost("/hello", func(_ context.Context, stream *rest.RequestStream[test.Request, test.Response]) error {
 		for {
 			req, err := stream.Recv()
 			if err != nil {
@@ -218,7 +220,7 @@ func TestRestStreamPostRecvAndSendOverRealServer(t *testing.T) {
 
 	var greetings []string
 	err := world.Rest.StreamPost(ctx, url, rest.Options{ContentType: media.NDJSON, Accept: media.NDJSON},
-		func(_ context.Context, stream *client.RequestResponseStream) error {
+		func(_ context.Context, stream *rest.RequestResponseStream) error {
 			for _, name := range []string{"Bob", "Alice"} {
 				if err := stream.Send(&test.Request{Name: name}); err != nil {
 					return err
@@ -242,7 +244,7 @@ func TestRestStreamPostRefreshesReadDeadlineOverH2C(t *testing.T) {
 	config := test.NewInsecureTransportConfig()
 	config.HTTP.Timeout = 100 * time.Millisecond
 	config.HTTP.Options = options.Map{"read_timeout": "100ms", "write_timeout": "100ms"}
-	world := test.NewWorld(t, test.WithWorldTransportConfig(config), test.WithWorldTelemetry("otlp"), test.WithWorldRest(), test.WithWorldHTTP())
+	world := test.NewWorld(t, test.WithWorldTransportConfig(config), test.WithWorldTelemetry("otlp"), test.WithWorldHTTP())
 	restServer := rest.NewServer(world.Router, test.UnaryContent, test.StreamContent, stream.Options{
 		ReadTimeout: config.HTTP.GetReadTimeout(), WriteTimeout: config.HTTP.GetWriteTimeout(), MaxReceiveSize: config.HTTP.GetMaxReceiveSize(),
 	})
@@ -252,7 +254,7 @@ func TestRestStreamPostRefreshesReadDeadlineOverH2C(t *testing.T) {
 	transport := http.NewTransport(nil)
 	transport.Protocols.SetHTTP1(false)
 
-	c := client.NewClient(test.UnaryContent, test.StreamContent, test.Pool, client.WithRoundTripper(transport))
+	c := rest.NewClient(http.NewClient(transport, 0), test.ClientContent)
 
 	url := world.PathServerURL("http", "hello")
 
@@ -260,7 +262,7 @@ func TestRestStreamPostRefreshesReadDeadlineOverH2C(t *testing.T) {
 	defer cancel()
 
 	var greetings []string
-	err := c.StreamPost(ctx, url, client.Options{ContentType: media.NDJSON, Accept: media.NDJSON}, staleClientAfterFourEchoes(&greetings))
+	err := c.StreamPost(ctx, url, rest.Options{ContentType: media.NDJSON, Accept: media.NDJSON}, staleClientAfterFourEchoes(&greetings))
 	require.Error(t, err)
 	require.Equal(t, []string{"Hello Bob", "Hello Alice", "Hello Carol", "Hello Dan"}, greetings)
 }
@@ -269,7 +271,7 @@ func TestRestStreamPostSurvivesReceiveOnlyActivePhase(t *testing.T) {
 	config := test.NewInsecureTransportConfig()
 	config.HTTP.Timeout = 100 * time.Millisecond
 	config.HTTP.Options = options.Map{"read_timeout": "100ms", "write_timeout": "100ms"}
-	world := test.NewWorld(t, test.WithWorldTransportConfig(config), test.WithWorldTelemetry("otlp"), test.WithWorldRest(), test.WithWorldHTTP())
+	world := test.NewWorld(t, test.WithWorldTransportConfig(config), test.WithWorldTelemetry("otlp"), test.WithWorldHTTP())
 	restServer := rest.NewServer(world.Router, test.UnaryContent, test.StreamContent, stream.Options{
 		ReadTimeout: config.HTTP.GetReadTimeout(), WriteTimeout: config.HTTP.GetWriteTimeout(), MaxReceiveSize: config.HTTP.GetMaxReceiveSize(),
 	})
@@ -279,7 +281,7 @@ func TestRestStreamPostSurvivesReceiveOnlyActivePhase(t *testing.T) {
 	transport := http.NewTransport(nil)
 	transport.Protocols.SetHTTP1(false)
 
-	c := client.NewClient(test.UnaryContent, test.StreamContent, test.Pool, client.WithRoundTripper(transport))
+	c := rest.NewClient(http.NewClient(transport, 0), test.ClientContent)
 
 	url := world.PathServerURL("http", "hello")
 
@@ -287,7 +289,7 @@ func TestRestStreamPostSurvivesReceiveOnlyActivePhase(t *testing.T) {
 	defer cancel()
 
 	var greeting string
-	err := c.StreamPost(ctx, url, client.Options{ContentType: media.NDJSON, Accept: media.NDJSON}, receiveOnlyActivePhaseClient(&greeting))
+	err := c.StreamPost(ctx, url, rest.Options{ContentType: media.NDJSON, Accept: media.NDJSON}, receiveOnlyActivePhaseClient(&greeting))
 	require.NoError(t, err)
 	require.Equal(t, "Hello Bob, Alice, Carol, Dan, Erin, Frank", greeting)
 }
@@ -296,7 +298,7 @@ func TestRestStreamPostSurvivesSendOnlyActivePhase(t *testing.T) {
 	config := test.NewInsecureTransportConfig()
 	config.HTTP.Timeout = 100 * time.Millisecond
 	config.HTTP.Options = options.Map{"read_timeout": "100ms", "write_timeout": "100ms"}
-	world := test.NewWorld(t, test.WithWorldTransportConfig(config), test.WithWorldTelemetry("otlp"), test.WithWorldRest(), test.WithWorldHTTP())
+	world := test.NewWorld(t, test.WithWorldTransportConfig(config), test.WithWorldTelemetry("otlp"), test.WithWorldHTTP())
 	restServer := rest.NewServer(world.Router, test.UnaryContent, test.StreamContent, stream.Options{
 		ReadTimeout: config.HTTP.GetReadTimeout(), WriteTimeout: config.HTTP.GetWriteTimeout(), MaxReceiveSize: config.HTTP.GetMaxReceiveSize(),
 	})
@@ -306,7 +308,7 @@ func TestRestStreamPostSurvivesSendOnlyActivePhase(t *testing.T) {
 	transport := http.NewTransport(nil)
 	transport.Protocols.SetHTTP1(false)
 
-	c := client.NewClient(test.UnaryContent, test.StreamContent, test.Pool, client.WithRoundTripper(transport))
+	c := rest.NewClient(http.NewClient(transport, 0), test.ClientContent)
 
 	url := world.PathServerURL("http", "hello")
 
@@ -314,12 +316,12 @@ func TestRestStreamPostSurvivesSendOnlyActivePhase(t *testing.T) {
 	defer cancel()
 
 	var greetings []string
-	err := c.StreamPost(ctx, url, client.Options{ContentType: media.NDJSON, Accept: media.NDJSON}, sendOnlyActivePhaseClient(&greetings))
+	err := c.StreamPost(ctx, url, rest.Options{ContentType: media.NDJSON, Accept: media.NDJSON}, sendOnlyActivePhaseClient(&greetings))
 	require.NoError(t, err)
 	require.Equal(t, []string{"one", "two", "three", "four", "five", "six", "Hello Eve"}, greetings)
 }
 
-func echoStreamServer(_ context.Context, stream *stream.RequestStream[test.Request, test.Response]) error {
+func echoStreamServer(_ context.Context, stream *rest.RequestStream[test.Request, test.Response]) error {
 	for {
 		req, err := stream.Recv()
 		if err != nil {
@@ -336,8 +338,8 @@ func echoStreamServer(_ context.Context, stream *stream.RequestStream[test.Reque
 	}
 }
 
-func staleClientAfterFourEchoes(greetings *[]string) client.RequestStreamHandler {
-	return func(_ context.Context, stream *client.RequestResponseStream) error {
+func staleClientAfterFourEchoes(greetings *[]string) rest.RequestStreamHandler {
+	return func(_ context.Context, stream *rest.RequestResponseStream) error {
 		for index, name := range []string{"Bob", "Alice", "Carol", "Dan"} {
 			if index > 0 {
 				time.Sleep(40 * time.Millisecond)
@@ -360,7 +362,7 @@ func staleClientAfterFourEchoes(greetings *[]string) client.RequestStreamHandler
 	}
 }
 
-func receiveOnlyActivePhaseServer(_ context.Context, stream *stream.RequestStream[test.Request, test.Response]) error {
+func receiveOnlyActivePhaseServer(_ context.Context, stream *rest.RequestStream[test.Request, test.Response]) error {
 	var names []string
 
 	for range 6 {
@@ -375,8 +377,8 @@ func receiveOnlyActivePhaseServer(_ context.Context, stream *stream.RequestStrea
 	return stream.Send(&test.Response{Greeting: "Hello " + strings.Join(", ", names...)})
 }
 
-func receiveOnlyActivePhaseClient(greeting *string) client.RequestStreamHandler {
-	return func(_ context.Context, stream *client.RequestResponseStream) error {
+func receiveOnlyActivePhaseClient(greeting *string) rest.RequestStreamHandler {
+	return func(_ context.Context, stream *rest.RequestResponseStream) error {
 		for i, name := range []string{"Bob", "Alice", "Carol", "Dan", "Erin", "Frank"} {
 			if i > 0 {
 				time.Sleep(30 * time.Millisecond)
@@ -397,7 +399,7 @@ func receiveOnlyActivePhaseClient(greeting *string) client.RequestStreamHandler 
 	}
 }
 
-func sendOnlyActivePhaseServer(_ context.Context, stream *stream.RequestStream[test.Request, test.Response]) error {
+func sendOnlyActivePhaseServer(_ context.Context, stream *rest.RequestStream[test.Request, test.Response]) error {
 	for i, name := range []string{"one", "two", "three", "four", "five", "six"} {
 		if i > 0 {
 			time.Sleep(30 * time.Millisecond)
@@ -416,8 +418,8 @@ func sendOnlyActivePhaseServer(_ context.Context, stream *stream.RequestStream[t
 	return stream.Send(&test.Response{Greeting: "Hello " + req.Name})
 }
 
-func sendOnlyActivePhaseClient(greetings *[]string) client.RequestStreamHandler {
-	return func(_ context.Context, stream *client.RequestResponseStream) error {
+func sendOnlyActivePhaseClient(greetings *[]string) rest.RequestStreamHandler {
+	return func(_ context.Context, stream *rest.RequestResponseStream) error {
 		for range 6 {
 			var res test.Response
 			if err := stream.Recv(&res); err != nil {

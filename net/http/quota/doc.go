@@ -1,7 +1,7 @@
 // Package quota provides a per-value byte quota for a stream decoder, shared by the HTTP server's
 // bidirectional streaming request path
 // ([github.com/alexfalkowski/go-service/v3/net/http/content/stream.RequestStream.Recv]) and the HTTP client's
-// streaming response path ([github.com/alexfalkowski/go-service/v3/net/http/client.ResponseStream.Recv]).
+// streaming response path ([github.com/alexfalkowski/go-service/v3/net/http/content.ResponseStream.Recv]).
 //
 // [Reader] wraps an underlying reader with a byte counter the caller resets before every decoded value
 // via [Reader.Reset], so a stream decoder bound to it for a whole body gets a per-value cap rather than a

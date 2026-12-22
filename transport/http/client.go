@@ -5,13 +5,11 @@ import (
 	"github.com/alexfalkowski/go-service/v3/context"
 	tls "github.com/alexfalkowski/go-service/v3/crypto/tls/config"
 	"github.com/alexfalkowski/go-service/v3/env"
-	"github.com/alexfalkowski/go-service/v3/errors"
 	"github.com/alexfalkowski/go-service/v3/id"
 	"github.com/alexfalkowski/go-service/v3/id/uuid"
 	"github.com/alexfalkowski/go-service/v3/net/http"
 	"github.com/alexfalkowski/go-service/v3/net/http/compress"
 	"github.com/alexfalkowski/go-service/v3/net/http/meta"
-	"github.com/alexfalkowski/go-service/v3/net/url"
 	"github.com/alexfalkowski/go-service/v3/os"
 	"github.com/alexfalkowski/go-service/v3/time"
 	"github.com/alexfalkowski/go-service/v3/transport/http/breaker"
@@ -25,7 +23,7 @@ import (
 // ClientOption configures HTTP client construction.
 //
 // Client options are applied when assembling the client's [http.RoundTripper] stack (see [NewRoundTripper])
-// and when determining the [http.Client] timeout (see [NewClient]).
+// and configuring the timeout, redirect policy and lifecycle of [NewClient].
 //
 // Most options are orthogonal and can be combined. Some options enable behavior by providing a non-nil
 // dependency (for example, retries are enabled when [WithClientRetry] provides a non-nil config).
@@ -37,6 +35,7 @@ type clientOptions struct {
 	gen           token.Generator
 	generator     id.Generator
 	roundTripper  http.RoundTripper
+	redirect      func(*http.Request, []*http.Request) error
 	lifecycle     signal.Lifecycle
 	tls           *tls.Config
 	fs            *os.FS
@@ -90,18 +89,27 @@ func WithClientTokenGenerator(id env.UserID, gen token.Generator) ClientOption {
 // This is the overall time limit for requests made by the constructed client (including connection time,
 // redirects, and reading the response body), as enforced by Go's [http.Client.Timeout] semantics.
 //
-// If unset or negative, a default timeout is applied (see `options()` defaults).
+// A non-positive timeout selects [time.DefaultTimeout].
 func WithClientTimeout(timeout time.Duration) ClientOption {
 	return clientOptionFunc(func(o *clientOptions) {
 		o.timeout = timeout
 	})
 }
 
+// WithClientRedirect sets the redirect policy for [NewClient]. By default the
+// client follows only same-origin redirects. Pass [http.IgnoreRedirect] to return
+// redirects or nil to use Go's default policy. Token-enabled clients apply
+// [http.SameOriginRedirect] before calling check.
+func WithClientRedirect(check func(*http.Request, []*http.Request) error) ClientOption {
+	return clientOptionFunc(func(o *clientOptions) {
+		o.redirect = check
+	})
+}
+
 // WithClientLifecycle closes the base transport's idle connections when lc stops.
-// It applies to clients constructed before lifecycle startup with [NewClient]
-// or [NewClientFromConfig]. A nil lifecycle disables registration. A custom
-// transport supplied through [WithClientRoundTripper] participates when it
-// implements CloseIdleConnections.
+// It applies to clients constructed before lifecycle startup with [NewClient].
+// A nil lifecycle disables registration. A custom transport supplied through
+// [WithClientRoundTripper] participates when it implements CloseIdleConnections.
 func WithClientLifecycle(lc signal.Lifecycle) ClientOption {
 	return clientOptionFunc(func(o *clientOptions) {
 		o.lifecycle = lc
@@ -239,14 +247,14 @@ func WithClientLimiter(limiter *limiter.Client) ClientOption {
 //   - Retry wraps limiter and breaker so each retry attempt consumes quota and breaker capacity.
 //   - The limiter stays outside the breaker so local quota denials are not counted as upstream failures.
 func NewRoundTripper(opts ...ClientOption) (http.RoundTripper, error) {
-	resolved := options(opts...)
+	options := options(opts...)
 
-	base, err := roundTripper(resolved)
+	base, err := roundTripper(options)
 	if err != nil {
 		return nil, err
 	}
 
-	return applyClientMiddleware(base, resolved), nil
+	return applyClientMiddleware(base, options), nil
 }
 
 // NewClient constructs a new [http.Client].
@@ -255,25 +263,32 @@ func NewRoundTripper(opts ...ClientOption) (http.RoundTripper, error) {
 //   - uses the middleware stack described by [NewRoundTripper], and
 //   - applies the configured client timeout (see [WithClientTimeout]).
 //
-// If token generation is enabled, the returned client uses [http.SameOriginRedirect] so cross-origin
-// redirects are returned to the caller instead of forwarding credentials.
+// The default [http.SameOriginRedirect] policy returns cross-origin redirects
+// to the caller. Configure other policies with [WithClientRedirect].
 //
 // Note: [http.NewClient] wraps the provided transport with OpenTelemetry instrumentation when tracing
 // or metrics are enabled.
 func NewClient(opts ...ClientOption) (*http.Client, error) {
-	resolved := options(opts...)
+	options := options(opts...)
 
-	rt, err := roundTripper(resolved)
+	rt, err := roundTripper(options)
 	if err != nil {
 		return nil, err
 	}
 
-	client := http.NewClient(applyClientMiddleware(rt, resolved), resolved.timeout)
-	if resolved.gen != nil {
-		client.CheckRedirect = http.SameOriginRedirect
+	client := http.NewClient(applyClientMiddleware(rt, options), options.timeout)
+	client.CheckRedirect = options.redirect
+	if options.gen != nil {
+		check := client.CheckRedirect
+		client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+			if err := http.SameOriginRedirect(req, via); err != nil || check == nil {
+				return err
+			}
+			return check(req, via)
+		}
 	}
 
-	if resolved.lifecycle == nil {
+	if options.lifecycle == nil {
 		return client, nil
 	}
 
@@ -281,7 +296,7 @@ func NewClient(opts ...ClientOption) (*http.Client, error) {
 	// Check the underlying transport directly because middleware can hide it.
 	pool, ok := rt.(interface{ CloseIdleConnections() })
 	if ok {
-		resolved.lifecycle.Append(signal.Hook{
+		options.lifecycle.Append(signal.Hook{
 			OnStop: func(context.Context) error {
 				pool.CloseIdleConnections()
 				return nil
@@ -290,37 +305,6 @@ func NewClient(opts ...ClientOption) (*http.Client, error) {
 	}
 
 	return client, nil
-}
-
-// NewClientFromConfig constructs an HTTP client and returns its parsed endpoint
-// for use when building requests or configuring an SDK. An absent config or an
-// endpoint other than absolute HTTPS or loopback HTTP returns an error matching
-// [url.ErrInvalidSecureURL]. Construction makes no network requests.
-//
-// The config supplies timeout, TLS, and breaker settings. Explicit opts override
-// those settings and can add middleware such as retries or token injection.
-func NewClientFromConfig(cfg *client.Config, opts ...ClientOption) (*http.Client, *url.SecureURL, error) {
-	if !cfg.IsEnabled() {
-		return nil, nil, errors.Prefix("http client endpoint", url.ErrInvalidSecureURL)
-	}
-
-	endpoint, err := url.ParseSecureURL(cfg.Endpoint)
-	if err != nil {
-		return nil, nil, errors.Prefix("http client endpoint", err)
-	}
-
-	opts = append([]ClientOption{
-		WithClientTimeout(cfg.Timeout),
-		WithClientTLS(cfg.TLS),
-		WithClientBreaker(breaker.NewConfig(cfg.Breaker)),
-	}, opts...)
-
-	conn, err := NewClient(opts...)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	return conn, endpoint, nil
 }
 
 func applyClientMiddleware(ht http.RoundTripper, resolved *clientOptions) http.RoundTripper {
@@ -375,7 +359,7 @@ func roundTripper(resolved *clientOptions) (http.RoundTripper, error) {
 }
 
 func options(opts ...ClientOption) *clientOptions {
-	resolved := &clientOptions{}
+	resolved := &clientOptions{redirect: http.SameOriginRedirect}
 	for _, o := range opts {
 		o.apply(resolved)
 	}
