@@ -13,6 +13,7 @@ import (
 	"github.com/alexfalkowski/go-service/v3/feature"
 	"github.com/alexfalkowski/go-service/v3/health"
 	"github.com/alexfalkowski/go-service/v3/id"
+	"github.com/alexfalkowski/go-service/v3/net/http/content"
 	"github.com/alexfalkowski/go-service/v3/sync"
 	"github.com/alexfalkowski/go-service/v3/telemetry"
 	"github.com/alexfalkowski/go-service/v3/telemetry/otlp"
@@ -32,7 +33,7 @@ import (
 //   - [compress.Module] (compression registry and default codecs)
 //   - [compressstream.Module] (streaming compression registry and default codecs)
 //   - [encoding.Module] (encoding registry and default encoders)
-//   - [stream.Module] (streaming encoding registry and default streaming encoders/decoders)
+//   - [github.com/alexfalkowski/go-service/v3/encoding/stream.Module] (streaming encoding registry and default streaming encoders/decoders)
 //   - [crypto.Module] (crypto primitives and helpers)
 //   - [bytes.Module], [time.Module], [otlp.Module], [token.Module] (time providers/utilities, plus the `config_size`,
 //     `duration_second_precision`, `otlp_cadence`, `otlp_batch_config`, and `opaque_tokens` validation rules consumed
@@ -94,15 +95,15 @@ var Server = signal.Module(
 //   - [config.Module] (config decoding + validation + common sub-config projections)
 //   - [telemetry.Module] (logging/tracing/metrics wiring)
 //   - [cache.Module] (cache drivers/facade; optional by config)
+//   - [content.Module] (shared REST and RPC codecs and response handling)
 //   - [feature.Module] (OpenFeature client + optional provider registration)
 //   - [hooks.Module] (shared Standard Webhooks constructor/generator helpers)
 //   - [sql.Module] (SQL database wiring; currently PostgreSQL)
 //   - [limiter.Module] (rate limiter key map wiring)
 //
-// Client registers filesystem access for outbound HTTP client TLS with [signal.BeforeRegister]. Enable server transports,
-// debug endpoints, HTTP/gRPC health endpoints, or HTTP hook transport adapters by composing additional
-// modules, such as [transport.Module] or [github.com/alexfalkowski/go-service/v3/transport/http/hooks.Module],
-// on top of Client if needed.
+// Client registers the filesystem for outbound HTTP client TLS with
+// [signal.BeforeRegister]. Use [Server] for applications that also serve
+// HTTP or gRPC requests.
 //
 // This is the primary entrypoint for client-style applications built from `go-client-template`.
 var Client = signal.Module(
@@ -111,6 +112,7 @@ var Client = signal.Module(
 	telemetry.Module,
 	cache.Module,
 	signal.BeforeRegister(http.Register),
+	content.Module,
 	feature.Module,
 	hooks.Module,
 	sql.Module,

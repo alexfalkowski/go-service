@@ -42,10 +42,14 @@
 // The stack can include metadata propagation, logging, token injection, retries, circuit breaking, and
 // client-side rate limiting, depending on the provided options.
 //
-// [NewClientFromConfig] uses the configured endpoint, timeout, TLS, and breaker settings from
-// [github.com/alexfalkowski/go-service/v3/config/client.Config]. It returns the validated base URL
-// alongside the HTTP client so an SDK can use both. Supply retry policy through [WithClientRetry].
-// To close idle connections at application shutdown, use [WithClientLifecycle] with either constructor.
+// Pass the returned client directly to REST, RPC, CloudEvents and SDK constructors.
+// Both standard bundles provide the shared [github.com/alexfalkowski/go-service/v3/net/http/content.Content]
+// used by REST and RPC. These adapters reuse the client's transport and instrumentation.
+// Use [NewRoundTripper] for consumers that accept only a transport.
+//
+// Validate configured destinations with [github.com/alexfalkowski/go-service/v3/net/url.ParseSecureURL].
+// Apply timeout, TLS, breaker and retry settings explicitly using the corresponding client options.
+// To close idle connections at application shutdown, use [WithClientLifecycle] with [NewClient].
 // Construct the client before registering consumers so they stop before the pool closes.
 //
 // # Manual composition note (TLS filesystem)

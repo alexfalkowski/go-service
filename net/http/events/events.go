@@ -43,13 +43,13 @@ func NewHTTPResult(statusCode int, messageFmt string, args ...any) Result {
 	return protocolhttp.NewResult(statusCode, messageFmt, args...)
 }
 
-// NewClient constructs a CloudEvents HTTP client that uses httpClient.
+// NewClient constructs a CloudEvents HTTP client that shares the transport of httpClient. The SDK takes a copy of the client.
 //
 // This wrapper supports the repository's standard HTTP sender path: it supplies
 // only the provided HTTP client option and does not expose CloudEvents
 // constructor errors to callers.
-func NewClient(httpClient http.Client) Client {
-	sender, _ := cloudevents.NewClientHTTP(protocolhttp.WithClient(httpClient))
+func NewClient(httpClient *http.Client) Client {
+	sender, _ := cloudevents.NewClientHTTP(protocolhttp.WithClient(*httpClient))
 	return sender
 }
 

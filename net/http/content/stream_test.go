@@ -1,4 +1,4 @@
-package client_test
+package content_test
 
 import (
 	"net/http/httptest"
@@ -14,10 +14,11 @@ import (
 	"github.com/alexfalkowski/go-service/v3/internal/test"
 	"github.com/alexfalkowski/go-service/v3/io"
 	"github.com/alexfalkowski/go-service/v3/net/http"
-	"github.com/alexfalkowski/go-service/v3/net/http/client"
+	"github.com/alexfalkowski/go-service/v3/net/http/content"
 	contentstream "github.com/alexfalkowski/go-service/v3/net/http/content/stream"
 	"github.com/alexfalkowski/go-service/v3/net/http/content/unary"
 	"github.com/alexfalkowski/go-service/v3/net/http/media"
+	"github.com/alexfalkowski/go-service/v3/net/http/rest"
 	"github.com/alexfalkowski/go-service/v3/net/http/status"
 	"github.com/alexfalkowski/go-service/v3/runtime"
 	"github.com/alexfalkowski/go-service/v3/strings"
@@ -37,11 +38,11 @@ func TestStreamRecvsValues(t *testing.T) {
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
 
-	c := client.NewClient(test.UnaryContent, test.StreamContent, test.Pool)
+	c := rest.NewClient(server.Client(), test.ClientContent)
 
 	var greetings []string
-	err := c.Stream(t.Context(), http.MethodGet, server.URL, client.Options{Accept: media.NDJSON},
-		func(_ context.Context, stream *client.ResponseStream) error {
+	err := c.Stream(t.Context(), http.MethodGet, server.URL, content.Options{Accept: media.NDJSON},
+		func(_ context.Context, stream *content.ResponseStream) error {
 			for {
 				var res test.Response
 				if err := stream.Recv(&res); err != nil {
@@ -73,11 +74,11 @@ func TestStreamGetIssuesGetRequest(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	c := client.NewClient(test.UnaryContent, test.StreamContent, test.Pool)
+	c := rest.NewClient(server.Client(), test.ClientContent)
 
 	var greeting string
-	err := c.StreamGet(t.Context(), server.URL, client.Options{Accept: media.NDJSON},
-		func(_ context.Context, stream *client.ResponseStream) error {
+	err := c.StreamGet(t.Context(), server.URL, content.Options{Accept: media.NDJSON},
+		func(_ context.Context, stream *content.ResponseStream) error {
 			var res test.Response
 			if err := stream.Recv(&res); err != nil {
 				return err
@@ -105,11 +106,11 @@ func TestStreamGetDefaultsAcceptToNDJSON(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	c := client.NewClient(test.UnaryContent, test.StreamContent, test.Pool)
+	c := rest.NewClient(server.Client(), test.ClientContent)
 
 	var greeting string
-	err := c.StreamGet(t.Context(), server.URL, client.Options{},
-		func(_ context.Context, stream *client.ResponseStream) error {
+	err := c.StreamGet(t.Context(), server.URL, content.Options{},
+		func(_ context.Context, stream *content.ResponseStream) error {
 			var res test.Response
 			if err := stream.Recv(&res); err != nil {
 				return err
@@ -128,11 +129,11 @@ func TestStreamPostPutPatchIssueBidiRequests(t *testing.T) {
 	tests := []struct {
 		name   string
 		method string
-		call   func(*client.Client, context.Context, string, client.Options, client.RequestStreamHandler) error
+		call   func(*rest.Client, context.Context, string, content.Options, content.RequestStreamHandler) error
 	}{
-		{name: "post", method: http.MethodPost, call: (*client.Client).StreamPost},
-		{name: "put", method: http.MethodPut, call: (*client.Client).StreamPut},
-		{name: "patch", method: http.MethodPatch, call: (*client.Client).StreamPatch},
+		{name: "post", method: http.MethodPost, call: (*rest.Client).StreamPost},
+		{name: "put", method: http.MethodPut, call: (*rest.Client).StreamPut},
+		{name: "patch", method: http.MethodPatch, call: (*rest.Client).StreamPatch},
 	}
 
 	for _, tt := range tests {
@@ -160,11 +161,11 @@ func TestStreamPostPutPatchIssueBidiRequests(t *testing.T) {
 			server.StartTLS()
 			t.Cleanup(server.Close)
 
-			c := client.NewClient(test.UnaryContent, test.StreamContent, test.Pool, client.WithRoundTripper(server.Client().Transport))
+			c := rest.NewClient(server.Client(), test.ClientContent)
 
 			var greeting string
-			err := tt.call(c, t.Context(), server.URL, client.Options{ContentType: media.NDJSON, Accept: media.NDJSON},
-				func(_ context.Context, stream *client.RequestResponseStream) error {
+			err := tt.call(c, t.Context(), server.URL, content.Options{ContentType: media.NDJSON, Accept: media.NDJSON},
+				func(_ context.Context, stream *content.RequestResponseStream) error {
 					if err := stream.Send(&test.Request{Name: "Bob"}); err != nil {
 						return err
 					}
@@ -192,9 +193,9 @@ func TestStreamRequiresStreamRegistry(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	c := client.NewClient(test.UnaryContent, nil, test.Pool)
+	c := rest.NewClient(server.Client(), content.NewContent(test.UnaryContent, nil, test.Pool))
 
-	err := c.Stream(t.Context(), http.MethodGet, server.URL, client.Options{Accept: media.NDJSON}, func(_ context.Context, stream *client.ResponseStream) error {
+	err := c.Stream(t.Context(), http.MethodGet, server.URL, content.Options{Accept: media.NDJSON}, func(_ context.Context, stream *content.ResponseStream) error {
 		var res test.Response
 		return stream.Recv(&res)
 	})
@@ -209,9 +210,9 @@ func TestStreamRejectsUnsupportedResponseMedia(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	c := client.NewClient(test.UnaryContent, test.StreamContent, test.Pool)
+	c := rest.NewClient(server.Client(), test.ClientContent)
 
-	err := c.Stream(t.Context(), http.MethodGet, server.URL, client.Options{}, func(_ context.Context, _ *client.ResponseStream) error {
+	err := c.Stream(t.Context(), http.MethodGet, server.URL, content.Options{}, func(_ context.Context, _ *content.ResponseStream) error {
 		return nil
 	})
 
@@ -226,10 +227,10 @@ func TestStreamSurfacesErrorResponseBeforeCallingHandler(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	c := client.NewClient(test.UnaryContent, test.StreamContent, test.Pool)
+	c := rest.NewClient(server.Client(), test.ClientContent)
 
 	called := false
-	err := c.Stream(t.Context(), http.MethodGet, server.URL, client.Options{}, func(_ context.Context, _ *client.ResponseStream) error {
+	err := c.Stream(t.Context(), http.MethodGet, server.URL, content.Options{}, func(_ context.Context, _ *content.ResponseStream) error {
 		called = true
 		return nil
 	})
@@ -268,11 +269,11 @@ func TestRequestStreamInterleavesOverHTTP2(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	t.Cleanup(cancel)
 
-	c := client.NewClient(test.UnaryContent, test.StreamContent, test.Pool, client.WithRoundTripper(server.Client().Transport))
+	c := rest.NewClient(server.Client(), test.ClientContent)
 
 	var greetings []string
-	err := c.RequestStream(ctx, http.MethodPost, server.URL, client.Options{ContentType: media.NDJSON, Accept: media.NDJSON},
-		func(_ context.Context, stream *client.RequestResponseStream) error {
+	err := c.RequestStream(ctx, http.MethodPost, server.URL, content.Options{ContentType: media.NDJSON, Accept: media.NDJSON},
+		func(_ context.Context, stream *content.RequestResponseStream) error {
 			for _, name := range []string{"Bob", "Alice"} {
 				if err := stream.Send(&test.Request{Name: name}); err != nil {
 					return err
@@ -294,10 +295,10 @@ func TestRequestStreamInterleavesOverHTTP2(t *testing.T) {
 }
 
 func TestRequestStreamRejectsUnsupportedRequestMedia(t *testing.T) {
-	c := client.NewClient(test.UnaryContent, test.StreamContent, test.Pool)
+	c := rest.NewClient(test.HTTPClient, test.ClientContent)
 
-	err := c.RequestStream(t.Context(), http.MethodPost, "http://example.invalid", client.Options{ContentType: media.JSON},
-		func(_ context.Context, _ *client.RequestResponseStream) error {
+	err := c.RequestStream(t.Context(), http.MethodPost, "http://example.invalid", content.Options{ContentType: media.JSON},
+		func(_ context.Context, _ *content.RequestResponseStream) error {
 			return nil
 		})
 
@@ -305,10 +306,10 @@ func TestRequestStreamRejectsUnsupportedRequestMedia(t *testing.T) {
 }
 
 func TestRequestStreamRequiresStreamRegistry(t *testing.T) {
-	c := client.NewClient(test.UnaryContent, nil, test.Pool)
+	c := rest.NewClient(test.HTTPClient, content.NewContent(test.UnaryContent, nil, test.Pool))
 
-	err := c.RequestStream(t.Context(), http.MethodPost, "http://example.invalid", client.Options{},
-		func(_ context.Context, _ *client.RequestResponseStream) error {
+	err := c.RequestStream(t.Context(), http.MethodPost, "http://example.invalid", content.Options{},
+		func(_ context.Context, _ *content.RequestResponseStream) error {
 			return nil
 		})
 
@@ -328,11 +329,11 @@ func TestRequestStreamSurfacesErrorResponseViaRecv(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	t.Cleanup(cancel)
 
-	c := client.NewClient(test.UnaryContent, test.StreamContent, test.Pool, client.WithRoundTripper(server.Client().Transport))
+	c := rest.NewClient(server.Client(), test.ClientContent)
 
 	sendErr := errors.New("unset")
-	err := c.RequestStream(ctx, http.MethodPost, server.URL, client.Options{ContentType: media.NDJSON},
-		func(_ context.Context, stream *client.RequestResponseStream) error {
+	err := c.RequestStream(ctx, http.MethodPost, server.URL, content.Options{ContentType: media.NDJSON},
+		func(_ context.Context, stream *content.RequestResponseStream) error {
 			sendErr = stream.Send(&test.Request{Name: "Bob"})
 
 			var res test.Response
@@ -369,11 +370,11 @@ func TestRequestStreamReturnsEarlyRejectionAfterSendFailure(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			t.Cleanup(cancel)
 
-			c := client.NewClient(test.UnaryContent, test.StreamContent, test.Pool, client.WithRoundTripper(server.Client().Transport))
+			c := rest.NewClient(server.Client(), test.ClientContent)
 
 			var sendErr error
-			err := c.RequestStream(ctx, http.MethodPost, server.URL, client.Options{ContentType: media.NDJSON},
-				func(_ context.Context, stream *client.RequestResponseStream) error {
+			err := c.RequestStream(ctx, http.MethodPost, server.URL, content.Options{ContentType: media.NDJSON},
+				func(_ context.Context, stream *content.RequestResponseStream) error {
 					sendErr = stream.Send(&test.Request{Name: strings.Repeat("x", int(bytes.MB))})
 					return sendErr
 				})
@@ -394,11 +395,11 @@ func TestRequestStreamReturnsTransportErrorAfterSendFailure(t *testing.T) {
 
 		return nil, test.ErrFailed
 	})
-	c := client.NewClient(test.UnaryContent, test.StreamContent, test.Pool, client.WithRoundTripper(rt))
+	c := rest.NewClient(&http.Client{Transport: rt}, test.ClientContent)
 
 	var sendErr error
-	err := c.RequestStream(t.Context(), http.MethodPost, "http://example.com", client.Options{ContentType: media.NDJSON},
-		func(_ context.Context, stream *client.RequestResponseStream) error {
+	err := c.RequestStream(t.Context(), http.MethodPost, "http://example.com", content.Options{ContentType: media.NDJSON},
+		func(_ context.Context, stream *content.RequestResponseStream) error {
 			sendErr = stream.Send(&test.Request{Name: strings.Repeat("x", int(bytes.MB))})
 			return sendErr
 		})
@@ -429,11 +430,11 @@ func TestRequestStreamSendIsSticky(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	t.Cleanup(cancel)
 
-	c := client.NewClient(test.UnaryContent, test.StreamContent, test.Pool, client.WithRoundTripper(server.Client().Transport))
+	c := rest.NewClient(server.Client(), test.ClientContent)
 
 	var firstErr, secondErr error
-	err := c.RequestStream(ctx, http.MethodPost, server.URL, client.Options{ContentType: media.NDJSON},
-		func(_ context.Context, stream *client.RequestResponseStream) error {
+	err := c.RequestStream(ctx, http.MethodPost, server.URL, content.Options{ContentType: media.NDJSON},
+		func(_ context.Context, stream *content.RequestResponseStream) error {
 			firstErr = stream.Send(&test.Unencodable{})
 			secondErr = stream.Send(&test.Unencodable{})
 			return firstErr
@@ -452,10 +453,10 @@ func TestStreamRejectsValueOverCap(t *testing.T) {
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
 
-	c := client.NewClient(test.UnaryContent, test.StreamContent, test.Pool, client.WithMaxResponseSize(8))
+	c := rest.NewClient(server.Client(), test.ClientContent.WithMaxResponseSize(8))
 
-	err := c.Stream(t.Context(), http.MethodGet, server.URL, client.Options{Accept: media.NDJSON},
-		func(_ context.Context, stream *client.ResponseStream) error {
+	err := c.Stream(t.Context(), http.MethodGet, server.URL, content.Options{Accept: media.NDJSON},
+		func(_ context.Context, stream *content.ResponseStream) error {
 			var res test.Response
 			return stream.Recv(&res)
 		})
@@ -480,10 +481,10 @@ func TestStreamRejectsValueOverCapWhenDecodeSucceedsInOneRead(t *testing.T) {
 	sm.Register("json", codec)
 	unaryContent := unary.NewContent(test.Encoder, test.Pool)
 
-	c := client.NewClient(unaryContent, contentstream.NewContent(sm, test.Pool), test.Pool, client.WithMaxResponseSize(8))
+	c := rest.NewClient(server.Client(), content.NewContent(unaryContent, contentstream.NewContent(sm, test.Pool), test.Pool).WithMaxResponseSize(8))
 
-	err := c.Stream(t.Context(), http.MethodGet, server.URL, client.Options{Accept: media.NDJSON},
-		func(_ context.Context, stream *client.ResponseStream) error {
+	err := c.Stream(t.Context(), http.MethodGet, server.URL, content.Options{Accept: media.NDJSON},
+		func(_ context.Context, stream *content.ResponseStream) error {
 			var res test.Response
 			return stream.Recv(&res)
 		})
@@ -532,10 +533,10 @@ func TestStreamRecvRecoversCapReaderErrorDespiteDecoder(t *testing.T) {
 			sm.Register("json", codec)
 			unaryContent := unary.NewContent(test.Encoder, test.Pool)
 
-			c := client.NewClient(unaryContent, contentstream.NewContent(sm, test.Pool), test.Pool, client.WithMaxResponseSize(tt.maxSize))
+			c := rest.NewClient(server.Client(), content.NewContent(unaryContent, contentstream.NewContent(sm, test.Pool), test.Pool).WithMaxResponseSize(tt.maxSize))
 
-			err := c.Stream(t.Context(), http.MethodGet, server.URL, client.Options{Accept: media.NDJSON},
-				func(_ context.Context, stream *client.ResponseStream) error {
+			err := c.Stream(t.Context(), http.MethodGet, server.URL, content.Options{Accept: media.NDJSON},
+				func(_ context.Context, stream *content.ResponseStream) error {
 					var res test.Response
 					return stream.Recv(&res)
 				})
@@ -564,11 +565,11 @@ func TestStreamCapIsPerValueNotCumulative(t *testing.T) {
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
 
-	c := client.NewClient(test.UnaryContent, test.StreamContent, test.Pool, client.WithMaxResponseSize(200))
+	c := rest.NewClient(server.Client(), test.ClientContent.WithMaxResponseSize(200))
 
 	count := 0
-	err := c.Stream(t.Context(), http.MethodGet, server.URL, client.Options{Accept: media.NDJSON},
-		func(_ context.Context, stream *client.ResponseStream) error {
+	err := c.Stream(t.Context(), http.MethodGet, server.URL, content.Options{Accept: media.NDJSON},
+		func(_ context.Context, stream *content.ResponseStream) error {
 			for {
 				var res test.Response
 				if err := stream.Recv(&res); err != nil {
@@ -596,11 +597,11 @@ func TestStreamRecvDoesNotFalsePositiveOnCoalescedReads(t *testing.T) {
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
 
-	c := client.NewClient(test.UnaryContent, test.StreamContent, test.Pool, client.WithMaxResponseSize(32))
+	c := rest.NewClient(server.Client(), test.ClientContent.WithMaxResponseSize(32))
 
 	var greetings []string
-	err := c.Stream(t.Context(), http.MethodGet, server.URL, client.Options{Accept: media.NDJSON},
-		func(_ context.Context, stream *client.ResponseStream) error {
+	err := c.Stream(t.Context(), http.MethodGet, server.URL, content.Options{Accept: media.NDJSON},
+		func(_ context.Context, stream *content.ResponseStream) error {
 			for {
 				var res test.Response
 				if err := stream.Recv(&res); err != nil {
@@ -647,10 +648,10 @@ func TestStreamRecvHandlesBufferedValuesAtCap(t *testing.T) {
 			}))
 			t.Cleanup(server.Close)
 
-			c := client.NewClient(test.UnaryContent, test.StreamContent, test.Pool, client.WithMaxResponseSize(tt.maxSize))
+			c := rest.NewClient(server.Client(), test.ClientContent.WithMaxResponseSize(tt.maxSize))
 
-			err := c.Stream(t.Context(), http.MethodGet, server.URL, client.Options{Accept: media.NDJSON},
-				func(_ context.Context, stream *client.ResponseStream) error {
+			err := c.Stream(t.Context(), http.MethodGet, server.URL, content.Options{Accept: media.NDJSON},
+				func(_ context.Context, stream *content.ResponseStream) error {
 					var first test.Response
 					require.NoError(t, stream.Recv(&first))
 
@@ -679,11 +680,11 @@ func TestStreamClosesResponseBodyOnHandlerPanic(t *testing.T) {
 		}, nil
 	})
 
-	c := client.NewClient(test.UnaryContent, test.StreamContent, test.Pool, client.WithRoundTripper(rt))
+	c := rest.NewClient(&http.Client{Transport: rt}, test.ClientContent)
 
 	require.PanicsWithValue(t, "boom", func() {
-		_ = c.Stream(t.Context(), http.MethodGet, "http://example.com", client.Options{Accept: media.NDJSON},
-			func(_ context.Context, _ *client.ResponseStream) error {
+		_ = c.Stream(t.Context(), http.MethodGet, "http://example.com", content.Options{Accept: media.NDJSON},
+			func(_ context.Context, _ *content.ResponseStream) error {
 				panic("boom")
 			})
 	})
@@ -704,11 +705,11 @@ func TestRequestStreamClosesPipeOnHandlerPanic(t *testing.T) {
 			return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: http.NoBody, Request: req}, nil
 		})
 
-		c := client.NewClient(test.UnaryContent, test.StreamContent, test.Pool, client.WithRoundTripper(rt))
+		c := rest.NewClient(&http.Client{Transport: rt}, test.ClientContent)
 
 		require.PanicsWithValue(t, "boom", func() {
-			_ = c.RequestStream(t.Context(), http.MethodPost, "http://example.com", client.Options{ContentType: media.NDJSON},
-				func(_ context.Context, _ *client.RequestResponseStream) error {
+			_ = c.RequestStream(t.Context(), http.MethodPost, "http://example.com", content.Options{ContentType: media.NDJSON},
+				func(_ context.Context, _ *content.RequestResponseStream) error {
 					panic("boom")
 				})
 		})
@@ -737,13 +738,14 @@ func TestStreamSurvivesSlowValuesWithConfiguredUnaryTimeout(t *testing.T) {
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
 
-	c := client.NewClient(test.UnaryContent, test.StreamContent, test.Pool, client.WithTimeout(10*time.Millisecond))
+	httpClient := &http.Client{Timeout: (10 * time.Millisecond).Duration()}
+	c := rest.NewClient(httpClient, test.ClientContent)
 
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	t.Cleanup(cancel)
 
 	var greetings []string
-	err := c.Stream(ctx, http.MethodGet, server.URL, client.Options{Accept: media.NDJSON}, func(_ context.Context, stream *client.ResponseStream) error {
+	err := c.Stream(ctx, http.MethodGet, server.URL, content.Options{Accept: media.NDJSON}, func(_ context.Context, stream *content.ResponseStream) error {
 		for {
 			var res test.Response
 			if err := stream.Recv(&res); err != nil {
@@ -758,6 +760,7 @@ func TestStreamSurvivesSlowValuesWithConfiguredUnaryTimeout(t *testing.T) {
 		}
 	})
 
+	require.Equal(t, (10 * time.Millisecond).Duration(), httpClient.Timeout)
 	require.NoError(t, err)
 	require.Equal(t, []string{"Hello Bob", "Hello Alice"}, greetings)
 }
@@ -767,10 +770,10 @@ func TestStreamReturnsEncodeErrorFromNewRequest(t *testing.T) {
 	enc.Register("json", test.NewEncoder(test.ErrFailed))
 	unaryContent := unary.NewContent(enc, test.Pool)
 
-	c := client.NewClient(unaryContent, test.StreamContent, test.Pool)
+	c := rest.NewClient(test.HTTPClient, content.NewContent(unaryContent, test.StreamContent, test.Pool))
 
-	err := c.Stream(t.Context(), http.MethodGet, "http://example.com", client.Options{ContentType: media.JSON, Request: &test.Request{Name: "Bob"}},
-		func(_ context.Context, _ *client.ResponseStream) error {
+	err := c.Stream(t.Context(), http.MethodGet, "http://example.com", content.Options{ContentType: media.JSON, Request: &test.Request{Name: "Bob"}},
+		func(_ context.Context, _ *content.ResponseStream) error {
 			return nil
 		})
 
@@ -783,9 +786,9 @@ func TestStreamReturnsTransportError(t *testing.T) {
 		return nil, test.ErrFailed
 	})
 
-	c := client.NewClient(test.UnaryContent, test.StreamContent, test.Pool, client.WithRoundTripper(rt))
+	c := rest.NewClient(&http.Client{Transport: rt}, test.ClientContent)
 
-	err := c.Stream(t.Context(), http.MethodGet, "http://example.com", client.Options{}, func(_ context.Context, _ *client.ResponseStream) error {
+	err := c.Stream(t.Context(), http.MethodGet, "http://example.com", content.Options{}, func(_ context.Context, _ *content.ResponseStream) error {
 		return nil
 	})
 
@@ -800,10 +803,10 @@ func TestRequestStreamRejectsNilEncoderForRegisteredKind(t *testing.T) {
 	sm.Register("json", codec)
 	unaryContent := unary.NewContent(test.Encoder, test.Pool)
 
-	c := client.NewClient(unaryContent, contentstream.NewContent(sm, test.Pool), test.Pool)
+	c := rest.NewClient(test.HTTPClient, content.NewContent(unaryContent, contentstream.NewContent(sm, test.Pool), test.Pool))
 
-	err := c.RequestStream(t.Context(), http.MethodPost, "http://example.invalid", client.Options{ContentType: media.NDJSON},
-		func(_ context.Context, _ *client.RequestResponseStream) error {
+	err := c.RequestStream(t.Context(), http.MethodPost, "http://example.invalid", content.Options{ContentType: media.NDJSON},
+		func(_ context.Context, _ *content.RequestResponseStream) error {
 			return nil
 		})
 
@@ -811,10 +814,10 @@ func TestRequestStreamRejectsNilEncoderForRegisteredKind(t *testing.T) {
 }
 
 func TestRequestStreamReturnsNewRequestError(t *testing.T) {
-	c := client.NewClient(test.UnaryContent, test.StreamContent, test.Pool)
+	c := rest.NewClient(test.HTTPClient, test.ClientContent)
 
-	err := c.RequestStream(t.Context(), "BAD METHOD", "http://example.com", client.Options{ContentType: media.NDJSON},
-		func(_ context.Context, _ *client.RequestResponseStream) error {
+	err := c.RequestStream(t.Context(), "BAD METHOD", "http://example.com", content.Options{ContentType: media.NDJSON},
+		func(_ context.Context, _ *content.RequestResponseStream) error {
 			return nil
 		})
 
@@ -833,10 +836,10 @@ func TestRequestStreamFinishReturnsEncoderCloseError(t *testing.T) {
 	sm.Register("json", codec)
 	unaryContent := unary.NewContent(test.Encoder, test.Pool)
 
-	c := client.NewClient(unaryContent, contentstream.NewContent(sm, test.Pool), test.Pool, client.WithRoundTripper(rt))
+	c := rest.NewClient(&http.Client{Transport: rt}, content.NewContent(unaryContent, contentstream.NewContent(sm, test.Pool), test.Pool))
 
-	err := c.RequestStream(t.Context(), http.MethodPost, "http://example.com", client.Options{ContentType: media.NDJSON},
-		func(_ context.Context, _ *client.RequestResponseStream) error {
+	err := c.RequestStream(t.Context(), http.MethodPost, "http://example.com", content.Options{ContentType: media.NDJSON},
+		func(_ context.Context, _ *content.RequestResponseStream) error {
 			return nil
 		})
 
@@ -856,9 +859,9 @@ func TestNewResponseDecoderRejectsNilDecoderForRegisteredKind(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	c := client.NewClient(unaryContent, contentstream.NewContent(sm, test.Pool), test.Pool)
+	c := rest.NewClient(server.Client(), content.NewContent(unaryContent, contentstream.NewContent(sm, test.Pool), test.Pool))
 
-	err := c.Stream(t.Context(), http.MethodGet, server.URL, client.Options{Accept: media.NDJSON}, func(_ context.Context, stream *client.ResponseStream) error {
+	err := c.Stream(t.Context(), http.MethodGet, server.URL, content.Options{Accept: media.NDJSON}, func(_ context.Context, stream *content.ResponseStream) error {
 		var res test.Response
 		return stream.Recv(&res)
 	})
@@ -889,10 +892,10 @@ func TestStreamRecvBufferedLenFallback(t *testing.T) {
 			}))
 			t.Cleanup(server.Close)
 
-			c := client.NewClient(unaryContent, contentstream.NewContent(sm, test.Pool), test.Pool)
+			c := rest.NewClient(server.Client(), content.NewContent(unaryContent, contentstream.NewContent(sm, test.Pool), test.Pool))
 
-			err := c.Stream(t.Context(), http.MethodGet, server.URL, client.Options{Accept: media.NDJSON},
-				func(_ context.Context, stream *client.ResponseStream) error {
+			err := c.Stream(t.Context(), http.MethodGet, server.URL, content.Options{Accept: media.NDJSON},
+				func(_ context.Context, stream *content.ResponseStream) error {
 					var res test.Response
 					return stream.Recv(&res)
 				})

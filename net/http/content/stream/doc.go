@@ -12,7 +12,7 @@
 // h2c). Use one goroutine at a time with [Stream.Send]; for [RequestStream], the supported pattern is
 // one goroutine calling Send and one calling Recv. Server route helpers live in
 // [github.com/alexfalkowski/go-service/v3/net/http/rest]; client callbacks use
-// [github.com/alexfalkowski/go-service/v3/net/http/client.Client.RequestStream].
+// [github.com/alexfalkowski/go-service/v3/net/http/content.Content.RequestStream].
 //
 // # Limits and lifecycle
 //

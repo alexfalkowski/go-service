@@ -10,8 +10,6 @@ import (
 	"github.com/alexfalkowski/go-service/v3/internal/test"
 	"github.com/alexfalkowski/go-service/v3/module"
 	"github.com/alexfalkowski/go-service/v3/net/http"
-	"github.com/alexfalkowski/go-service/v3/net/http/client"
-	"github.com/alexfalkowski/go-service/v3/net/http/content/stream"
 	"github.com/alexfalkowski/go-service/v3/net/http/media"
 	"github.com/alexfalkowski/go-service/v3/net/http/rest"
 	"github.com/alexfalkowski/go-service/v3/os"
@@ -84,11 +82,11 @@ func TestApplicationServerRunWithConfigFlag(t *testing.T) {
 func TestApplicationServerDrainsStreamingRoute(t *testing.T) {
 	cancel, code := startDrainingApplication(t)
 
-	restClient := rest.NewClient(test.NewContentClient(client.WithRoundTripper(http.DefaultTransport)))
+	restClient := rest.NewClient(&http.Client{Transport: http.DefaultTransport}, test.ClientContent)
 	received := make(chan string, 1)
 	streamErr := make(chan error, 1)
 	go func() {
-		streamErr <- restClient.StreamGet(t.Context(), "http://127.0.0.1:11000/drain", rest.Options{Accept: media.NDJSON}, func(_ context.Context, stream *client.ResponseStream) error {
+		streamErr <- restClient.StreamGet(t.Context(), "http://127.0.0.1:11000/drain", rest.Options{Accept: media.NDJSON}, func(_ context.Context, stream *rest.ResponseStream) error {
 			var response test.Response
 			if err := stream.Recv(&response); err != nil {
 				return err
@@ -314,7 +312,7 @@ func startDrainingApplication(t *testing.T) (context.CancelFunc, <-chan int) {
 	opts := []signal.Option{
 		module.Server,
 		signal.Register(func(s *rest.Server) {
-			s.StreamGet("/drain", func(ctx context.Context, stream *stream.Stream[test.Response]) error {
+			s.StreamGet("/drain", func(ctx context.Context, stream *rest.Stream[test.Response]) error {
 				if err := stream.Send(&test.Response{Greeting: "Hello Bob"}); err != nil {
 					return err
 				}

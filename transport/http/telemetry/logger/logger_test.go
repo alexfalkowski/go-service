@@ -12,9 +12,9 @@ import (
 	"github.com/alexfalkowski/go-service/v3/internal/test"
 	"github.com/alexfalkowski/go-service/v3/meta"
 	"github.com/alexfalkowski/go-service/v3/net/http"
-	"github.com/alexfalkowski/go-service/v3/net/http/client"
 	"github.com/alexfalkowski/go-service/v3/net/http/content/stream"
 	httpmeta "github.com/alexfalkowski/go-service/v3/net/http/meta"
+	"github.com/alexfalkowski/go-service/v3/net/http/rest"
 	"github.com/alexfalkowski/go-service/v3/net/http/rpc"
 	"github.com/alexfalkowski/go-service/v3/net/http/status"
 	"github.com/alexfalkowski/go-service/v3/runtime"
@@ -346,9 +346,9 @@ func TestRoundTripperLogsURLTemplate(t *testing.T) {
 	})
 	rt := httplogger.NewRoundTripper(&logger.Logger{Logger: slogLogger}, redirectTransport)
 	ctx := httpmeta.WithURLTemplate(t.Context(), "/repos/{owner}/{repo}")
-	httpClient := test.NewContentClient(client.WithRoundTripper(rt), client.WithRedirect(client.RedirectFollow))
+	httpClient := rest.NewClient(&http.Client{Transport: rt}, test.ClientContent)
 
-	require.NoError(t, httpClient.Get(ctx, "https://api.github.com/repos/alexfalkowski/abgleich", client.Options{}))
+	require.NoError(t, httpClient.Get(ctx, "https://api.github.com/repos/alexfalkowski/abgleich", rest.Options{}))
 	require.Contains(t, logs.String(), `"msg":"http: get api.github.com/repos/{owner}/{repo}"`)
 	require.Contains(t, logs.String(), `"url.template":"/repos/{owner}/{repo}"`)
 	require.Contains(t, logs.String(), `"url.path":"/repos/alexfalkowski/abgleich"`)
@@ -359,8 +359,7 @@ func TestRoundTripperLogsRPCClientMethod(t *testing.T) {
 	var logs bytes.Buffer
 	slogLogger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{}))
 	rt := httplogger.NewRoundTripper(&logger.Logger{Logger: slogLogger}, &test.StatusRoundTripper{Status: http.StatusNoContent})
-	httpClient := test.NewContentClient(client.WithRoundTripper(rt))
-	rpcClient := rpc.NewClient("https://example.com/api/", httpClient)
+	rpcClient := rpc.NewClient("https://example.com/api/", &http.Client{Transport: rt}, test.ClientContent)
 	var res test.Response
 	ctx := telemetry.WithRequestExcluded(t.Context())
 	require.NoError(t, rpcClient.Post(ctx, "greet.v1.Greeter/SayHello", &test.Request{Name: "Bob"}, &res))

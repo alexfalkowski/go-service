@@ -105,14 +105,22 @@ and carry the same mandatory weight.
   unary/stream asymmetry; report only concrete bugs where the first `Accept`
   media type is not the one used, or a public API starts promising weighted
   unary negotiation.
-- HTTP `net/http/client.Options.ContentType` is expected to be a real encodable
+- REST, RPC and CloudEvents compose with a standard `*http.Client`. The
+  application validates destinations and configures the client. Protocol
+  adapters reuse its transport without adding another layer of HTTP telemetry.
+  `net/http/content` shares codecs and response limits across clients.
+  Streaming calls use their context for deadlines and leave the shared
+  client's timeout unchanged. Signed CloudEvents use the supplied transport
+  or go-service's `http.DefaultTransport` when it is nil. Applications that
+  replace the standard library's global default supply their transport explicitly.
+- HTTP `net/http/content.Options.ContentType` is expected to be a real encodable
   request media type. Error media types (`text/error` and other `*/error`
   subtypes) are internal error-response media with no encoder, so supplying one
-  together with a request body is rejected rather than encoded: `Client.Do`
+  together with a request body is rejected rather than encoded: `Content.Unary`
   returns `http: encode: unary: unsupported media` from `newRequest`'s
   nil-encoder guard and sends no request. This is intentional: error media are
   not valid request content types and callers control `ContentType`. Do not flag
-  that rejection, or the matching nil-encoder guard on `Client.Do`'s
+  that rejection, or the matching nil-encoder guard on `Content.Unary`'s
   response-decode path, as a bug based on supplying an error media type; report
   only concrete bugs where a valid request media type fails to encode.
 - gRPC client constructor options use the package's last-wins functional option
@@ -250,6 +258,16 @@ and carry the same mandatory weight.
   event id, preferably with durable shared storage when duplicate valid
   deliveries would be unsafe. Do not flag missing transport-level replay
   storage unless the code starts promising replay protection.
+- Signed CloudEvents use SDK retries so each attempt signs the payload again
+  with the same `Webhook-Id`. Applications exclude these POSTs from HTTP
+  retries because the underlying transport would replay the original timestamp
+  and signature. Generic HTTP retry middleware has no signing responsibility.
+- `net/http/events.NewClient` passes the supplied HTTP client and its cookie
+  jar directly to the CloudEvents SDK. The [Go SDK v2.16.2 retry loop](https://github.com/cloudevents/sdk-go/blob/v2.16.2/v2/protocol/http/protocol_retry.go#L74-L103)
+  reuses request headers, so a retry can send stale or duplicate cookies
+  after a server rotates or deletes a cookie. We accept this upstream
+  limitation because a local workaround would duplicate Go's cookie handling.
+  Revisit this decision if the SDK changes how it builds retry requests.
 - HTTP CloudEvents receive routes require Standard Webhooks verification.
   Registration returns an error when the verifier is unavailable. The route
   uses webhook verification as its authentication boundary and bypasses

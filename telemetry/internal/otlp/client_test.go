@@ -1,7 +1,6 @@
 package otlp_test
 
 import (
-	nethttp "net/http"
 	"net/http/httptest"
 	"testing"
 
@@ -18,7 +17,7 @@ func TestNewHTTPClientUsesConfiguredTimeoutAndTLS(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, time.Second.Duration(), client.Timeout)
 
-	transport, ok := client.Transport.(*nethttp.Transport)
+	transport, ok := client.Transport.(*http.Transport)
 	require.True(t, ok)
 	require.NotNil(t, transport.TLSClientConfig)
 	require.Equal(t, "collector.example.com", transport.TLSClientConfig.ServerName)

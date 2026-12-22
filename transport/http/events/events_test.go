@@ -17,6 +17,7 @@ import (
 	"github.com/alexfalkowski/go-service/v3/strings"
 	"github.com/alexfalkowski/go-service/v3/telemetry/logger"
 	"github.com/alexfalkowski/go-service/v3/time"
+	transporthttp "github.com/alexfalkowski/go-service/v3/transport/http"
 	transportevents "github.com/alexfalkowski/go-service/v3/transport/http/events"
 	eventhooks "github.com/alexfalkowski/go-service/v3/transport/http/events/hooks"
 	httphooks "github.com/alexfalkowski/go-service/v3/transport/http/hooks"
@@ -103,7 +104,7 @@ func TestReceiveRequiresWebhook(t *testing.T) {
 func TestReceiveRejectsUnsignedEvent(t *testing.T) {
 	world := test.NewStartedWorld(t, test.WithWorldHTTP())
 	world.RegisterEvents(t.Context())
-	sender := transportevents.NewSender(nil)
+	sender := transportevents.NewSender(world.HTTPClient, nil)
 
 	e := events.NewEvent()
 	e.SetSource("example/uri")
@@ -129,7 +130,7 @@ func TestReceiveAcceptsPreviousWebhookSecret(t *testing.T) {
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
 
-	sender := transportevents.NewSender(
+	sender := transportevents.NewSender(server.Client(),
 		httphooks.NewWebhook(newSingleHook(t, webhookSecret("b3RoZXI=")), &test.IDSequenceGenerator{IDs: []string{"id-1"}}),
 	)
 
@@ -163,7 +164,7 @@ func TestSenderReusesWebhookIDAcrossRetries(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	sender := transportevents.NewSender(
+	sender := transportevents.NewSender(server.Client(),
 		httphooks.NewWebhook(newSingleHook(t, webhookSecret("dGVzdA==")), &test.IDSequenceGenerator{IDs: []string{"id-1", "id-2"}}),
 	)
 	e := events.NewEvent()
@@ -285,6 +286,11 @@ func TestSenderWithWebhookDoesNotFollowCrossOriginRedirect(t *testing.T) {
 
 	var trustedSignature string
 	trusted := httptest.NewServer(http.HandlerFunc(func(res http.ResponseWriter, req *http.Request) {
+		if req.Method == http.MethodGet {
+			res.Header().Set(webhooks.HeaderWebhookSignature, req.Header.Get(webhooks.HeaderWebhookSignature))
+			res.WriteHeader(http.StatusNoContent)
+			return
+		}
 		trustedSignature = req.Header.Get(webhooks.HeaderWebhookSignature)
 		res.Header().Set(http.LocationKey, attacker.URL+"/events")
 		res.WriteHeader(http.StatusTemporaryRedirect)
@@ -294,7 +300,8 @@ func TestSenderWithWebhookDoesNotFollowCrossOriginRedirect(t *testing.T) {
 	hook, err := hooks.NewHook(test.FS, test.NewHook())
 	require.NoError(t, err)
 
-	sender := transportevents.NewSender(httphooks.NewWebhook(hook, uuid.NewGenerator()))
+	client := trusted.Client()
+	sender := transportevents.NewSender(client, httphooks.NewWebhook(hook, uuid.NewGenerator()))
 
 	e := events.NewEvent()
 	e.SetSource("example/uri")
@@ -305,6 +312,11 @@ func TestSenderWithWebhookDoesNotFollowCrossOriginRedirect(t *testing.T) {
 	test.RequireNACK(t, result)
 	require.NotEmpty(t, trustedSignature)
 	require.Empty(t, attackerSignature)
+
+	res, err := client.Get(trusted.URL)
+	require.NoError(t, err)
+	require.NoError(t, res.Body.Close())
+	require.Empty(t, res.Header.Get(webhooks.HeaderWebhookSignature), "ordinary requests stay unsigned")
 }
 
 func TestSenderUsesStructuredEncoding(t *testing.T) {
@@ -324,7 +336,7 @@ func TestSenderUsesStructuredEncoding(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	sender := transportevents.NewSender(nil)
+	sender := transportevents.NewSender(server.Client(), nil)
 
 	e := events.NewEvent()
 	e.SetID("event-1")
@@ -365,7 +377,7 @@ func TestSenderUsesBinaryEncoding(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	sender := transportevents.NewSender(nil, transportevents.WithSenderEncoding(transportevents.SenderEncodingBinary))
+	sender := transportevents.NewSender(server.Client(), nil, transportevents.WithSenderEncoding(transportevents.SenderEncodingBinary))
 
 	e := events.NewEvent()
 	e.SetID("event-1")
@@ -393,7 +405,7 @@ func TestSenderUsesDefaultTimeout(t *testing.T) {
 }
 
 func TestSenderUsesConfiguredTimeout(t *testing.T) {
-	start, deadline := sendWithDeadline(t, transportevents.WithSenderTimeout(time.Second))
+	start, deadline := sendWithDeadline(t, transporthttp.WithClientTimeout(time.Second))
 	remaining := time.Duration(deadline.Sub(start))
 
 	require.LessOrEqual(t, remaining, time.Second+100*time.Millisecond)
@@ -425,7 +437,7 @@ func TestReceiveUsesServerMaxReceiveSizeBeforeWebhookVerification(t *testing.T) 
 	require.Nil(t, world.Event)
 }
 
-func sendWithDeadline(t *testing.T, opts ...transportevents.SenderOption) (time.Time, time.Time) {
+func sendWithDeadline(t *testing.T, opts ...transporthttp.ClientOption) (time.Time, time.Time) {
 	t.Helper()
 
 	deadlines := make(chan time.Time, 1)
@@ -436,8 +448,10 @@ func sendWithDeadline(t *testing.T, opts ...transportevents.SenderOption) (time.
 
 		return &http.Response{StatusCode: http.StatusNoContent, Body: http.NoBody, Header: http.Header{}}, nil
 	})
-	opts = append(opts, transportevents.WithSenderRoundTripper(rt))
-	sender := transportevents.NewSender(nil, opts...)
+	opts = append(opts, transporthttp.WithClientRoundTripper(rt))
+	client, err := transporthttp.NewClient(opts...)
+	require.NoError(t, err)
+	sender := transportevents.NewSender(client, nil)
 
 	e := events.NewEvent()
 	e.SetSource("example/uri")

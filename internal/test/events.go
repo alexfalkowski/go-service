@@ -14,7 +14,7 @@ import (
 )
 
 // NewEvents builds a webhook-backed CloudEvents receiver and sender using the shared hook fixture.
-func NewEvents(router *http.Router, rt http.RoundTripper, generator id.Generator) (*transportevents.Receiver, *transportevents.Sender, error) {
+func NewEvents(router *http.Router, client *http.Client, generator id.Generator) (*transportevents.Receiver, *transportevents.Sender, error) {
 	h, err := hooks.NewHook(FS, NewHook())
 	if err != nil {
 		return nil, nil, err
@@ -22,7 +22,7 @@ func NewEvents(router *http.Router, rt http.RoundTripper, generator id.Generator
 
 	receiver := transportevents.NewReceiver(router, httphooks.NewWebhook(h, generator))
 
-	sender := transportevents.NewSender(httphooks.NewWebhook(h, generator), transportevents.WithSenderRoundTripper(rt))
+	sender := transportevents.NewSender(client, httphooks.NewWebhook(h, generator))
 
 	return receiver, sender, nil
 }

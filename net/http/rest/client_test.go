@@ -7,7 +7,6 @@ import (
 	"github.com/alexfalkowski/go-service/v3/context"
 	"github.com/alexfalkowski/go-service/v3/internal/test"
 	"github.com/alexfalkowski/go-service/v3/net/http"
-	"github.com/alexfalkowski/go-service/v3/net/http/client"
 	"github.com/alexfalkowski/go-service/v3/net/http/media"
 	"github.com/alexfalkowski/go-service/v3/net/http/rest"
 	"github.com/alexfalkowski/go-service/v3/time"
@@ -23,7 +22,7 @@ func TestNewClientUsesTimeout(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	restClient := rest.NewClient(test.NewContentClient(client.WithTimeout(time.MustParseDuration("10ms"))))
+	restClient := rest.NewClient(&http.Client{Timeout: (10 * time.Millisecond).Duration()}, test.ClientContent)
 
 	err := restClient.Get(t.Context(), server.URL, rest.Options{})
 

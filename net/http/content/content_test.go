@@ -1,4 +1,4 @@
-package client_test
+package content_test
 
 import (
 	"net/http/httptest"
@@ -10,45 +10,47 @@ import (
 	"github.com/alexfalkowski/go-service/v3/internal/test"
 	"github.com/alexfalkowski/go-service/v3/io"
 	"github.com/alexfalkowski/go-service/v3/net/http"
-	"github.com/alexfalkowski/go-service/v3/net/http/client"
+	"github.com/alexfalkowski/go-service/v3/net/http/content"
 	"github.com/alexfalkowski/go-service/v3/net/http/content/unary"
 	"github.com/alexfalkowski/go-service/v3/net/http/media"
+	"github.com/alexfalkowski/go-service/v3/net/http/rest"
 	"github.com/alexfalkowski/go-service/v3/net/http/status"
 	"github.com/alexfalkowski/go-service/v3/strings"
 	"github.com/alexfalkowski/go-service/v3/time"
+	transporthttp "github.com/alexfalkowski/go-service/v3/transport/http"
 	"github.com/stretchr/testify/require"
 )
 
-func TestDoAllowsResponseAtMaxResponseSize(t *testing.T) {
+func TestUnaryAllowsResponseAtMaxResponseSize(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(res http.ResponseWriter, _ *http.Request) {
 		res.Header().Set(http.ContentTypeKey, media.Text)
 		_, _ = io.WriteString(res, "hello")
 	}))
 	t.Cleanup(server.Close)
 
-	c := client.NewClient(test.UnaryContent, test.StreamContent, test.Pool, client.WithMaxResponseSize(5))
+	c := rest.NewClient(server.Client(), test.ClientContent.WithMaxResponseSize(5))
 
-	err := c.Get(t.Context(), server.URL, client.Options{})
+	err := c.Get(t.Context(), server.URL, content.Options{})
 	require.NoError(t, err)
 }
 
-func TestDoAllowsEmptyResponseBody(t *testing.T) {
+func TestUnaryAllowsEmptyResponseBody(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(res http.ResponseWriter, _ *http.Request) {
 		res.Header().Set(http.ContentTypeKey, media.JSON)
 		res.WriteHeader(http.StatusNoContent)
 	}))
 	t.Cleanup(server.Close)
 
-	c := client.NewClient(test.UnaryContent, test.StreamContent, test.Pool)
+	c := rest.NewClient(server.Client(), test.ClientContent)
 	response := test.Response{Greeting: "unchanged"}
 
-	err := c.Get(t.Context(), server.URL, client.Options{Response: &response})
+	err := c.Get(t.Context(), server.URL, content.Options{Response: &response})
 
 	require.NoError(t, err)
 	require.Equal(t, "unchanged", response.Greeting)
 }
 
-func TestDoUsesConfiguredTimeout(t *testing.T) {
+func TestUnaryUsesConfiguredTimeout(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(res http.ResponseWriter, req *http.Request) {
 		res.Header().Set(http.ContentTypeKey, media.Text)
 		res.WriteHeader(http.StatusOK)
@@ -57,29 +59,32 @@ func TestDoUsesConfiguredTimeout(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	c := client.NewClient(test.UnaryContent, test.StreamContent, test.Pool, client.WithTimeout(10*time.Millisecond))
+	c := rest.NewClient(&http.Client{Timeout: (10 * time.Millisecond).Duration()}, test.ClientContent)
 
-	err := c.Get(t.Context(), server.URL, client.Options{})
+	err := c.Get(t.Context(), server.URL, content.Options{})
 
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 }
 
-func TestDoRejectsResponseOverMaxResponseSize(t *testing.T) {
+func TestUnaryRejectsResponseOverMaxResponseSize(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(res http.ResponseWriter, _ *http.Request) {
 		res.Header().Set(http.ContentTypeKey, media.Text)
 		_, _ = io.WriteString(res, "hello!")
 	}))
 	t.Cleanup(server.Close)
 
-	c := client.NewClient(test.UnaryContent, test.StreamContent, test.Pool, client.WithMaxResponseSize(5))
+	c := rest.NewClient(server.Client(), test.ClientContent.WithMaxResponseSize(5))
 
-	err := c.Get(t.Context(), server.URL, client.Options{})
+	err := c.Get(t.Context(), server.URL, content.Options{})
 	require.Error(t, err)
 	require.EqualError(t, err, "http: request entity too large")
 	require.Equal(t, http.StatusRequestEntityTooLarge, status.Code(err))
+
+	shared := rest.NewClient(server.Client(), test.ClientContent)
+	require.NoError(t, shared.Get(t.Context(), server.URL, rest.Options{}))
 }
 
-func TestDoRejectsErrorResponseOverMaxResponseSize(t *testing.T) {
+func TestUnaryRejectsErrorResponseOverMaxResponseSize(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(res http.ResponseWriter, _ *http.Request) {
 		res.Header().Set(http.ContentTypeKey, media.Error)
 		res.WriteHeader(http.StatusBadRequest)
@@ -87,15 +92,15 @@ func TestDoRejectsErrorResponseOverMaxResponseSize(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	c := client.NewClient(test.UnaryContent, test.StreamContent, test.Pool, client.WithMaxResponseSize(5))
+	c := rest.NewClient(server.Client(), test.ClientContent.WithMaxResponseSize(5))
 
-	err := c.Get(t.Context(), server.URL, client.Options{})
+	err := c.Get(t.Context(), server.URL, content.Options{})
 	require.Error(t, err)
 	require.EqualError(t, err, "http: request entity too large")
 	require.Equal(t, http.StatusRequestEntityTooLarge, status.Code(err))
 }
 
-func TestDoPreservesErrorMediaStatusCode(t *testing.T) {
+func TestUnaryPreservesErrorMediaStatusCode(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(res http.ResponseWriter, _ *http.Request) {
 		res.Header().Set(http.ContentTypeKey, media.Error)
 		res.WriteHeader(http.StatusBadRequest)
@@ -103,30 +108,30 @@ func TestDoPreservesErrorMediaStatusCode(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	c := client.NewClient(test.UnaryContent, test.StreamContent, test.Pool)
+	c := rest.NewClient(server.Client(), test.ClientContent)
 
-	err := c.Get(t.Context(), server.URL, client.Options{})
+	err := c.Get(t.Context(), server.URL, content.Options{})
 	require.Error(t, err)
 	require.EqualError(t, err, "bad request")
 	require.Equal(t, http.StatusBadRequest, status.Code(err))
 }
 
-func TestDoUsesDefaultMessageForNonstandardErrorStatus(t *testing.T) {
+func TestUnaryUsesDefaultMessageForNonstandardErrorStatus(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(res http.ResponseWriter, _ *http.Request) {
 		res.Header().Set(http.ContentTypeKey, media.Text)
 		res.WriteHeader(http.StatusClientClosedRequest)
 	}))
 	t.Cleanup(server.Close)
 
-	c := client.NewClient(test.UnaryContent, test.StreamContent, test.Pool)
+	c := rest.NewClient(server.Client(), test.ClientContent)
 
-	err := c.Get(t.Context(), server.URL, client.Options{})
+	err := c.Get(t.Context(), server.URL, content.Options{})
 	require.Error(t, err)
 	require.EqualError(t, err, "http: client closed request")
 	require.Equal(t, http.StatusClientClosedRequest, status.Code(err))
 }
 
-func TestDoNormalizesErrorMediaSuccessStatusCode(t *testing.T) {
+func TestUnaryNormalizesErrorMediaSuccessStatusCode(t *testing.T) {
 	tests := []struct {
 		name string
 		code int
@@ -144,9 +149,9 @@ func TestDoNormalizesErrorMediaSuccessStatusCode(t *testing.T) {
 			}))
 			t.Cleanup(server.Close)
 
-			c := client.NewClient(test.UnaryContent, test.StreamContent, test.Pool)
+			c := rest.NewClient(server.Client(), test.ClientContent)
 
-			err := c.Get(t.Context(), server.URL, client.Options{Response: &struct{}{}})
+			err := c.Get(t.Context(), server.URL, content.Options{Response: &struct{}{}})
 			require.Error(t, err)
 			require.EqualError(t, err, "upstream error")
 			require.Equal(t, http.StatusInternalServerError, status.Code(err))
@@ -154,21 +159,21 @@ func TestDoNormalizesErrorMediaSuccessStatusCode(t *testing.T) {
 	}
 }
 
-func TestDoUsesDefaultMaxResponseSize(t *testing.T) {
+func TestUnaryUsesDefaultMaxResponseSize(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(res http.ResponseWriter, _ *http.Request) {
 		res.Header().Set(http.ContentTypeKey, media.Text)
 		_, _ = io.WriteString(res, "hello")
 	}))
 	t.Cleanup(server.Close)
 
-	c := client.NewClient(test.UnaryContent, test.StreamContent, test.Pool, client.WithMaxResponseSize(0))
+	c := rest.NewClient(server.Client(), test.ClientContent.WithMaxResponseSize(0))
 
-	err := c.Get(t.Context(), server.URL, client.Options{})
+	err := c.Get(t.Context(), server.URL, content.Options{})
 	require.NoError(t, err)
 	require.Equal(t, 4*bytes.MB, bytes.DefaultSize)
 }
 
-func TestDoUsesMsgPack(t *testing.T) {
+func TestUnaryUsesMsgPack(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(res http.ResponseWriter, req *http.Request) {
 		var request test.Request
 		require.Equal(t, media.MessagePack, req.Header.Get(http.ContentTypeKey))
@@ -179,9 +184,9 @@ func TestDoUsesMsgPack(t *testing.T) {
 	t.Cleanup(server.Close)
 
 	var response test.Response
-	c := client.NewClient(test.UnaryContent, test.StreamContent, test.Pool)
+	c := rest.NewClient(server.Client(), test.ClientContent)
 
-	err := c.Post(t.Context(), server.URL, client.Options{
+	err := c.Post(t.Context(), server.URL, content.Options{
 		ContentType: media.MessagePack,
 		Request:     &test.Request{Name: "Bob"},
 		Response:    &response,
@@ -190,8 +195,8 @@ func TestDoUsesMsgPack(t *testing.T) {
 	require.Equal(t, "Hello Bob", response.Greeting)
 }
 
-func TestDoSendsAccept(t *testing.T) {
-	c := client.NewClient(test.UnaryContent, test.StreamContent, test.Pool, client.WithRoundTripper(test.RoundTripperFunc(func(req *http.Request) (*http.Response, error) {
+func TestUnarySendsAccept(t *testing.T) {
+	c := rest.NewClient(&http.Client{Transport: test.RoundTripperFunc(func(req *http.Request) (*http.Response, error) {
 		var request test.Request
 		require.Equal(t, media.JSON, req.Header.Get(http.ContentTypeKey))
 		require.Equal(t, media.YAML, req.Header.Get(http.AcceptKey))
@@ -204,10 +209,10 @@ func TestDoSendsAccept(t *testing.T) {
 			Header:     http.Header{http.ContentTypeKey: []string{media.YAML}},
 			Body:       io.NopCloser(body),
 		}, nil
-	})))
+	})}, test.ClientContent)
 
 	var response test.Response
-	err := c.Post(t.Context(), "http://example.com", client.Options{
+	err := c.Post(t.Context(), "http://example.com", content.Options{
 		ContentType: media.JSON,
 		Accept:      media.YAML,
 		Request:     &test.Request{Name: "Bob"},
@@ -217,7 +222,7 @@ func TestDoSendsAccept(t *testing.T) {
 	require.Equal(t, "Hello Bob", response.Greeting)
 }
 
-func TestDoDiscardsUnknownResponseFields(t *testing.T) {
+func TestUnaryDiscardsUnknownResponseFields(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(res http.ResponseWriter, _ *http.Request) {
 		res.Header().Set(http.ContentTypeKey, media.JSON)
 		_, _ = io.WriteString(res, `{"greeting":"Hello Bob","future":"ignored"}`)
@@ -225,26 +230,26 @@ func TestDoDiscardsUnknownResponseFields(t *testing.T) {
 	t.Cleanup(server.Close)
 
 	var response test.Response
-	c := client.NewClient(test.UnaryContent, test.StreamContent, test.Pool)
+	c := rest.NewClient(server.Client(), test.ClientContent)
 
-	err := c.Get(t.Context(), server.URL, client.Options{Response: &response})
+	err := c.Get(t.Context(), server.URL, content.Options{Response: &response})
 
 	require.NoError(t, err)
 	require.Equal(t, "Hello Bob", response.Greeting)
 }
 
-func TestDoDetachesRequestBodyFromResponseBuffer(t *testing.T) {
+func TestUnaryDetachesRequestBodyFromResponseBuffer(t *testing.T) {
 	var body io.ReadCloser
-	c := client.NewClient(test.UnaryContent, test.StreamContent, test.Pool, client.WithRoundTripper(test.RoundTripperFunc(func(req *http.Request) (*http.Response, error) {
+	c := rest.NewClient(&http.Client{Transport: test.RoundTripperFunc(func(req *http.Request) (*http.Response, error) {
 		body = req.Body
 		return &http.Response{
 			StatusCode: http.StatusOK,
 			Header:     http.Header{http.ContentTypeKey: []string{media.Text}},
 			Body:       io.NopCloser(strings.NewReader("response")),
 		}, nil
-	})))
+	})}, test.ClientContent)
 
-	err := c.Post(t.Context(), "http://example.com", client.Options{
+	err := c.Post(t.Context(), "http://example.com", content.Options{
 		ContentType: media.JSON,
 		Request:     &test.Request{Name: "Bob"},
 	})
@@ -256,7 +261,7 @@ func TestDoDetachesRequestBodyFromResponseBuffer(t *testing.T) {
 	require.JSONEq(t, `{"Name":"Bob"}`, string(data))
 }
 
-func TestDoDefaultRedirectRejectsCrossOriginCredentialRoundTrip(t *testing.T) {
+func TestUnaryDefaultRedirectRejectsCrossOriginCredentialRoundTrip(t *testing.T) {
 	var urls []string
 	rt := test.RoundTripperFunc(func(req *http.Request) (*http.Response, error) {
 		urls = append(urls, req.URL.String())
@@ -267,30 +272,33 @@ func TestDoDefaultRedirectRejectsCrossOriginCredentialRoundTrip(t *testing.T) {
 			Request:    req,
 		}, nil
 	})
-	c := client.NewClient(test.UnaryContent, test.StreamContent, test.Pool, client.WithRoundTripper(authRoundTripper{RoundTripper: rt}))
+	conn, err := transporthttp.NewClient(transporthttp.WithClientRoundTripper(authRoundTripper{RoundTripper: rt}))
+	require.NoError(t, err)
+	c := rest.NewClient(conn, test.ClientContent)
 
-	err := c.Get(t.Context(), "https://example.com/start", client.Options{})
+	err = c.Get(t.Context(), "https://example.com/start", content.Options{})
 
 	require.NoError(t, err)
 	require.Equal(t, []string{"https://example.com/start"}, urls)
 }
 
-func TestDoRedirectFollowAllowsExplicitCrossOriginCredentialRoundTrip(t *testing.T) {
+func TestUnaryRedirectFollowAllowsExplicitCrossOriginCredentialRoundTrip(t *testing.T) {
 	var urls []string
 	rt := redirectingAuthRoundTripper(t, &urls, "https://other.example.com/target")
-	c := client.NewClient(
-		test.UnaryContent, test.StreamContent, test.Pool,
-		client.WithRoundTripper(authRoundTripper{RoundTripper: rt}),
-		client.WithRedirect(client.RedirectFollow),
+	conn, err := transporthttp.NewClient(
+		transporthttp.WithClientRoundTripper(authRoundTripper{RoundTripper: rt}),
+		transporthttp.WithClientRedirect(nil),
 	)
+	require.NoError(t, err)
+	c := rest.NewClient(conn, test.ClientContent)
 
-	err := c.Get(t.Context(), "https://example.com/start", client.Options{})
+	err = c.Get(t.Context(), "https://example.com/start", content.Options{})
 
 	require.NoError(t, err)
 	require.Equal(t, []string{"https://example.com/start", "https://other.example.com/target"}, urls)
 }
 
-func TestDoRedirectSameOriginRejectsCrossOriginCredentialRoundTrip(t *testing.T) {
+func TestUnaryRedirectSameOriginRejectsCrossOriginCredentialRoundTrip(t *testing.T) {
 	var urls []string
 	rt := test.RoundTripperFunc(func(req *http.Request) (*http.Response, error) {
 		urls = append(urls, req.URL.String())
@@ -301,34 +309,36 @@ func TestDoRedirectSameOriginRejectsCrossOriginCredentialRoundTrip(t *testing.T)
 			Request:    req,
 		}, nil
 	})
-	c := client.NewClient(
-		test.UnaryContent, test.StreamContent, test.Pool,
-		client.WithRoundTripper(authRoundTripper{RoundTripper: rt}),
-		client.WithRedirect(client.RedirectSameOrigin),
+	conn, err := transporthttp.NewClient(
+		transporthttp.WithClientRoundTripper(authRoundTripper{RoundTripper: rt}),
+		transporthttp.WithClientRedirect(http.SameOriginRedirect),
 	)
+	require.NoError(t, err)
+	c := rest.NewClient(conn, test.ClientContent)
 
-	err := c.Get(t.Context(), "https://example.com/start", client.Options{})
+	err = c.Get(t.Context(), "https://example.com/start", content.Options{})
 
 	require.NoError(t, err)
 	require.Equal(t, []string{"https://example.com/start"}, urls)
 }
 
-func TestDoRedirectSameOriginAllowsSameOriginCredentialRoundTrip(t *testing.T) {
+func TestUnaryRedirectSameOriginAllowsSameOriginCredentialRoundTrip(t *testing.T) {
 	var urls []string
 	rt := redirectingAuthRoundTripper(t, &urls, "https://example.com/target")
-	c := client.NewClient(
-		test.UnaryContent, test.StreamContent, test.Pool,
-		client.WithRoundTripper(authRoundTripper{RoundTripper: rt}),
-		client.WithRedirect(client.RedirectSameOrigin),
+	conn, err := transporthttp.NewClient(
+		transporthttp.WithClientRoundTripper(authRoundTripper{RoundTripper: rt}),
+		transporthttp.WithClientRedirect(http.SameOriginRedirect),
 	)
+	require.NoError(t, err)
+	c := rest.NewClient(conn, test.ClientContent)
 
-	err := c.Get(t.Context(), "https://example.com/start", client.Options{})
+	err = c.Get(t.Context(), "https://example.com/start", content.Options{})
 
 	require.NoError(t, err)
 	require.Equal(t, []string{"https://example.com/start", "https://example.com/target"}, urls)
 }
 
-func TestDoRedirectIgnoreRejectsRedirectRoundTrip(t *testing.T) {
+func TestUnaryRedirectIgnoreRejectsRedirectRoundTrip(t *testing.T) {
 	var urls []string
 	rt := test.RoundTripperFunc(func(req *http.Request) (*http.Response, error) {
 		urls = append(urls, req.URL.String())
@@ -339,32 +349,33 @@ func TestDoRedirectIgnoreRejectsRedirectRoundTrip(t *testing.T) {
 			Request:    req,
 		}, nil
 	})
-	c := client.NewClient(
-		test.UnaryContent, test.StreamContent, test.Pool,
-		client.WithRoundTripper(rt),
-		client.WithRedirect(client.RedirectIgnore),
+	conn, err := transporthttp.NewClient(
+		transporthttp.WithClientRoundTripper(rt),
+		transporthttp.WithClientRedirect(http.IgnoreRedirect),
 	)
+	require.NoError(t, err)
+	c := rest.NewClient(conn, test.ClientContent)
 
-	err := c.Get(t.Context(), "https://example.com/start", client.Options{})
+	err = c.Get(t.Context(), "https://example.com/start", content.Options{})
 
 	require.NoError(t, err)
 	require.Equal(t, []string{"https://example.com/start"}, urls)
 }
 
-func TestDoReturnsEncodeErrorFromNewRequest(t *testing.T) {
+func TestUnaryReturnsEncodeErrorFromNewRequest(t *testing.T) {
 	enc := encoding.NewMap()
 	enc.Register("json", test.NewEncoder(test.ErrFailed))
 	unaryContent := unary.NewContent(enc, test.Pool)
 
-	c := client.NewClient(unaryContent, test.StreamContent, test.Pool)
+	c := rest.NewClient(test.HTTPClient, content.NewContent(unaryContent, test.StreamContent, test.Pool))
 
-	err := c.Post(t.Context(), "http://example.com", client.Options{ContentType: media.JSON, Request: &test.Request{Name: "Bob"}})
+	err := c.Post(t.Context(), "http://example.com", content.Options{ContentType: media.JSON, Request: &test.Request{Name: "Bob"}})
 
 	require.Error(t, err)
 	require.ErrorIs(t, err, test.ErrFailed)
 }
 
-func TestDoRejectsUnavailableRequestCodec(t *testing.T) {
+func TestUnaryRejectsUnavailableRequestCodec(t *testing.T) {
 	enc := encoding.NewMap()
 	enc.Register("json", nil)
 	unaryContent := unary.NewContent(enc, test.Pool)
@@ -374,50 +385,50 @@ func TestDoRejectsUnavailableRequestCodec(t *testing.T) {
 		roundTripped = true
 		return nil, test.ErrFailed
 	})
-	c := client.NewClient(unaryContent, test.StreamContent, test.Pool, client.WithRoundTripper(rt))
+	c := rest.NewClient(&http.Client{Transport: rt}, content.NewContent(unaryContent, test.StreamContent, test.Pool))
 
-	err := c.Post(t.Context(), "http://example.com", client.Options{ContentType: media.JSON, Request: &test.Request{Name: "Bob"}})
+	err := c.Post(t.Context(), "http://example.com", content.Options{ContentType: media.JSON, Request: &test.Request{Name: "Bob"}})
 
 	require.ErrorIs(t, err, unary.ErrUnsupportedMedia)
 	require.EqualError(t, err, "http: encode: unary: unsupported media")
 	require.False(t, roundTripped)
 }
 
-func TestDoReturnsNewRequestError(t *testing.T) {
-	c := client.NewClient(test.UnaryContent, test.StreamContent, test.Pool)
+func TestUnaryReturnsNewRequestError(t *testing.T) {
+	c := rest.NewClient(test.HTTPClient, test.ClientContent)
 
-	err := c.Do(t.Context(), "BAD METHOD", "http://example.com", client.Options{})
+	err := c.Do(t.Context(), "BAD METHOD", "http://example.com", content.Options{})
 
 	require.Error(t, err)
 }
 
-func TestDoReturnsTransportError(t *testing.T) {
+func TestUnaryReturnsTransportError(t *testing.T) {
 	rt := test.RoundTripperFunc(func(*http.Request) (*http.Response, error) {
 		return nil, test.ErrFailed
 	})
 
-	c := client.NewClient(test.UnaryContent, test.StreamContent, test.Pool, client.WithRoundTripper(rt))
+	c := rest.NewClient(&http.Client{Transport: rt}, test.ClientContent)
 
-	err := c.Get(t.Context(), "http://example.com", client.Options{})
+	err := c.Get(t.Context(), "http://example.com", content.Options{})
 
 	require.Error(t, err)
 	require.ErrorIs(t, err, test.ErrFailed)
 }
 
-func TestDoReturnsCopyErrorFromReadResponse(t *testing.T) {
+func TestUnaryReturnsCopyErrorFromReadResponse(t *testing.T) {
 	rt := test.RoundTripperFunc(func(req *http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: &test.ErrReaderCloser{}, Request: req}, nil
 	})
 
-	c := client.NewClient(test.UnaryContent, test.StreamContent, test.Pool, client.WithRoundTripper(rt))
+	c := rest.NewClient(&http.Client{Transport: rt}, test.ClientContent)
 
-	err := c.Get(t.Context(), "http://example.com", client.Options{})
+	err := c.Get(t.Context(), "http://example.com", content.Options{})
 
 	require.Error(t, err)
 	require.ErrorIs(t, err, test.ErrFailed)
 }
 
-func TestDoReturnsDecodeError(t *testing.T) {
+func TestUnaryReturnsDecodeError(t *testing.T) {
 	enc := encoding.NewMap()
 	enc.Register("json", test.NewEncoder(test.ErrFailed))
 	unaryContent := unary.NewContent(enc, test.Pool)
@@ -428,16 +439,16 @@ func TestDoReturnsDecodeError(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	c := client.NewClient(unaryContent, test.StreamContent, test.Pool)
+	c := rest.NewClient(server.Client(), content.NewContent(unaryContent, test.StreamContent, test.Pool))
 
 	var res test.Response
-	err := c.Get(t.Context(), server.URL, client.Options{Response: &res})
+	err := c.Get(t.Context(), server.URL, content.Options{Response: &res})
 
 	require.Error(t, err)
 	require.ErrorIs(t, err, test.ErrFailed)
 }
 
-func TestDoRejectsUnavailableResponseCodec(t *testing.T) {
+func TestUnaryRejectsUnavailableResponseCodec(t *testing.T) {
 	enc := encoding.NewMap()
 	enc.Register("json", nil)
 	unaryContent := unary.NewContent(enc, test.Pool)
@@ -448,10 +459,10 @@ func TestDoRejectsUnavailableResponseCodec(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	c := client.NewClient(unaryContent, test.StreamContent, test.Pool)
+	c := rest.NewClient(server.Client(), content.NewContent(unaryContent, test.StreamContent, test.Pool))
 
 	var res test.Response
-	err := c.Get(t.Context(), server.URL, client.Options{Response: &res})
+	err := c.Get(t.Context(), server.URL, content.Options{Response: &res})
 
 	require.ErrorIs(t, err, unary.ErrUnsupportedMedia)
 	require.EqualError(t, err, "http: decode: unary: unsupported media")
@@ -467,10 +478,10 @@ func TestStreamReturnsCopyErrorFromCheckResponseStatus(t *testing.T) {
 		}, nil
 	})
 
-	c := client.NewClient(test.UnaryContent, test.StreamContent, test.Pool, client.WithRoundTripper(rt))
+	c := rest.NewClient(&http.Client{Transport: rt}, test.ClientContent)
 
-	err := c.Stream(t.Context(), http.MethodGet, "http://example.com", client.Options{},
-		func(_ context.Context, _ *client.ResponseStream) error {
+	err := c.Stream(t.Context(), http.MethodGet, "http://example.com", content.Options{},
+		func(_ context.Context, _ *content.ResponseStream) error {
 			return nil
 		})
 

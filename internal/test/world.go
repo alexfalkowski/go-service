@@ -46,8 +46,8 @@ func init() {
 // telemetry, cache, database, and event helpers.
 //
 // The returned World owns a fresh go-signal test lifecycle, HTTP mux, server/client
-// builders, telemetry config, cache handle, database config, and optional REST
-// client.
+// builders, telemetry config, cache handle, database config, and a REST client
+// that shares the world's HTTP client.
 //
 // Package-level helper registrations are installed during package initialization.
 // NewWorld builds the per-test harness; callers only need to add any
@@ -120,7 +120,7 @@ func NewWorld(tb testing.TB, opts ...WorldOption) *World {
 	httpClient, err := client.NewHTTP()
 	require.NoError(tb, err)
 
-	receiver, sender, err := NewEvents(router, os.rt, generator)
+	receiver, sender, err := NewEvents(router, httpClient, generator)
 	require.NoError(tb, err)
 
 	cacheKind, cachePinger := newWorldCache(tb, lc, os)
@@ -129,11 +129,10 @@ func NewWorld(tb testing.TB, opts ...WorldOption) *World {
 		Logger: logger, Tracer: tracer,
 		Lifecycle: lc, Router: router,
 		Server: server, Client: client,
-		Rest:     restClient(httpClient, os),
+		HTTPClient: httpClient, Rest: rest.NewClient(httpClient, ClientContent),
 		Receiver: receiver, Sender: sender,
 		Cache: cacheKind, CachePinger: cachePinger, PG: os.pg,
-		httpClient: httpClient,
-		MVCServer:  mvcServer, RestServer: restServer, RPCServer: rpcServer,
+		MVCServer: mvcServer, RestServer: restServer, RPCServer: rpcServer,
 	}
 
 	world.registerOptions(os)
@@ -186,6 +185,8 @@ type World struct {
 	*cache.Cache
 	// CachePinger checks cache connectivity for health tests.
 	CachePinger cache.Pinger
+	// HTTPClient is the configured HTTP client shared by the world's REST client and CloudEvents sender.
+	HTTPClient *http.Client
 	// Sender sends CloudEvents through the world HTTP client.
 	Sender *transportevents.Sender
 	// Rest is the world REST client.
@@ -203,7 +204,6 @@ type World struct {
 	HTTPHealth *health.Server
 	// GRPCHealth is the world gRPC health server, when registered.
 	GRPCHealth *health.Server
-	httpClient *http.Client
 }
 
 // Start starts the World's lifecycle and schedules cleanup with the test that
@@ -265,7 +265,7 @@ func (w *World) DebugURL(protocol string) string {
 
 // Do executes req with the world's shared HTTP client.
 func (w *World) Do(req *http.Request) (*http.Response, error) {
-	return w.httpClient.Do(req)
+	return w.HTTPClient.Do(req)
 }
 
 // GetBody issues an HTTP GET request through the world's client and returns the response plus a trimmed body string.

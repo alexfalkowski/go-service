@@ -7,7 +7,6 @@ import (
 	"github.com/alexfalkowski/go-service/v3/context"
 	"github.com/alexfalkowski/go-service/v3/internal/test"
 	"github.com/alexfalkowski/go-service/v3/net/http"
-	"github.com/alexfalkowski/go-service/v3/net/http/client"
 	"github.com/alexfalkowski/go-service/v3/net/http/content/stream"
 	"github.com/alexfalkowski/go-service/v3/net/http/media"
 	"github.com/alexfalkowski/go-service/v3/net/http/meta"
@@ -17,7 +16,7 @@ import (
 )
 
 func TestPostRequiresRequest(t *testing.T) {
-	rpcClient := rpc.NewClient("http://example.com", test.NewContentClient(client.WithTimeout(time.MustParseDuration("1s"))))
+	rpcClient := rpc.NewClient("http://example.com", test.HTTPClient, test.ClientContent)
 
 	var res test.Response
 	require.ErrorIs(t, rpcClient.Post(t.Context(), "/hello", nil, &res), rpc.ErrInvalidRequest)
@@ -46,8 +45,8 @@ func TestPostNamesSpans(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			exporter := test.EnableIsolatedSpanExporter(t)
-			httpClient := test.NewContentClient(client.WithRoundTripper(&test.StatusRoundTripper{Status: http.StatusNoContent}))
-			rpcClient := rpc.NewClient("https://example.com/", httpClient)
+			httpClient := http.NewClient(&test.StatusRoundTripper{Status: http.StatusNoContent}, time.DefaultTimeout)
+			rpcClient := rpc.NewClient("https://example.com/", httpClient, test.ClientContent)
 			for _, path := range tc.paths {
 				var res test.Response
 				require.NoError(t, rpcClient.Post(tc.ctx, path, &test.Request{}, &res))
@@ -71,7 +70,7 @@ func TestPostUsesConfiguredTimeout(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	rpcClient := rpc.NewClient(server.URL, test.NewContentClient(client.WithTimeout(time.MustParseDuration("10ms"))),
+	rpcClient := rpc.NewClient(server.URL, &http.Client{Timeout: (10 * time.Millisecond).Duration()}, test.ClientContent,
 		rpc.WithClientContentType(media.JSON),
 	)
 	var res test.Response
@@ -82,7 +81,7 @@ func TestPostUsesConfiguredTimeout(t *testing.T) {
 }
 
 func TestPostRequiresNonNilTypedRequest(t *testing.T) {
-	client := rpc.NewClient("http://example.com", test.NewContentClient())
+	client := rpc.NewClient("http://example.com", test.HTTPClient, test.ClientContent)
 
 	var (
 		req *test.Request
@@ -93,14 +92,14 @@ func TestPostRequiresNonNilTypedRequest(t *testing.T) {
 }
 
 func TestPostRequiresResponse(t *testing.T) {
-	client := rpc.NewClient("http://example.com", test.NewContentClient())
+	client := rpc.NewClient("http://example.com", test.HTTPClient, test.ClientContent)
 
 	req := &test.Request{Name: "Bob"}
 	require.ErrorIs(t, client.Post(t.Context(), "/hello", req, nil), rpc.ErrInvalidResponse)
 }
 
 func TestPostRequiresNonNilTypedResponse(t *testing.T) {
-	client := rpc.NewClient("http://example.com", test.NewContentClient())
+	client := rpc.NewClient("http://example.com", test.HTTPClient, test.ClientContent)
 
 	req := &test.Request{Name: "Bob"}
 	var res *test.Response
@@ -116,7 +115,7 @@ func TestPostUsesAccept(t *testing.T) {
 	httpServer := httptest.NewServer(mux)
 	t.Cleanup(httpServer.Close)
 
-	client := rpc.NewClient(httpServer.URL, test.NewContentClient(),
+	client := rpc.NewClient(httpServer.URL, httpServer.Client(), test.ClientContent,
 		rpc.WithClientContentType(media.JSON),
 		rpc.WithClientAccept(media.YAML),
 	)

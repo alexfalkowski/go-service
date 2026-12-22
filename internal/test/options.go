@@ -45,7 +45,6 @@ type options struct {
 	grpc          bool
 	debug         bool
 	hello         bool
-	rest          bool
 	registerCache bool
 }
 
@@ -268,13 +267,6 @@ func WithWorldLogger(logger *logger.Logger) WorldOption {
 func WithWorldLoggerConfig(config string) WorldOption {
 	return worldOptionFunc(func(o *options) {
 		o.loggerConfig = config
-	})
-}
-
-// WithWorldRest configures NewWorld to create a REST client backed by the world's HTTP transport.
-func WithWorldRest() WorldOption {
-	return worldOptionFunc(func(o *options) {
-		o.rest = true
 	})
 }
 

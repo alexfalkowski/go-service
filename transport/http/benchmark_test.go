@@ -12,7 +12,7 @@ import (
 	"github.com/alexfalkowski/go-service/v3/io"
 	"github.com/alexfalkowski/go-service/v3/net"
 	"github.com/alexfalkowski/go-service/v3/net/http"
-	"github.com/alexfalkowski/go-service/v3/net/http/client"
+	"github.com/alexfalkowski/go-service/v3/net/http/content"
 	"github.com/alexfalkowski/go-service/v3/net/http/content/stream"
 	"github.com/alexfalkowski/go-service/v3/net/http/media"
 	"github.com/alexfalkowski/go-service/v3/net/http/mvc"
@@ -89,7 +89,7 @@ func BenchmarkRPC(b *testing.B) {
 		for _, mt := range test.MessageMediaTypes() {
 			cl, err := world.NewHTTP()
 			require.NoError(b, err)
-			client := rpc.NewClient(world.ServerURL("http"), test.NewContentClient(client.WithRoundTripper(cl.Transport)),
+			client := rpc.NewClient(world.ServerURL("http"), cl, test.ClientContent,
 				rpc.WithClientContentType(mt.ContentType),
 			)
 
@@ -123,7 +123,7 @@ func BenchmarkRPC(b *testing.B) {
 		for _, mt := range []string{"proto", "protobuf", "prototext", "protojson"} {
 			cl, err := world.NewHTTP()
 			require.NoError(b, err)
-			client := rpc.NewClient(world.ServerURL("http"), test.NewContentClient(client.WithRoundTripper(cl.Transport)),
+			client := rpc.NewClient(world.ServerURL("http"), cl, test.ClientContent,
 				rpc.WithClientContentType("application/"+mt))
 
 			b.Run(mt, func(b *testing.B) {
@@ -163,7 +163,7 @@ func BenchmarkRest(b *testing.B) {
 			cl, err := world.NewHTTP()
 			require.NoError(b, err)
 			url := world.NamedServerURL("http", "hello")
-			client := rest.NewClient(test.NewContentClient(client.WithRoundTripper(cl.Transport)))
+			client := rest.NewClient(cl, test.ClientContent)
 
 			b.Run(mt.Name, func(b *testing.B) {
 				for b.Loop() {
@@ -188,7 +188,7 @@ func BenchmarkRest(b *testing.B) {
 			cl, err := world.NewHTTP()
 			require.NoError(b, err)
 			url := world.PathServerURL("http", "robots.txt")
-			client := rest.NewClient(test.NewContentClient(client.WithRoundTripper(cl.Transport)))
+			client := rest.NewClient(cl, test.ClientContent)
 
 			for b.Loop() {
 				buffer := test.Pool.Get()
@@ -225,7 +225,7 @@ func BenchmarkRest(b *testing.B) {
 			cl, err := world.NewHTTP()
 			require.NoError(b, err)
 			url := world.NamedServerURL("http", "hello")
-			client := rest.NewClient(test.NewContentClient(client.WithRoundTripper(cl.Transport)))
+			client := rest.NewClient(cl, test.ClientContent)
 
 			b.Run(mt, func(b *testing.B) {
 				for b.Loop() {
@@ -255,16 +255,17 @@ func BenchmarkRest(b *testing.B) {
 func BenchmarkRestStream(b *testing.B) {
 	b.ReportAllocs()
 
-	world := test.NewWorld(b, test.WithWorldSecure(), test.WithWorldTelemetry("otlp"), test.WithWorldRest(), test.WithWorldHTTP())
+	world := test.NewWorld(b, test.WithWorldSecure(), test.WithWorldTelemetry("otlp"), test.WithWorldHTTP())
 	world.RestServer.StreamPost("/hello", streamHello)
 	startHTTPBenchmarkWorld(b, world)
 
 	url := world.PathServerURL("https", "hello")
+	opts := rest.Options{ContentType: media.NDJSON, Accept: media.NDJSON}
 
 	b.ResetTimer()
 
 	for b.Loop() {
-		err := world.Rest.StreamPost(b.Context(), url, rest.Options{ContentType: media.NDJSON, Accept: media.NDJSON}, streamHelloClient("Bob", 1))
+		err := world.Rest.StreamPost(b.Context(), url, opts, streamHelloClient("Bob", 1))
 		if err != nil {
 			require.NoError(b, err)
 		}
@@ -296,7 +297,7 @@ func BenchmarkHTTPStream(b *testing.B) {
 // BenchmarkRPCStream measures RPC bidirectional streaming (StreamRoute) round-trip overhead.
 //
 // rpc.Client has no streaming method (only Post), so this benchmarks a raw
-// [github.com/alexfalkowski/go-service/v3/net/http/client.Client] directly against the world's server
+// [github.com/alexfalkowski/go-service/v3/net/http/content.Content.RequestStream] directly against the world's server
 // URL, matching the correctness test this benchmark mirrors.
 func BenchmarkRPCStream(b *testing.B) {
 	b.ReportAllocs()
@@ -308,13 +309,13 @@ func BenchmarkRPCStream(b *testing.B) {
 	httpClient, err := world.NewHTTP()
 	require.NoError(b, err)
 
-	c := client.NewClient(test.UnaryContent, test.StreamContent, test.Pool, client.WithRoundTripper(httpClient.Transport))
 	url := world.PathServerURL("https", "hello")
+	opts := content.Options{ContentType: media.NDJSON, Accept: media.NDJSON}
 
 	b.ResetTimer()
 
 	for b.Loop() {
-		err := c.StreamPost(b.Context(), url, client.Options{ContentType: media.NDJSON, Accept: media.NDJSON}, streamHelloClient("Bob", 1))
+		err := test.ClientContent.RequestStream(b.Context(), httpClient, http.MethodPost, url, opts, streamHelloClient("Bob", 1))
 		if err != nil {
 			require.NoError(b, err)
 		}
@@ -342,8 +343,8 @@ func streamHello(_ context.Context, stream *stream.RequestStream[test.Request, t
 	}
 }
 
-func streamHelloClient(name string, messageCount int) func(context.Context, *client.RequestResponseStream) error {
-	return func(_ context.Context, stream *client.RequestResponseStream) error {
+func streamHelloClient(name string, messageCount int) func(context.Context, *content.RequestResponseStream) error {
+	return func(_ context.Context, stream *content.RequestResponseStream) error {
 		for range messageCount {
 			if err := stream.Send(&test.Request{Name: name}); err != nil {
 				return err
@@ -461,7 +462,7 @@ func benchmarkHTTPStream(b *testing.B, logging, trace, tlsEnabled bool, messageC
 	b.ResetTimer()
 
 	for b.Loop() {
-		err := httpClient.StreamPost(b.Context(), url, client.Options{ContentType: media.NDJSON, Accept: media.NDJSON}, requestStream)
+		err := httpClient.StreamPost(b.Context(), url, content.Options{ContentType: media.NDJSON, Accept: media.NDJSON}, requestStream)
 		if err != nil {
 			require.NoError(b, err)
 		}
@@ -541,7 +542,7 @@ func newBenchmarkHTTPClient(b *testing.B, tlsEnabled bool) (*transporthttp.Clien
 	return httpClient, "https", httpClient.CloseIdleConnections
 }
 
-func newHTTPStreamClient(b *testing.B, tlsEnabled bool) (*client.Client, string, func()) {
+func newHTTPStreamClient(b *testing.B, tlsEnabled bool) (*rest.Client, string, func()) {
 	b.Helper()
 
 	transport := http.NewTransport(nil)
@@ -556,7 +557,7 @@ func newHTTPStreamClient(b *testing.B, tlsEnabled bool) (*client.Client, string,
 		transport.Protocols.SetHTTP1(false)
 	}
 
-	return client.NewClient(test.UnaryContent, test.StreamContent, test.Pool, client.WithRoundTripper(transport)), scheme, transport.CloseIdleConnections
+	return rest.NewClient(http.NewClient(transport, 0), test.ClientContent), scheme, transport.CloseIdleConnections
 }
 
 func closeResponse(b *testing.B, resp *http.Response) {

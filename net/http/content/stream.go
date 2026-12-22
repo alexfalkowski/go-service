@@ -1,4 +1,4 @@
-package client
+package content
 
 import (
 	"github.com/alexfalkowski/go-service/v3/context"
@@ -21,7 +21,7 @@ import (
 //
 // Like [Options.Response], a streamed value has no static Go type known to this package: handle it by
 // calling [ResponseStream.Recv] with a pointer to whatever type the caller expects, the same way
-// [Client.Do] decodes into opts.Response.
+// [Content.Unary] decodes into opts.Response.
 type StreamHandler func(ctx context.Context, stream *ResponseStream) error
 
 // RequestStreamHandler handles a client-side bidirectional stream: both the request and the response
@@ -29,78 +29,46 @@ type StreamHandler func(ctx context.Context, stream *ResponseStream) error
 // [github.com/alexfalkowski/go-service/v3/net/http/content/stream.RequestHandler]).
 type RequestStreamHandler func(ctx context.Context, stream *RequestResponseStream) error
 
-// StreamGet issues a send-only streaming HTTP GET request to url using opts.
-//
-// It is a convenience wrapper around Stream.
-func (c *Client) StreamGet(ctx context.Context, url string, opts Options, handler StreamHandler) error {
-	return c.Stream(ctx, http.MethodGet, url, opts, handler)
-}
-
-// StreamPost issues a bidirectional streaming HTTP POST request to url using opts.
-//
-// It is a convenience wrapper around RequestStream.
-func (c *Client) StreamPost(ctx context.Context, url string, opts Options, handler RequestStreamHandler) error {
-	return c.RequestStream(ctx, http.MethodPost, url, opts, handler)
-}
-
-// StreamPut issues a bidirectional streaming HTTP PUT request to url using opts.
-//
-// It is a convenience wrapper around RequestStream.
-func (c *Client) StreamPut(ctx context.Context, url string, opts Options, handler RequestStreamHandler) error {
-	return c.RequestStream(ctx, http.MethodPut, url, opts, handler)
-}
-
-// StreamPatch issues a bidirectional streaming HTTP PATCH request to url using opts.
-//
-// It is a convenience wrapper around RequestStream.
-func (c *Client) StreamPatch(ctx context.Context, url string, opts Options, handler RequestStreamHandler) error {
-	return c.RequestStream(ctx, http.MethodPatch, url, opts, handler)
-}
-
 // Stream issues a request with method and url and drives handler over the streamed response.
 //
-// Unlike [Client.Do], the response is not buffered: values are decoded and delivered to handler as
-// they arrive on the wire. opts.Request/opts.ContentType are encoded into the request body exactly as
-// [Client.Do] would (Stream has no streamed request body; use RequestStream for that). opts.Response is
-// ignored.
+// Stream encodes opts.Request using opts.ContentType just as [Content.Unary] does.
+// It delivers response values to handler as they arrive and ignores opts.Response.
+// Use [Content.RequestStream] to stream the request body too.
 //
 // Content negotiation:
 // When opts.Accept is empty, Stream sends [media.NDJSON] as the Accept header, since the request
 // Content-Type describes the unary request body and cannot select a streaming response.
 // The response streaming decoder is resolved from the response Content-Type header, falling back to
-// opts.ContentType, via the streaming registry passed to [NewClient] (see
+// opts.ContentType, via the streaming registry passed to [NewContent] (see
 // [contentstream.Content.NewFromMedia]). An unregistered or unparseable streaming media type, or a
-// Client whose streaming registry has no matching codec, is returned as an error and handler is never called —
+// Content whose streaming registry has no matching codec, is returned as an error and handler is never called —
 // but only once the response exists: unlike a media type Stream could reject before dialing at all,
 // there is no way to know the response's actual Content-Type without making the request first, so a
-// misconfigured Client still pays for one round trip before failing.
+// misconfigured registry still pays for one round trip before failing.
 //
 // Error contract:
-// Before handler is called, the initial response is checked exactly as [Client.Do] checks it: a
+// Before handler is called, the initial response is checked exactly as [Content.Unary] checks it: a
 // text/error response or a 4xx/5xx status code is returned as a [github.com/alexfalkowski/go-service/v3/net/http/status.Error]
-// and handler is never called (see [Client.checkResponseStatus]). Once handler is called, any error it
+// and handler is never called (see [Content.checkResponseStatus]). Once handler is called, any error it
 // returns is returned as-is by Stream: there is no separate abort signal on the client side, since the
 // client is not committing an HTTP response of its own. The response body is always closed before
 // Stream returns, whether handler succeeds or fails.
 //
 // Retries:
-// Stream has no retry logic of its own, but its request is an ordinary [Client.Do]-shaped request with
-// no streamed body, so a retry-capable [http.RoundTripper] configured via [WithRoundTripper] (for
-// example [github.com/alexfalkowski/go-service/v3/transport/http/retry]) still governs whether the
-// initial request is retried, exactly as it would for Client.Do. There is no retry once handler starts
-// receiving values: a failure at that point is returned as-is, and it is the caller's responsibility to
-// retry the whole call if appropriate. Contrast [Client.RequestStream], whose pipe-backed request body
-// has no [http.Request.GetBody] and is therefore never retryable regardless of the configured
-// RoundTripper.
+// The client's [http.RoundTripper] can retry the initial request under the same rules as
+// [Content.Unary] (see [github.com/alexfalkowski/go-service/v3/transport/http/retry]).
+// Once handler starts receiving values, Stream returns any failure to the caller,
+// who decides whether to retry the whole call. [Content.RequestStream] uses a
+// pipe-backed request body without [http.Request.GetBody] and cannot be replayed.
 //
 // Size limiting:
-// See [WithMaxResponseSize] for the per-value (not cumulative) response size cap applied to each
+// See [Content.WithMaxResponseSize] for the per-value (not cumulative) response size cap applied to each
 // decoded value.
 //
 // Timeouts:
-// The underlying [http.Client] never has a [http.Client.Timeout] (see [NewClient]); bound the call
-// with ctx instead.
-func (c *Client) Stream(ctx context.Context, method, url string, opts Options, handler StreamHandler) error {
+// Stream shares the supplied transport, cookies and redirect policy. It clears the timeout
+// on a private copy of client so only ctx bounds the stream lifetime.
+func (c *Content) Stream(ctx context.Context, client *http.Client, method, url string, opts Options, handler StreamHandler) error {
 	if strings.IsEmpty(opts.Accept) {
 		opts.Accept = media.NDJSON
 	}
@@ -110,7 +78,7 @@ func (c *Client) Stream(ctx context.Context, method, url string, opts Options, h
 		return err
 	}
 
-	response, err := c.client.Do(request)
+	response, err := streamClient(client).Do(request)
 	if err != nil {
 		return errors.Prefix("http: do", err)
 	}
@@ -168,14 +136,14 @@ func (c *Client) Stream(ctx context.Context, method, url string, opts Options, h
 //
 // Content negotiation:
 // The request streaming encoder is resolved from opts.ContentType; the response streaming decoder is
-// resolved the same way [Client.Stream] resolves it. Both require the streaming registry passed to
-// [NewClient]; an unregistered or unparseable streaming media type is
+// resolved the same way [Content.Stream] resolves it. Both require the streaming registry passed to
+// [NewContent]; an unregistered or unparseable streaming media type is
 // returned as an error before any request is sent.
 //
 // Error contract:
-// Unlike [Client.Stream], RequestStream cannot check the initial response before calling handler: the
+// Unlike [Content.Stream], RequestStream cannot check the initial response before calling handler: the
 // response only exists once the server has read enough of the request stream to answer, so handler is
-// always called. A text/error response or a 4xx/5xx status code (see [Client.checkResponseStatus]) is
+// always called. A text/error response or a 4xx/5xx status code (see [Content.checkResponseStatus]) is
 // instead surfaced as the error returned by the first [RequestResponseStream.Recv] call, exactly like
 // any other Recv error. If an early error response closes the request pipe before Send completes and
 // handler returns that closed-pipe error, RequestStream returns the response status instead. A handler
@@ -188,12 +156,12 @@ func (c *Client) Stream(ctx context.Context, method, url string, opts Options, h
 // require replaying already-sent request values.
 //
 // Size limiting:
-// See [WithMaxResponseSize] for the per-value (not cumulative) response size cap applied to each
+// See [Content.WithMaxResponseSize] for the per-value (not cumulative) response size cap applied to each
 // value received via Recv.
 //
 // Timeouts:
-// See [Client.Stream]: the underlying [http.Client] never has a [http.Client.Timeout].
-func (c *Client) RequestStream(ctx context.Context, method, url string, opts Options, handler RequestStreamHandler) error {
+// Like [Content.Stream], RequestStream leaves the lifetime of the stream to ctx.
+func (c *Content) RequestStream(ctx context.Context, client *http.Client, method, url string, opts Options, handler RequestStreamHandler) error {
 	reqMedia, err := c.streamContent.NewFromMedia(opts.ContentType)
 	if err != nil {
 		return errors.Prefix("http: stream media", err)
@@ -222,7 +190,7 @@ func (c *Client) RequestStream(ctx context.Context, method, url string, opts Opt
 	ready := make(chan responseResult, 1)
 
 	go func() {
-		response, doErr := c.client.Do(request)
+		response, doErr := streamClient(client).Do(request)
 		ready <- responseResult{response: response, err: doErr}
 	}()
 
@@ -255,7 +223,7 @@ func (c *Client) RequestStream(ctx context.Context, method, url string, opts Opt
 // still run its pipe/response cleanup (which only happens after the handler returns) before re-raising
 // the original panic. Without this, a panicking [StreamHandler] or [RequestStreamHandler] would skip
 // [ResponseStream.close]/[RequestResponseStream.finish] entirely, leaking the response body and, for
-// [Client.RequestStream], leaving its background [Client.client.Do] goroutine blocked on an unclosed
+// [Content.RequestStream], leaving its background [http.Client.Do] goroutine blocked on an unclosed
 // pipe.
 func callHandler(fn func() error) (panicValue any, err error) {
 	defer func() {
@@ -268,7 +236,7 @@ func callHandler(fn func() error) (panicValue any, err error) {
 }
 
 // responseResult carries the outcome of resolving the HTTP response for a streaming call: either a
-// response, or the error [Client.client.Do] returned instead of one.
+// response, or the error [http.Client.Do] returned instead of one.
 type responseResult struct {
 	response *http.Response
 	err      error
@@ -282,13 +250,13 @@ type responseResult struct {
 // concurrency contract.
 //
 // The response is resolved lazily, on the first call to Recv (or, if Recv is never called, when the
-// driving [Client.Stream] or [Client.RequestStream] call finishes): this lets [Client.RequestStream]
-// hand a stream to handler immediately, before the response exists, while [Client.Stream] forces
+// driving [Content.Stream] or [Content.RequestStream] call finishes): this lets [Content.RequestStream]
+// hand a stream to handler immediately, before the response exists, while [Content.Stream] forces
 // resolution itself before calling handler so a known-bad response never reaches handler at all. See
 // [ResponseStream.ensure].
 type ResponseStream struct {
 	err      error
-	c        *Client
+	c        *Content
 	ready    <-chan responseResult
 	response *http.Response
 	dec      *responseDecoder
@@ -296,7 +264,7 @@ type ResponseStream struct {
 }
 
 // ensure resolves the response exactly once: waiting for ready, applying the same status/media error
-// check [Client.Do] applies (see [Client.checkResponseStatus]), and selecting the streaming decoder.
+// check [Content.Unary] applies (see [Content.checkResponseStatus]), and selecting the streaming decoder.
 // Recv and close call it serially: ResponseStream is not safe for concurrent use.
 func (s *ResponseStream) ensure() error {
 	if s.ready == nil {
@@ -329,18 +297,18 @@ func (s *ResponseStream) ensure() error {
 }
 
 // Recv decodes the next response value into v, a pointer to whatever type the caller expects — the
-// same convention [Client.Do] uses for opts.Response.
+// same convention [Content.Unary] uses for opts.Response.
 //
 // Recv returns io.EOF once the response stream ends, matching
 // [github.com/alexfalkowski/go-service/v3/net/http/content/stream.RequestStream.Recv]'s server-side terminal
 // behavior and the gRPC idiom. The first call to Recv resolves the underlying response if it has not
 // been resolved yet (see [ResponseStream.ensure]), including the text/error and status code checks
-// [Client.Do] applies to a non-streaming response; a response identified as an error surfaces here as
+// [Content.Unary] applies to a non-streaming response; a response identified as an error surfaces here as
 // a [github.com/alexfalkowski/go-service/v3/net/http/status.Error], not as a decode failure.
 //
-// Each call to Recv is bounded independently by the size configured with [WithMaxResponseSize]: the
+// Each call to Recv is bounded independently by the size configured with [Content.WithMaxResponseSize]: the
 // cap resets for every value rather than accumulating across the whole stream (see
-// [WithMaxResponseSize]).
+// [Content.WithMaxResponseSize]).
 func (s *ResponseStream) Recv(v any) error {
 	if err := s.ensure(); err != nil {
 		return err
@@ -435,15 +403,15 @@ func (s *RequestResponseStream) finish(handlerErr error) error {
 	return closeErr
 }
 
-// responseDecoder holds the resolved decode-side machinery shared by [Client.Stream] and
-// [Client.RequestStream] once a response is available: a streaming decoder bound to a per-value
+// responseDecoder holds the resolved decode-side machinery shared by [Content.Stream] and
+// [Content.RequestStream] once a response is available: a streaming decoder bound to a per-value
 // size-capped reader over the response body.
 type responseDecoder struct {
 	decoder encodingstream.Decoder
 	capped  *quota.Reader
 }
 
-func newResponseDecoder(c *Client, response *http.Response, opts Options) (*responseDecoder, error) {
+func newResponseDecoder(c *Content, response *http.Response, opts Options) (*responseDecoder, error) {
 	resMedia, err := c.streamContent.NewFromMedia(responseContentType(response.Header, opts))
 	if err == nil && resMedia.NewDecoder == nil {
 		err = contentstream.ErrUnsupportedMedia
@@ -459,7 +427,7 @@ func newResponseDecoder(c *Client, response *http.Response, opts Options) (*resp
 }
 
 // recv decodes the next value into v and, on success, checks it against the per-value cap. The check
-// runs after Decode returns (mirroring [Client.readResponse]'s read-then-check pattern) rather than
+// runs after Decode returns (mirroring [Content.readResponse]'s read-then-check pattern) rather than
 // truncating capped's reads, because truncating mid-read would silently drop bytes the decoder never
 // asked to give back — those bytes belong to the underlying response body, not to this one value, and
 // dropping them would desynchronize every later value in the stream. See
@@ -491,4 +459,12 @@ func (d *responseDecoder) recv(v any) error {
 
 func (d *responseDecoder) close() error {
 	return d.decoder.Close()
+}
+
+// streamClient keeps the shared transport and its instrumentation intact while
+// allowing the stream to outlive the timeout for ordinary requests.
+func streamClient(client *http.Client) *http.Client {
+	stream := *client
+	stream.Timeout = 0
+	return &stream
 }

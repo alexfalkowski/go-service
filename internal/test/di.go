@@ -20,6 +20,8 @@ import (
 	"github.com/alexfalkowski/go-service/v3/id"
 	"github.com/alexfalkowski/go-service/v3/module"
 	"github.com/alexfalkowski/go-service/v3/net/grpc"
+	"github.com/alexfalkowski/go-service/v3/net/http/rest"
+	"github.com/alexfalkowski/go-service/v3/net/http/rpc"
 	"github.com/alexfalkowski/go-service/v3/strings"
 	"github.com/alexfalkowski/go-service/v3/telemetry/logger"
 	"github.com/alexfalkowski/go-service/v3/telemetry/metrics"
@@ -49,7 +51,7 @@ func Options() []signal.Option {
 		module.Server,
 		signal.Decorate(decorateConfig),
 		signal.Constructor(registrations),
-		signal.Register(healthRegister), signal.Register(invokeServiceRegistrar),
+		signal.Register(healthRegister), signal.Register(invokeServiceRegistrars),
 		signal.Register(shutdown), signal.Register(invokeFeatureClient), signal.Register(invokeWebhooks), signal.Register(invokeConfigs),
 		signal.Register(invokeMeter), signal.Register(invokeNetwork), signal.Register(invokeCache),
 		signal.Register(invokeCrypt), signal.Register(invokeEnvironment), signal.Register(invokeTokens),
@@ -131,7 +133,7 @@ func decorateConfig(cfg *config.Config) *config.Config {
 	return cfg
 }
 
-func invokeServiceRegistrar(_ grpc.ServiceRegistrar) {}
+func invokeServiceRegistrars(_ grpc.ServiceRegistrar, _ *rest.Server, _ *rpc.Server) {}
 
 func invokeCache(_ *cache.Cache) {}
 

@@ -7,6 +7,9 @@ import (
 	"github.com/alexfalkowski/go-service/v3/strings"
 )
 
+// RequestStream aliases [stream.RequestStream] for bidirectional [Server.StreamRoute] handlers.
+type RequestStream[Req any, Res any] = stream.RequestStream[Req, Res]
+
 // NewServer constructs a Server that registers RPC routes on router using unaryContent and streamContent
 // for encoding/decoding, and opts for streaming route behavior.
 //

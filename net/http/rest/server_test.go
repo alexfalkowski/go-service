@@ -45,7 +45,7 @@ func TestStreamGetSendsValuesAndMarksRouteStreaming(t *testing.T) {
 	router := http.NewRouter(mux, policy)
 	server := rest.NewServer(router, test.UnaryContent, test.StreamContent, stream.Options{})
 
-	server.StreamGet("/hello", func(_ context.Context, stream *stream.Stream[test.Response]) error {
+	server.StreamGet("/hello", func(_ context.Context, stream *rest.Stream[test.Response]) error {
 		if err := stream.Send(&test.Response{Greeting: "Hello Bob"}); err != nil {
 			return err
 		}
@@ -79,7 +79,7 @@ func TestStreamRouteLimitsRequestBody(t *testing.T) {
 	server := rest.NewServer(router, test.UnaryContent, test.StreamContent, stream.Options{})
 
 	called := false
-	server.StreamRoute("POST /hello", func(context.Context, *stream.Stream[test.Response]) error {
+	server.StreamRoute("POST /hello", func(context.Context, *rest.Stream[test.Response]) error {
 		called = true
 		return nil
 	}, http.WithRouteOperation(), http.WithRouteUnauthenticated())
@@ -104,7 +104,7 @@ func TestStreamPostRejectsHTTP1(t *testing.T) {
 	router := http.NewRouter(mux, http.NewRoutePolicy())
 	server := rest.NewServer(router, test.UnaryContent, test.StreamContent, stream.Options{})
 
-	server.StreamPost("/hello", func(_ context.Context, _ *stream.RequestStream[test.Request, test.Response]) error {
+	server.StreamPost("/hello", func(_ context.Context, _ *rest.RequestStream[test.Request, test.Response]) error {
 		return nil
 	})
 
@@ -137,7 +137,7 @@ func TestStreamPostPutPatchRecvAndSendOverHTTP2(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			tt.call("/hello", func(_ context.Context, stream *stream.RequestStream[test.Request, test.Response]) error {
+			tt.call("/hello", func(_ context.Context, stream *rest.RequestStream[test.Request, test.Response]) error {
 				for {
 					req, err := stream.Recv()
 					if err != nil {

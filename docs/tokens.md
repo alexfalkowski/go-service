@@ -118,11 +118,17 @@ generator to `WithClientTokenGenerator` when constructing the client. For
 example, with `cfg` of type `*client.Config` and `fs` of type `*os.FS`:
 
 ```go
-// http and httptoken refer to transport/http and transport/http/token.
+// http, httptoken and breaker refer to transport/http, transport/http/token
+// and transport/http/breaker.
 tkn := httptoken.NewToken(httptoken.TokenParams{Config: cfg.Token, FS: fs})
 opt := http.WithClientTokenGenerator("", httptoken.NewGenerator(tkn))
-conn, endpoint, err := http.NewClientFromConfig(cfg, opt)
+conn, err := http.NewClient(opt, http.WithClientFS(fs),
+    http.WithClientTimeout(cfg.Timeout), http.WithClientTLS(cfg.TLS),
+    http.WithClientBreaker(breaker.NewConfig(cfg.Breaker)),
+)
 ```
+
+Validate the configured [HTTP destination](transport.md#sharing-an-http-client) before using the client.
 
 For gRPC use `transport/grpc/token.NewGenerator` with
 `transport/grpc.WithClientTokenGenerator`. Both transports resolve the source
