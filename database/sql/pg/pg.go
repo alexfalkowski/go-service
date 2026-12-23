@@ -18,10 +18,8 @@ func Driver() driver.Driver {
 //
 // The registration is performed via [github.com/alexfalkowski/go-service/v3/database/sql/driver.Register], which wraps
 // the underlying driver with OpenTelemetry instrumentation via
-// [github.com/alexfalkowski/go-service/v3/database/sql/telemetry] when tracing or metrics are enabled.
+// [github.com/alexfalkowski/go-service/v3/database/sql/telemetry] when logging, tracing or metrics are enabled.
 // The returned error from registration is intentionally ignored.
-//
-// Register is typically called during process initialization via DI wiring (see [Module]).
 func Register() {
 	_ = driver.Register("pg", Driver(), options()...)
 }

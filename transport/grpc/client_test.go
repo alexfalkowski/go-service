@@ -129,7 +129,9 @@ func TestRetryDoesNotReenterClientBreaker(t *testing.T) {
 			return nil
 		}, opts...)
 	}
-	err = retrying(t.Context(), "/test.Service/GetBook", nil, nil, nil, invoker)
+	log, capture := test.NewCaptureLogger()
+	ctx, job := log.Start(t.Context(), "load")
+	err = retrying(ctx, "/test.Service/GetBook", nil, nil, nil, invoker)
 
 	require.Error(t, err)
 	require.ErrorIs(t, err, breaker.ErrOpenState)
@@ -137,6 +139,12 @@ func TestRetryDoesNotReenterClientBreaker(t *testing.T) {
 	require.Equal(t, codes.ResourceExhausted, status.Code(err))
 	require.Equal(t, 1, breakerCalls)
 	require.Equal(t, 0, downstreamCalls)
+	job.EndWithError(err)
+	record := capture.RequireSingleRecord(t)
+	require.Equal(t, int64(1), record.Group("retry")["attempts"].Int64())
+	require.NotContains(t, record.Group("retry"), "count")
+	require.Equal(t, int64(1), record.Group("breaker")["rejected"].Int64())
+	require.Equal(t, int64(1), record.Group("breaker")["open"].Int64())
 }
 
 func TestRetryPreservesRemoteResourceExhausted(t *testing.T) {

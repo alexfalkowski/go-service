@@ -1,13 +1,11 @@
 package http_test
 
 import (
-	"log/slog"
 	"testing"
 
 	"github.com/alexfalkowski/go-service/v3/config/server"
 	"github.com/alexfalkowski/go-service/v3/context"
 	tls "github.com/alexfalkowski/go-service/v3/crypto/tls/config"
-	"github.com/alexfalkowski/go-service/v3/errors"
 	"github.com/alexfalkowski/go-service/v3/internal/test"
 	"github.com/alexfalkowski/go-service/v3/io"
 	"github.com/alexfalkowski/go-service/v3/net/http"
@@ -16,9 +14,7 @@ import (
 	"github.com/alexfalkowski/go-service/v3/net/http/meta"
 	"github.com/alexfalkowski/go-service/v3/net/http/mvc"
 	"github.com/alexfalkowski/go-service/v3/net/http/status"
-	"github.com/alexfalkowski/go-service/v3/runtime"
 	"github.com/alexfalkowski/go-service/v3/strings"
-	"github.com/alexfalkowski/go-service/v3/telemetry/logger"
 	"github.com/alexfalkowski/go-service/v3/time"
 	transporthttp "github.com/alexfalkowski/go-service/v3/transport/http"
 	"github.com/stretchr/testify/require"
@@ -217,7 +213,7 @@ func TestRouteMissKeepsUnaryLimits(t *testing.T) {
 }
 
 func TestServerRecoversPanic(t *testing.T) {
-	log, capture := newPanicTestLogger(t)
+	log, capture := test.NewCaptureLogger()
 	world := test.NewWorld(t, test.WithWorldHTTP(), test.WithWorldLogger(log))
 	world.HandleRoute("GET /panic", http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		panic("test panic")
@@ -248,17 +244,17 @@ func TestServerRecoversPanic(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, http.StatusInternalServerError, res.StatusCode)
 	require.Equal(t, "http: internal server error", body)
-	requirePanicLog(t, capture, "test panic", "/panic")
+	capture.RequireHTTPPanicLog(t, "get", "/panic", "test panic")
 
 	res, body, err = world.GetBody(t.Context(), world.PathServerURL("http", "panic-after-informational"), http.Header{})
 	require.NoError(t, err)
 	require.Equal(t, http.StatusInternalServerError, res.StatusCode)
 	require.Equal(t, "http: internal server error", body)
-	requirePanicLog(t, capture, "test panic after informational response", "/panic-after-informational")
+	capture.RequireHTTPPanicLog(t, "get", "/panic-after-informational", "test panic after informational response")
 
 	_, _, err = world.GetBody(t.Context(), world.PathServerURL("http", "panic-after-write"), http.Header{http.AcceptEncodingKey: {"identity"}})
 	require.Error(t, err)
-	requirePanicLog(t, capture, "test panic after commit", "/panic-after-write")
+	capture.RequireHTTPPanicLog(t, "get", "/panic-after-write", "test panic after commit")
 
 	res, body, err = world.GetBody(t.Context(), world.PathServerURL("http", "panic-operation"), http.Header{})
 	require.NoError(t, err)
@@ -267,49 +263,11 @@ func TestServerRecoversPanic(t *testing.T) {
 
 	_, _, err = world.GetBody(t.Context(), world.PathServerURL("http", "panic-after-error"), http.Header{http.AcceptEncodingKey: {"identity"}})
 	require.Error(t, err)
-	requirePanicLog(t, capture, "test panic after error", "/panic-after-error")
+	record := capture.RequireHTTPPanicLog(t, "get", "/panic-after-error", "test panic after error")
+	require.Equal(t, test.ErrInvalid.Error(), record.Attrs["request_error"].String())
 
 	res, body, err = world.GetBody(t.Context(), world.PathServerURL("http", "hello"), http.Header{})
 	require.NoError(t, err)
 	require.Equal(t, http.StatusOK, res.StatusCode)
 	require.Equal(t, "hello!", body)
-}
-
-func newPanicTestLogger(t *testing.T) (*logger.Logger, *test.CaptureHandler) {
-	t.Helper()
-
-	original := slog.Default()
-	t.Cleanup(func() { slog.SetDefault(original) })
-	log, err := logger.NewLogger(logger.LoggerParams{
-		Config: &logger.Config{Kind: "json"},
-		Limit:  1024,
-	})
-	require.NoError(t, err)
-	capture := &test.CaptureHandler{}
-	log.Logger = slog.New(capture)
-	return log, capture
-}
-
-func requirePanicLog(t *testing.T, capture *test.CaptureHandler, panicMessage, route string) {
-	t.Helper()
-
-	for _, record := range capture.Snapshot() {
-		if record.Message != "http: panic" || record.Attrs["http.route"].String() != route {
-			continue
-		}
-
-		err, ok := record.Attrs["error"].Any().(error)
-		if !ok || !errors.Is(err, runtime.ErrRecovered) || !strings.Contains(err.Error(), panicMessage) {
-			continue
-		}
-
-		require.Equal(t, slog.LevelError, record.Level)
-		require.Equal(t, "http", record.Attrs["system"].String())
-		require.Equal(t, "get", record.Attrs["http.request.method"].String())
-		require.NotEmpty(t, record.Attrs["request_id"].String())
-
-		return
-	}
-
-	require.Failf(t, "panic log not found", "route: %q, panic message: %q", route, panicMessage)
 }

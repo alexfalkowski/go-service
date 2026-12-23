@@ -10,6 +10,7 @@ import (
 	"github.com/alexfalkowski/go-service/v3/meta"
 	"github.com/alexfalkowski/go-service/v3/strings"
 	"github.com/alexfalkowski/go-service/v3/time"
+	"github.com/alexfalkowski/go-service/v3/transport/limiter/telemetry"
 	"github.com/alexfalkowski/go-signal/v2"
 	"github.com/sethvargo/go-limiter"
 	"github.com/sethvargo/go-limiter/memorystore"
@@ -152,6 +153,13 @@ func (l *Limiter) TakeDecision(ctx context.Context) (Decision, error) {
 	tokens, remaining, reset, ok, err := quota.store.Take(ctx, quota.keys.storeKey(quota.key(ctx)))
 	if err != nil {
 		return Decision{}, err
+	}
+
+	observer := telemetry.FromContext(ctx)
+	if ok {
+		observer.Allowed(remaining)
+	} else {
+		observer.Denied(remaining)
 	}
 
 	resetAfter := resetAfter(reset)

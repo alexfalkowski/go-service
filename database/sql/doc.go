@@ -7,7 +7,7 @@
 // All exports from [database/sql] are also available as aliases or wrappers,
 // including [DB], [Tx], [TxOptions], [Stmt], [Null], and [ErrNoRows]. These preserve
 // standard-library behavior except [Register], which returns registration panics as
-// errors and wraps drivers with telemetry when tracing or metrics are enabled.
+// errors and wraps drivers with telemetry when logging, tracing or metrics are enabled.
 // Use [github.com/alexfalkowski/go-service/v3/database/sql/driver.Register] to
 // supply custom telemetry options.
 //
@@ -34,7 +34,7 @@
 //
 // Driver integrations typically open writer/reader connection pools, configure
 // role-specific pool limits/lifetimes, wrap drivers with OpenTelemetry
-// instrumentation when tracing or metrics are enabled, and register
+// instrumentation when logging, tracing or metrics are enabled, and register
 // [database/sql] stats metrics when metrics are enabled.
 //
 // Start with [Module] and [Config].

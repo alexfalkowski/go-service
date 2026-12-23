@@ -10,7 +10,10 @@ import (
 	"github.com/alexfalkowski/go-service/v3/os"
 	"github.com/alexfalkowski/go-service/v3/telemetry/attributes"
 	"github.com/alexfalkowski/go-signal/v2"
+	"github.com/alexfalkowski/go-sync"
 )
+
+var enabled sync.Bool
 
 // LevelError is the error log level.
 //
@@ -47,6 +50,11 @@ var ErrNotFound = errors.New("logger: not found")
 
 // ErrInvalidLevel is returned when [Config.Level] is unknown.
 var ErrInvalidLevel = errors.New("logger: invalid level")
+
+// Any wraps [slog.Any], preserving values that implement [slog.LogValuer].
+func Any(key string, value any) Attr {
+	return slog.Any(key, value)
+}
 
 // Bool returns an Attr representing a boolean key/value pair.
 //
@@ -129,15 +137,15 @@ type LoggerParams struct {
 	// OTLP logger uses it when constructing the OpenTelemetry resource.
 	Environment env.Environment
 
-	// Limit bounds metadata values appended to log records.
+	// Limit bounds metadata values appended to log records. Zero uses [meta.DefaultLimit].
 	Limit meta.Limit
 }
 
 // NewLogger constructs the configured slog logger, installs it as the
 // process-wide default, and returns a wrapper with go-service logging helpers.
 //
-// When [LoggerParams.Config] is nil, logging is disabled and NewLogger returns (nil,
-// nil).
+// When [LoggerParams.Config] is nil, NewLogger returns (nil, nil) and leaves
+// the process-wide slog default unchanged. [IsEnabled] then reports false.
 //
 // When logging is enabled, NewLogger validates [Config.Level], builds the
 // implementation selected by [Config.Kind], installs it via [slog.SetDefault],
@@ -153,6 +161,7 @@ type LoggerParams struct {
 // [ErrInvalidLevel] when [Config.Level] is unsupported.
 func NewLogger(params LoggerParams) (*Logger, error) {
 	if !params.Config.IsEnabled() {
+		enabled.Store(false)
 		return nil, nil
 	}
 	if err := validateLevel(params.Config); err != nil {
@@ -165,7 +174,13 @@ func NewLogger(params LoggerParams) (*Logger, error) {
 	}
 
 	slog.SetDefault(logger)
+	enabled.Store(true)
 	return &Logger{Logger: logger, limit: params.Limit}, nil
+}
+
+// IsEnabled reports whether the last successful call to [NewLogger] enabled logging.
+func IsEnabled() bool {
+	return enabled.Load()
 }
 
 // Logger wraps [slog.Logger] and adds go-service logging helpers.
@@ -250,9 +265,7 @@ func (l *Logger) LogAttrs(ctx context.Context, level slog.Level, msg Message, at
 		return
 	}
 
-	attrs = append(attrs, Meta(ctx, l.limit)...)
-	attrs = append(attrs, Error(msg.Error))
-
+	attrs = l.appendAttrs(ctx, msg, attrs)
 	l.Logger.LogAttrs(ctx, level, msg.Text, attrs...)
 }
 

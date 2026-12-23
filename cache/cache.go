@@ -7,6 +7,7 @@ import (
 	"github.com/alexfalkowski/go-service/v3/cache/config"
 	"github.com/alexfalkowski/go-service/v3/cache/driver"
 	drivererrors "github.com/alexfalkowski/go-service/v3/cache/driver/errors"
+	"github.com/alexfalkowski/go-service/v3/cache/telemetry"
 	"github.com/alexfalkowski/go-service/v3/compress"
 	compresserrors "github.com/alexfalkowski/go-service/v3/compress/errors"
 	"github.com/alexfalkowski/go-service/v3/context"
@@ -96,14 +97,28 @@ type Cache struct {
 // database, including keys that were not created through this cache facade. It
 // is intentionally not called during lifecycle shutdown.
 func (c *Cache) Flush(ctx context.Context) error {
-	return c.driver.Flush(ctx)
+	observer := telemetry.FromContext(ctx)
+	if err := c.driver.Flush(ctx); err != nil {
+		observer.Error(err)
+		return err
+	}
+
+	observer.Write()
+	return nil
 }
 
 // Remove deletes a cached key.
 //
 // If the key does not exist, driver behavior is implementation-specific.
 func (c *Cache) Remove(ctx context.Context, key string) error {
-	return c.driver.Delete(ctx, c.driverKey(key))
+	observer := telemetry.FromContext(ctx)
+	if err := c.driver.Delete(ctx, c.driverKey(key)); err != nil {
+		observer.Error(err)
+		return err
+	}
+
+	observer.Write()
+	return nil
 }
 
 // Get loads a cached value for key into value and reports whether a value was found.
@@ -113,19 +128,25 @@ func (c *Cache) Remove(ctx context.Context, key string) error {
 //
 // The value parameter should be a pointer to the destination value (for example *MyStruct).
 func (c *Cache) Get(ctx context.Context, key string, value any) (bool, error) {
+	observer := telemetry.FromContext(ctx)
+
 	val, err := c.driver.Get(ctx, c.driverKey(key))
 	if err != nil {
 		if drivererrors.IsMissingError(err) || drivererrors.IsExpiredError(err) {
+			observer.Miss()
 			return false, nil
 		}
 
+		observer.Error(err)
 		return false, err
 	}
 
 	if err := c.decode(val, value); err != nil {
+		observer.Error(err)
 		return false, err
 	}
 
+	observer.Hit()
 	return true, nil
 }
 
@@ -137,12 +158,21 @@ func (c *Cache) Get(ctx context.Context, key string, value any) (bool, error) {
 //
 // TTL resolution is driver-specific.
 func (c *Cache) Persist(ctx context.Context, key string, value any, ttl time.Duration) error {
+	observer := telemetry.FromContext(ctx)
+
 	enc, err := c.encode(value)
 	if err != nil {
+		observer.Error(err)
 		return err
 	}
 
-	return c.driver.Save(ctx, c.driverKey(key), enc, ttl)
+	if err := c.driver.Save(ctx, c.driverKey(key), enc, ttl); err != nil {
+		observer.Error(err)
+		return err
+	}
+
+	observer.Write()
+	return nil
 }
 
 // GetOrPersist returns the cached value for key, or produces and stores it via fn when the key is absent.
@@ -181,14 +211,19 @@ func (c *Cache) GetOrPersist(ctx context.Context, key string, value any, ttl tim
 
 	select {
 	case <-ctx.Done():
-		return ctx.Err()
+		err = ctx.Err()
 	case res := <-result:
-		if res.Err != nil {
-			return res.Err
+		err = res.Err
+		if err == nil {
+			err = c.decode(res.Val.(string), value)
 		}
-
-		return c.decode(res.Val.(string), value)
 	}
+
+	if err != nil {
+		telemetry.FromContext(ctx).Error(err)
+	}
+
+	return err
 }
 
 // loadOrSave re-checks the driver for driverKey, then produces and atomically publishes a value on a miss.
@@ -220,6 +255,7 @@ func (c *Cache) loadOrSave(ctx context.Context, driverKey string, value any, ttl
 		return existing, nil
 	}
 
+	telemetry.FromContext(ctx).Write()
 	return enc, nil
 }
 
@@ -237,8 +273,7 @@ func (c *Cache) encode(value any) (string, error) {
 		return strings.Empty, err
 	}
 
-	data := buf.Bytes()
-	compressed, err := c.compressor().Compress(data, maxSize)
+	compressed, err := c.compressor().Compress(buf.Bytes(), maxSize)
 	if err != nil {
 		return strings.Empty, err
 	}

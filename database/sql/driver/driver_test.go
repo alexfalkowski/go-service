@@ -92,6 +92,16 @@ func TestRegisterRejectsOptionsForInstrumentedDriver(t *testing.T) {
 	require.NotContains(t, sql.Drivers(), t.Name())
 }
 
+func TestRegisterPreservesDriverWhenTelemetryIsDisabled(t *testing.T) {
+	test.ResetTelemetry(t)
+	name := test.RegisterBenchmarkSQLDriver(t, "test-sql-")
+	db, err := sql.Open(name, "benchmark")
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+
+	require.IsType(t, test.BenchmarkSQLDriver{}, db.Driver())
+}
+
 func TestRegisterWrapsDriverWhenTelemetryIsEnabled(t *testing.T) {
 	test.EnableMetricsReader(t)
 	exporter := test.EnableSpanExporter(t)
@@ -104,14 +114,13 @@ func TestRegisterWrapsDriverWhenTelemetryIsEnabled(t *testing.T) {
 		require.NoError(t, db.Close())
 	})
 
-	rows, err := db.QueryContext(t.Context(), "SELECT register-telemetry")
-	require.NoError(t, err)
-	defer func() {
-		require.NoError(t, rows.Close())
-	}()
+	log, capture := test.NewCaptureLogger()
+	ctx, job := log.Start(t.Context(), "query")
+	test.RequireSQLQueryRows(t, ctx, db, "SELECT register-telemetry")
+	job.End()
 
-	require.NoError(t, rows.Err())
-
+	fields := capture.RequireSingleRecord(t).Group("sql")
+	require.Equal(t, int64(1), fields["queries"].Int64(), "a query with tracing and metrics contributes once")
 	spans := exporter.Spans()
 	require.NotEmpty(t, spans)
 }

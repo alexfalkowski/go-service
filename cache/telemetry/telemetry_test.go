@@ -7,13 +7,13 @@ import (
 	"github.com/alexfalkowski/go-service/v3/internal/test"
 	"github.com/alexfalkowski/go-service/v3/strings"
 	requesttelemetry "github.com/alexfalkowski/go-service/v3/telemetry"
-	"github.com/alexfalkowski/go-service/v3/telemetry/metrics"
 	"github.com/alexfalkowski/go-service/v3/time"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 )
 
-func TestInstrumentTracingDisablesRawCommandStatements(t *testing.T) {
+func TestRedisInstrumentationExcludesRequestsAndOmitsKeys(t *testing.T) {
+	log, capture := test.NewCaptureLogger()
 	reader := test.EnableMetricsReader(t)
 	exporter := test.EnableSpanExporter(t)
 
@@ -28,35 +28,31 @@ func TestInstrumentTracingDisablesRawCommandStatements(t *testing.T) {
 		require.NoError(t, client.Close())
 	})
 
+	telemetry.InstrumentLogging(client)
 	require.NoError(t, telemetry.InstrumentTracing(client))
 	stopMetrics := make(chan struct{})
 	require.NoError(t, telemetry.InstrumentMetrics(client, stopMetrics))
 	t.Cleanup(func() { close(stopMetrics) })
 
-	ctx := requesttelemetry.WithRequestExcluded(t.Context())
-	require.Error(t, client.Ping(ctx).Err())
+	ctx, job := log.Start(t.Context(), "cache")
+	require.Error(t, client.Ping(requesttelemetry.WithRequestExcluded(ctx)).Err())
 	for _, span := range exporter.Spans() {
 		require.NotEqual(t, "ping", span.Name(), "excluded Redis command span")
 	}
-	var excluded metrics.ResourceMetrics
-	require.NoError(t, reader.Collect(t.Context(), &excluded))
-	for _, scope := range excluded.ScopeMetrics {
-		for _, measurement := range scope.Metrics {
-			require.NotEqual(t, "db.client.connections.use_time", measurement.Name, "excluded Redis command timing")
-		}
-	}
+	require.NotContains(t, test.MetricNames(t, reader), "db.client.connections.use_time", "excluded Redis command timing")
 
 	const secretKey = "secret-cache-key"
-	require.Error(t, client.Get(t.Context(), secretKey).Err())
-	var included metrics.ResourceMetrics
-	require.NoError(t, reader.Collect(t.Context(), &included))
-	var recorded []string
-	for _, scope := range included.ScopeMetrics {
-		for _, measurement := range scope.Metrics {
-			recorded = append(recorded, measurement.Name)
-		}
-	}
-	require.Contains(t, recorded, "db.client.connections.use_time", "ordinary Redis commands still emit metrics")
+	require.Error(t, client.Get(ctx, secretKey).Err())
+	job.End()
+
+	record := capture.RequireSingleRecord(t)
+	fields := record.Group("redis")
+	require.Equal(t, int64(1), fields["count"].Int64())
+	require.Equal(t, int64(1), fields["errors"].Int64())
+	require.Contains(t, fields, "duration")
+	require.NotContains(t, record.Attrs["redis"].String(), secretKey)
+
+	require.Contains(t, test.MetricNames(t, reader), "db.client.connections.use_time", "ordinary Redis commands still emit metrics")
 
 	spans := exporter.Spans()
 	spanNames := make([]string, 0, len(spans))

@@ -15,7 +15,7 @@ import (
 // is intentionally extensible for additional SQL drivers in the future.
 //
 // Driver-specific constructors read DSNs/pool settings from config, open writer/reader pools, install
-// OpenTelemetry driver instrumentation when tracing or metrics are enabled, register DB stats metrics
+// OpenTelemetry driver instrumentation when logging, tracing or metrics are enabled, register DB stats metrics
 // when metrics are enabled, and attach lifecycle hooks that close pools on shutdown.
 var Module = signal.Module(
 	pg.Module,

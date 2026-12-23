@@ -1,2 +1,2 @@
-// Package telemetry adapts OpenTelemetry providers to honor go-service request exclusions.
+// Package telemetry adapts OpenTelemetry instrumentation for request exclusions and operation logs.
 package telemetry

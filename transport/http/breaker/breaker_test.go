@@ -189,7 +189,9 @@ func TestRoundTripperMapsHalfOpenProbeSaturationToTooManyRequests(t *testing.T) 
 		}()
 		<-started
 
-		saturated, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://example.com", http.NoBody)
+		log, capture := test.NewCaptureLogger()
+		ctx, job := log.Start(t.Context(), "probe")
+		saturated, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://example.com", http.NoBody)
 		require.NoError(t, err)
 		res, err = rt.RoundTrip(saturated)
 		require.Nil(t, res)
@@ -198,6 +200,11 @@ func TestRoundTripperMapsHalfOpenProbeSaturationToTooManyRequests(t *testing.T) 
 
 		close(release)
 		require.NoError(t, <-probeErr)
+
+		job.EndWithError(err)
+		fields := capture.RequireSingleRecord(t).Group("breaker")
+		require.Equal(t, int64(1), fields["rejected"].Int64())
+		require.NotContains(t, fields, "open")
 	})
 }
 

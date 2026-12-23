@@ -7,6 +7,7 @@ import (
 	"github.com/alexfalkowski/go-service/v3/net/grpc/codes"
 	"github.com/alexfalkowski/go-service/v3/net/grpc/status"
 	"github.com/alexfalkowski/go-service/v3/transport/breaker"
+	"github.com/alexfalkowski/go-service/v3/transport/breaker/telemetry"
 	"github.com/alexfalkowski/go-sync"
 )
 
@@ -66,13 +67,19 @@ func (c *Client) UnaryInterceptor() grpc.UnaryClientInterceptor {
 		_, err := cb.Execute(func() (any, error) {
 			return nil, invoker(ctx, fullMethod, req, resp, conn, callOpts...)
 		})
-		if err != nil {
-			if errors.Is(err, breaker.ErrOpenState) || errors.Is(err, breaker.ErrTooManyRequests) {
-				return status.LocalError(status.SafeError(codes.ResourceExhausted, err))
-			}
+		if err == nil {
+			return nil
+		}
 
+		switch {
+		case errors.Is(err, breaker.ErrOpenState):
+			telemetry.FromContext(ctx).OpenCircuit()
+		case errors.Is(err, breaker.ErrTooManyRequests):
+			telemetry.FromContext(ctx).HalfOpenLimit()
+		default:
 			return err
 		}
-		return nil
+
+		return status.LocalError(status.SafeError(codes.ResourceExhausted, err))
 	}
 }

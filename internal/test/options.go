@@ -9,6 +9,7 @@ import (
 	"github.com/alexfalkowski/go-service/v3/net/http"
 	"github.com/alexfalkowski/go-service/v3/telemetry"
 	"github.com/alexfalkowski/go-service/v3/telemetry/logger"
+	"github.com/alexfalkowski/go-service/v3/telemetry/tracer"
 	"github.com/alexfalkowski/go-service/v3/token"
 	"github.com/alexfalkowski/go-service/v3/token/access"
 	"github.com/alexfalkowski/go-service/v3/transport"
@@ -27,6 +28,7 @@ type options struct {
 	rt            http.RoundTripper
 	generator     token.Generator
 	logger        *logger.Logger
+	sampler       *tracer.SamplerConfig
 	requestFilter *telemetry.RequestFilter
 	breaker       *breaker.Config
 	clientLimiter *limiter.Config
@@ -101,6 +103,13 @@ func WithWorldSecure() WorldOption {
 func WithWorldTelemetry(kind string) WorldOption {
 	return worldOptionFunc(func(o *options) {
 		o.telemetry = kind
+	})
+}
+
+// WithWorldSampler selects the trace sampler before the world registers telemetry.
+func WithWorldSampler(sampler *tracer.SamplerConfig) WorldOption {
+	return worldOptionFunc(func(o *options) {
+		o.sampler = sampler
 	})
 }
 

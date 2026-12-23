@@ -5,6 +5,28 @@ and carry the same mandatory weight.
 
 - `telemetry.RegisterPropagation(...)` installs the global OpenTelemetry
   propagator.
+- Operation logs use the active OpenTelemetry trace sampling decision. The
+  HTTP or gRPC server owns the summary, and a job or client call can own one
+  outside a server request. Service code uses `telemetry/logger`. The shared
+  collector lives in `internal/telemetry/operation`. Service code passes the Go
+  error to `logger.Observe`. Integrations classify protocol-specific outcomes
+  and choose their own field names. The collector aggregates repeated calls,
+  tracks failures and applies sampling when the root finishes. There is no
+  fixed key cap.
+- A configured logger automatically enables HTTP and gRPC summaries. Each
+  server request gets its own root through `Logger.StartServerOperation`.
+  A client with `WithClientLogger` uses `Logger.StartClientOperation` to join
+  its parent or start a standalone root. A gRPC stream reports its terminal
+  status once. A standalone gRPC client without a parent trace uses the first
+  attempt's span so retries keep one sampling decision for the logical call.
+  Jobs use `Logger.Start`. Request exclusions apply to all three.
+  SQL driver registration enables instrumentation for logging-only services too.
+- `transport/retry/telemetry`, `transport/breaker/telemetry`,
+  `transport/limiter/telemetry` and `cache/telemetry` each define their own
+  `Observer` interface and `FromContext` lookup. HTTP and gRPC share the retry
+  and breaker interfaces. Each package's `logObserver` translates outcomes
+  into fields on the same operation event. Each package returns its own
+  no-op when the request is excluded or has no operation.
 - OTLP exporter endpoints intentionally come from explicit go-service config
   fields such as `telemetry.logger.endpoint`, `telemetry.metrics.endpoint`, and
   `telemetry.tracer.endpoint`. Standard OpenTelemetry endpoint environment variables
@@ -61,6 +83,9 @@ and carry the same mandatory weight.
   or operability gap; operators change verbosity through `telemetry.logger.level`
   config. Report only concrete bugs where the configured level is ignored or a
   public API promises runtime level mutation.
+- SQL summaries follow `otelsql` driver measurements. We accept that a
+  `driver.ErrSkip` fallback can count twice and report a spurious error.
+  The bundled `pgx` driver does not use this fallback.
 - SQL OpenTelemetry spans intentionally include statement text in
   `db.query.text` by default, including through `database/sql/pg` DI wiring.
   Statement text helps diagnose database operations and can expose literal

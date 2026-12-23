@@ -3,12 +3,10 @@ package logger_test
 import (
 	"bytes"
 	"errors"
-	"log/slog"
 	"net/http/httptest"
 	"strconv"
 	"testing"
 
-	"github.com/alexfalkowski/go-service/v3/id/uuid"
 	"github.com/alexfalkowski/go-service/v3/internal/test"
 	"github.com/alexfalkowski/go-service/v3/meta"
 	"github.com/alexfalkowski/go-service/v3/net/http"
@@ -22,7 +20,6 @@ import (
 	"github.com/alexfalkowski/go-service/v3/telemetry"
 	"github.com/alexfalkowski/go-service/v3/telemetry/logger"
 	httplogger "github.com/alexfalkowski/go-service/v3/transport/http/telemetry/logger"
-	"github.com/alexfalkowski/go-service/v3/transport/http/token"
 	"github.com/stretchr/testify/require"
 )
 
@@ -39,9 +36,8 @@ func TestHandlerLogsResponse(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			var logs bytes.Buffer
-			slogLogger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{}))
-			handler := httplogger.NewHandler(http.NewRoutePolicy(), &logger.Logger{Logger: slogLogger})
+			log, logs := test.NewBufferedJSONLogger()
+			handler := httplogger.NewHandler(http.NewRoutePolicy(), log)
 			res := httptest.NewRecorder()
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/greeter/say-hello", http.NoBody)
 
@@ -56,20 +52,30 @@ func TestHandlerLogsResponse(t *testing.T) {
 			require.Contains(t, logs.String(), `"url.path":"/greeter/say-hello"`)
 			require.NotContains(t, logs.String(), `"http.route":`)
 			require.Contains(t, logs.String(), `"code":`+strconv.Itoa(tt.code))
+
+			logs.Reset()
+			ctx := test.WithUnsampledRemoteParent(t.Context())
+			handler.ServeHTTP(httptest.NewRecorder(), req.WithContext(ctx), func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tt.code)
+			})
+			if tt.code == http.StatusOK {
+				require.Empty(t, logs.String())
+			} else {
+				require.Contains(t, logs.String(), `"level":"`+tt.level+`"`)
+			}
 		})
 	}
 }
 
 func TestHandlerLogsMatchedRoute(t *testing.T) {
-	var logs bytes.Buffer
-	slogLogger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{}))
+	log, logs := test.NewBufferedJSONLogger()
 	mux, policy := http.NewServeMux(), http.NewRoutePolicy()
 	router := http.NewRouter(mux, policy)
 	router.HandleRoute("GET example.com/repos/{owner}/{repo}", http.HandlerFunc(func(res http.ResponseWriter, _ *http.Request) {
 		res.WriteHeader(http.StatusNoContent)
 	}))
 	metadata := httpmeta.NewHandler(test.UserAgent, test.Version, test.StaticIDGenerator("request-id"), mux, 1024)
-	chain := http.NewChainedHandlers(metadata, httplogger.NewHandler(policy, &logger.Logger{Logger: slogLogger}))
+	chain := http.NewChainedHandlers(metadata, httplogger.NewHandler(policy, log))
 	chain.UseHandler(mux)
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodHead, "https://example.com/repos/alexfalkowski/abgleich?token=secret", http.NoBody)
 	res := httptest.NewRecorder()
@@ -95,8 +101,7 @@ func TestHandlerLogsRPCOnlyForRegisteredRPCRoutes(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			var logs bytes.Buffer
-			slogLogger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{}))
+			log, logs := test.NewBufferedJSONLogger()
 			mux, policy := http.NewServeMux(), http.NewRoutePolicy()
 			router := http.NewRouter(mux, policy)
 			if tt.rpc {
@@ -108,7 +113,7 @@ func TestHandlerLogsRPCOnlyForRegisteredRPCRoutes(t *testing.T) {
 				}))
 			}
 			metadata := httpmeta.NewHandler(test.UserAgent, test.Version, test.StaticIDGenerator("request-id"), mux, 1024)
-			chain := http.NewChainedHandlers(metadata, httplogger.NewHandler(policy, &logger.Logger{Logger: slogLogger}))
+			chain := http.NewChainedHandlers(metadata, httplogger.NewHandler(policy, log))
 			chain.UseHandler(mux)
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, path, bytes.NewBufferString(`{}`))
 			res := httptest.NewRecorder()
@@ -129,9 +134,8 @@ func TestHandlerLogsRPCOnlyForRegisteredRPCRoutes(t *testing.T) {
 }
 
 func TestHandlerLogsStatusError(t *testing.T) {
-	var logs bytes.Buffer
-	slogLogger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{}))
-	handler := httplogger.NewHandler(http.NewRoutePolicy(), &logger.Logger{Logger: slogLogger})
+	log, logs := test.NewBufferedJSONLogger()
+	handler := httplogger.NewHandler(http.NewRoutePolicy(), log)
 	res := httptest.NewRecorder()
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/greeter/say-hello", http.NoBody)
 
@@ -145,35 +149,30 @@ func TestHandlerLogsStatusError(t *testing.T) {
 	require.Contains(t, logs.String(), `"error":"`+test.ErrInvalid.Error()+`"`)
 }
 
-func TestHandlerLogsRedactedPasetoTokenError(t *testing.T) {
-	cfg := test.NewToken("paseto")
-	verifier := token.NewToken(token.TokenParams{Config: cfg, FS: test.FS, ID: uuid.NewGenerator(), Name: test.Name})
-	auth := token.NewHandler(http.NewRoutePolicy(), verifier)
-	var logs bytes.Buffer
-	slogLogger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{}))
-	handler := httplogger.NewHandler(http.NewRoutePolicy(), &logger.Logger{Logger: slogLogger})
-	res := httptest.NewRecorder()
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/greeter/say-hello", http.NoBody)
-	req = req.WithContext(meta.WithAttributes(req.Context(), meta.WithAuthorization(meta.String("secret-header.secret-claims.signature"))))
+func TestHandlerOmitsIgnoredAuthorization(t *testing.T) {
+	const token = "secret-token"
+	log, logs := test.NewBufferedJSONLogger()
+	handler := httplogger.NewHandler(http.NewRoutePolicy(), log)
+	ctx := meta.WithAttributes(t.Context(),
+		meta.WithRequestID(meta.String("request-id")),
+		meta.WithAuthorization(meta.Ignored(token)),
+	)
+	req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/greeter/say-hello", http.NoBody)
 
-	handler.ServeHTTP(res, req, func(res http.ResponseWriter, req *http.Request) {
-		auth.ServeHTTP(res, req, func(http.ResponseWriter, *http.Request) {
-			require.Fail(t, "unexpected authorized request")
-		})
+	handler.ServeHTTP(httptest.NewRecorder(), req, func(res http.ResponseWriter, _ *http.Request) {
+		res.WriteHeader(http.StatusUnauthorized)
 	})
 
-	require.Equal(t, http.StatusUnauthorized, res.Code)
-	require.Contains(t, logs.String(), `"error":"token: invalid match"`)
-	require.NotContains(t, logs.String(), "secret-header")
-	require.NotContains(t, logs.String(), "secret-claims")
+	require.Contains(t, logs.String(), `"request_id":"request-id"`)
+	require.NotContains(t, logs.String(), `"authorization"`)
+	require.NotContains(t, logs.String(), token)
 }
 
 func TestHandlerSkipsOperationPath(t *testing.T) {
-	var logs bytes.Buffer
-	slogLogger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{}))
+	log, logs := test.NewBufferedJSONLogger()
 	policy := http.NewRoutePolicy()
 	http.NewRouter(http.NewServeMux(), policy).HandleRoute("GET /test/metrics", http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}), http.WithRouteOperation())
-	handler := httplogger.NewHandler(policy, &logger.Logger{Logger: slogLogger})
+	handler := httplogger.NewHandler(policy, log)
 	res := httptest.NewRecorder()
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/test/metrics", http.NoBody)
 	called := false
@@ -188,8 +187,7 @@ func TestHandlerSkipsOperationPath(t *testing.T) {
 }
 
 func TestHandlerSkipsExcludedRequest(t *testing.T) {
-	var logs bytes.Buffer
-	log := &logger.Logger{Logger: slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{}))}
+	log, logs := test.NewBufferedJSONLogger()
 	handler := httplogger.NewHandler(http.NewRoutePolicy(), log)
 	ctx := telemetry.WithRequestExcluded(t.Context())
 	req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/hello", http.NoBody)
@@ -204,8 +202,7 @@ func TestHandlerSkipsExcludedRequest(t *testing.T) {
 }
 
 func TestHandlerSkipsOperationPanicLog(t *testing.T) {
-	var logs bytes.Buffer
-	log := &logger.Logger{Logger: slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{}))}
+	log, logs := test.NewBufferedJSONLogger()
 	operation := http.HandlerFunc(func(res http.ResponseWriter, req *http.Request) {
 		status.RecordError(req.Context(), runtime.ConvertRecover("boom"))
 		res.WriteHeader(http.StatusInternalServerError)
@@ -223,9 +220,8 @@ func TestHandlerSkipsOperationPanicLog(t *testing.T) {
 }
 
 func TestHandlerLogsRecoveredPanic(t *testing.T) {
-	var logs bytes.Buffer
-	slogLogger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{}))
-	handler := httplogger.NewHandler(http.NewRoutePolicy(), &logger.Logger{Logger: slogLogger})
+	log, logs := test.NewBufferedJSONLogger()
+	handler := httplogger.NewHandler(http.NewRoutePolicy(), log)
 	res := httptest.NewRecorder()
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/greeter/say-hello", http.NoBody)
 
@@ -239,10 +235,27 @@ func TestHandlerLogsRecoveredPanic(t *testing.T) {
 	require.Contains(t, logs.String(), `"level":"ERROR"`)
 }
 
+func TestHandlerCollectsPanicWithEarlierError(t *testing.T) {
+	log, capture := test.NewCaptureLogger()
+	handler := httplogger.NewHandler(http.NewRoutePolicy(), log)
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/hello", http.NoBody)
+	handler.ServeHTTP(httptest.NewRecorder(), req, func(w http.ResponseWriter, req *http.Request) {
+		logger.Increment(req.Context(), "items")
+		status.RecordError(req.Context(), test.RedactedError("sensitive diagnostic"))
+		status.RecordError(req.Context(), runtime.ConvertRecover("boom"))
+		w.WriteHeader(http.StatusInternalServerError)
+	})
+
+	record := capture.RequireSingleRecord(t)
+	require.Equal(t, logger.LevelError, record.Level)
+	require.Equal(t, int64(1), record.Attrs["items"].Int64())
+	require.Equal(t, "redacted", record.Attrs["request_error"].String())
+	require.Contains(t, record.Attrs["error"].String(), "boom")
+}
+
 func TestHandlerSuppressesAbortHandlerPanicLog(t *testing.T) {
-	var logs bytes.Buffer
-	slogLogger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{}))
-	handler := httplogger.NewHandler(http.NewRoutePolicy(), &logger.Logger{Logger: slogLogger})
+	log, logs := test.NewBufferedJSONLogger()
+	handler := httplogger.NewHandler(http.NewRoutePolicy(), log)
 	res := httptest.NewRecorder()
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/greeter/say-hello", http.NoBody)
 	streamErr := errors.New("stream aborted")
@@ -263,11 +276,10 @@ func TestHandlerSuppressesAbortHandlerPanicLog(t *testing.T) {
 }
 
 func TestRoundTripperLogsTransportError(t *testing.T) {
-	var logs bytes.Buffer
+	log, logs := test.NewBufferedJSONLogger()
 	transportErr := errors.New("dial failed")
 	transport := &test.ErrorRoundTripper{Err: transportErr}
-	slogLogger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{}))
-	rt := httplogger.NewRoundTripper(&logger.Logger{Logger: slogLogger}, transport)
+	rt := httplogger.NewRoundTripper(log, transport)
 
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://example.com/users", http.NoBody)
 	require.NoError(t, err)
@@ -280,11 +292,10 @@ func TestRoundTripperLogsTransportError(t *testing.T) {
 }
 
 func TestRoundTripperLogsStatusErrorCode(t *testing.T) {
-	var logs bytes.Buffer
+	log, logs := test.NewBufferedJSONLogger()
 	err := status.Error(http.StatusTooManyRequests, http.StatusText(http.StatusTooManyRequests))
 	transport := &test.ErrorRoundTripper{Err: err}
-	slogLogger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{}))
-	rt := httplogger.NewRoundTripper(&logger.Logger{Logger: slogLogger}, transport)
+	rt := httplogger.NewRoundTripper(log, transport)
 
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://example.com/users", http.NoBody)
 	require.NoError(t, err)
@@ -309,10 +320,9 @@ func TestRoundTripperLogsResponse(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			var logs bytes.Buffer
+			log, logs := test.NewBufferedJSONLogger()
 			transport := &test.StatusRoundTripper{Status: tt.code}
-			slogLogger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{}))
-			rt := httplogger.NewRoundTripper(&logger.Logger{Logger: slogLogger}, transport)
+			rt := httplogger.NewRoundTripper(log, transport)
 			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://api.github.com/repos/alexfalkowski/abgleich?token=secret", http.NoBody)
 			require.NoError(t, err)
 
@@ -334,8 +344,7 @@ func TestRoundTripperLogsResponse(t *testing.T) {
 }
 
 func TestRoundTripperLogsURLTemplate(t *testing.T) {
-	var logs bytes.Buffer
-	slogLogger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{}))
+	log, logs := test.NewBufferedJSONLogger()
 	redirectTransport := test.RoundTripperFunc(func(req *http.Request) (*http.Response, error) {
 		if req.URL.Host == "api.github.com" {
 			res := test.ResponseWithStatus(http.StatusFound)
@@ -344,7 +353,7 @@ func TestRoundTripperLogsURLTemplate(t *testing.T) {
 		}
 		return test.ResponseWithStatus(http.StatusNoContent), nil
 	})
-	rt := httplogger.NewRoundTripper(&logger.Logger{Logger: slogLogger}, redirectTransport)
+	rt := httplogger.NewRoundTripper(log, redirectTransport)
 	ctx := httpmeta.WithURLTemplate(t.Context(), "/repos/{owner}/{repo}")
 	httpClient := rest.NewClient(&http.Client{Transport: rt}, test.ClientContent)
 
@@ -356,9 +365,8 @@ func TestRoundTripperLogsURLTemplate(t *testing.T) {
 }
 
 func TestRoundTripperLogsRPCClientMethod(t *testing.T) {
-	var logs bytes.Buffer
-	slogLogger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{}))
-	rt := httplogger.NewRoundTripper(&logger.Logger{Logger: slogLogger}, &test.StatusRoundTripper{Status: http.StatusNoContent})
+	log, logs := test.NewBufferedJSONLogger()
+	rt := httplogger.NewRoundTripper(log, &test.StatusRoundTripper{Status: http.StatusNoContent})
 	rpcClient := rpc.NewClient("https://example.com/api/", &http.Client{Transport: rt}, test.ClientContent)
 	var res test.Response
 	ctx := telemetry.WithRequestExcluded(t.Context())
@@ -373,4 +381,39 @@ func TestRoundTripperLogsRPCClientMethod(t *testing.T) {
 	require.Contains(t, logs.String(), `"method":"SayHello"`)
 	require.Contains(t, logs.String(), `"http.request.method":"post"`)
 	require.Contains(t, logs.String(), `"url.path":"/api/greet.v1.Greeter/SayHello"`)
+}
+
+func TestHandlerCollectsClientCalls(t *testing.T) {
+	log, capture := test.NewCaptureLogger()
+	handler := httplogger.NewHandler(http.NewRoutePolicy(), log)
+	rt := httplogger.NewRoundTripper(log, &test.StatusSequenceRoundTripper{Codes: []int{http.StatusBadGateway, http.StatusOK}})
+	outer, job := log.Start(t.Context(), "outer")
+	req := httptest.NewRequestWithContext(outer, http.MethodGet, "/orders", http.NoBody)
+	handler.ServeHTTP(httptest.NewRecorder(), req, func(w http.ResponseWriter, req *http.Request) {
+		ctx := req.Context()
+		logger.Add(ctx, logger.String("order", "123"), logger.String("system", "wrong"))
+		for range 2 {
+			out, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://example.com/test?hidden=yes", http.NoBody)
+			require.NoError(t, err)
+			res, err := rt.RoundTrip(out)
+			require.NoError(t, err)
+			require.NoError(t, res.Body.Close())
+		}
+		require.Empty(t, capture.Records)
+		w.WriteHeader(http.StatusCreated)
+	})
+
+	record := capture.RequireSingleRecord(t)
+	require.Equal(t, "http: get /orders", record.Message)
+	require.Equal(t, "123", record.Attrs["order"].String())
+	require.Equal(t, "http", record.Attrs["system"].String())
+	require.Equal(t, int64(http.StatusCreated), record.Attrs["code"].Int64())
+	calls := record.Group("http")
+	require.Len(t, calls, 3)
+	require.Equal(t, int64(2), calls["calls"].Int64())
+	require.Equal(t, int64(1), calls["errors"].Int64())
+	require.Contains(t, calls, "duration")
+	job.End()
+	require.Len(t, capture.Records, 2)
+	require.NotContains(t, capture.Records[1].Attrs, "order")
 }

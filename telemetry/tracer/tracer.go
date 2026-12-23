@@ -118,6 +118,11 @@ const StatusCodeError = codes.Error
 // StatusCodeOK is the OpenTelemetry span status for explicit success.
 const StatusCodeOK = codes.Ok
 
+// ContextWithSpanContext returns a copy of parent with sc as the current span context.
+func ContextWithSpanContext(parent context.Context, sc SpanContext) context.Context {
+	return trace.ContextWithSpanContext(parent, sc)
+}
+
 // ContextWithRemoteSpanContext returns a copy of parent with sc set as the
 // current remote span context.
 func ContextWithRemoteSpanContext(parent context.Context, sc SpanContext) context.Context {

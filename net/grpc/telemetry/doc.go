@@ -49,7 +49,7 @@
 //
 // # Relationship to upstream otelgrpc
 //
-// NewServerHandler and NewClientHandler are thin wrappers around
+// NewServerHandler and NewClientHandler delegate instrumentation to
 // otelgrpc.NewServerHandler and otelgrpc.NewClientHandler. For the exact
 // semantics, supported options, and version-specific behavior, consult the
 // upstream otelgrpc documentation for the version you vend.

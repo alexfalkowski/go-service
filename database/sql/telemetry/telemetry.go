@@ -203,9 +203,11 @@ func WithTracerProvider(provider tracer.Provider) Option {
 }
 
 // WithMeterProvider sets the provider for SQL metrics via [otelsql.WithMeterProvider].
-// Operation measurements skip contexts marked with a telemetry exclusion.
+// SQL durations contribute to active operation logs even when metrics are disabled.
+// Request exclusions apply to both logs and metrics.
 func WithMeterProvider(provider metrics.MeterProvider) Option {
-	return otelsql.WithMeterProvider(telemetry.NewRequestMeterProvider(provider))
+	operations := operationMeterProvider{MeterProvider: provider}
+	return otelsql.WithMeterProvider(telemetry.NewRequestMeterProvider(operations))
 }
 
 // RegisterDBStatsMetrics registers OpenTelemetry DB stats metrics for db.

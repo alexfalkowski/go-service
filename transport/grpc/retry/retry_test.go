@@ -61,13 +61,20 @@ func TestClientUnaryInterceptorClampsAttemptsAboveMax(t *testing.T) {
 	interceptor := retry.NewClient(test.NewGRPCRetryConfig(config.MaxAttempts+1, time.Nanosecond)).UnaryInterceptor()
 
 	calls := 0
-	err := interceptor(t.Context(), "/test.Service/GetHello", nil, nil, nil, func(context.Context, string, any, any, *grpc.ClientConn, ...grpc.CallOption) error {
+	log, capture := test.NewCaptureLogger()
+	ctx, job := log.Start(t.Context(), "read")
+	err := interceptor(ctx, "/test.Service/GetHello", nil, nil, nil, func(context.Context, string, any, any, *grpc.ClientConn, ...grpc.CallOption) error {
 		calls++
 		return status.Error(codes.Unavailable, "unavailable")
 	})
 
 	require.Error(t, err)
 	require.Equal(t, int(config.MaxAttempts), calls)
+	job.EndWithError(err)
+	fields := capture.RequireSingleRecord(t).Group("retry")
+	require.Equal(t, int64(config.MaxAttempts), fields["attempts"].Int64())
+	require.Equal(t, int64(config.MaxAttempts)-1, fields["count"].Int64())
+	require.Equal(t, int64(1), fields["exhausted"].Int64())
 }
 
 func TestClientUnaryInterceptorRetriesSafeMethodWhenAttemptsIsTwo(t *testing.T) {
@@ -183,6 +190,25 @@ func TestClientUnaryInterceptorDoesNotRetryWhenRetryInfoDelayExceedsMinimumBacko
 
 	require.Error(t, err)
 	require.Equal(t, 1, calls)
+}
+
+func TestClientUnaryInterceptorCountsExhaustionWithRetryInfo(t *testing.T) {
+	interceptor := retry.NewClient(test.NewGRPCRetryConfig(2, time.Millisecond)).UnaryInterceptor()
+	log, capture := test.NewCaptureLogger()
+	ctx, job := log.Start(t.Context(), "read")
+	calls := 0
+	err := interceptor(ctx, "/test.Service/GetHello", nil, nil, nil, func(context.Context, string, any, any, *grpc.ClientConn, ...grpc.CallOption) error {
+		calls++
+		if calls == 1 {
+			return status.Error(codes.Unavailable, "unavailable")
+		}
+		return retryInfoError(t, time.Second)
+	})
+	job.EndWithError(err)
+
+	require.Equal(t, codes.Unavailable, status.Code(err))
+	require.Equal(t, 2, calls)
+	require.Equal(t, int64(1), capture.RequireSingleRecord(t).Group("retry")["exhausted"].Int64())
 }
 
 func TestClientUnaryInterceptorHonorsGrownBackoffForRetryInfo(t *testing.T) {

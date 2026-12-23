@@ -149,7 +149,7 @@ func TestRouteRendersErrorView(t *testing.T) {
 }
 
 func TestRouteLogsFailureHandlerPanic(t *testing.T) {
-	log, capture := newPanicTestLogger(t)
+	log, capture := test.NewCaptureLogger()
 	filter := telemetry.NewRequestFilter()
 	filter.Exclude(func(req telemetry.Request) bool { return req.Pattern == "GET /quiet" })
 	world := test.NewWorld(t, test.WithWorldHTTP(), test.WithWorldLogger(log), test.WithWorldRequestFilter(filter))
@@ -193,20 +193,11 @@ func TestRouteLogsFailureHandlerPanic(t *testing.T) {
 			} else {
 				require.Equal(t, "http: internal server error", body)
 			}
-			requirePanicLog(t, capture, "error handler failed", route.path)
-
-			var accessErrors []error
-			for _, record := range capture.Snapshot() {
-				if record.Message == "http: get "+route.path {
-					err, _ := record.Attrs["error"].Any().(error)
-					accessErrors = append(accessErrors, err)
-				}
-			}
+			record := capture.RequireHTTPPanicLog(t, "get", route.path, "error handler failed")
 			if route.path == "/quiet" {
-				require.Empty(t, accessErrors)
+				require.NotContains(t, record.Attrs, "request_error")
 			} else {
-				require.Len(t, accessErrors, 1)
-				require.ErrorIs(t, accessErrors[0], route.controllerErr)
+				require.Equal(t, route.controllerErr.Error(), record.Attrs["request_error"].String())
 			}
 		})
 	}

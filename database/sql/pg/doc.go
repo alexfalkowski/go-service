@@ -3,7 +3,7 @@
 // This package integrates the [github.com/jackc/pgx/v5/stdlib] PostgreSQL driver with go-service SQL wiring by:
 //
 //   - registering the pgx stdlib [database/sql] driver under the name "pg", with OpenTelemetry instrumentation
-//     when tracing or metrics are enabled, and
+//     when logging, tracing or metrics are enabled, and
 //   - providing an [Open] constructor that creates writer/reader connection pools using the shared SQL driver helpers.
 //
 // # Configuration and enablement

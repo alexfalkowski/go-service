@@ -1,6 +1,7 @@
 package http_test
 
 import (
+	"fmt"
 	"strconv"
 	"testing"
 
@@ -245,7 +246,10 @@ func TestAuthDoesNotBypassApplicationMetricsPath(t *testing.T) {
 }
 
 func TestRejectsInvalidAuthUnary(t *testing.T) {
-	world := test.NewStartedWorld(t, test.WithWorldTelemetry("otlp"), test.WithWorldToken(test.NewGenerator("bob", nil), test.NewVerifier("test")), test.WithWorldHTTP())
+	log, capture := test.NewCaptureLogger()
+	verifier := token.NewToken(test.NewToken("paseto"), test.FS, uuid.NewGenerator(), test.Name)
+	generator := test.NewGenerator("secret-header.secret-claims.signature", nil)
+	world := test.NewStartedWorld(t, test.WithWorldLogger(log), test.WithWorldToken(generator, verifier), test.WithWorldHTTP())
 
 	world.RPCServer.Route("/hello", test.SuccessSayHello)
 
@@ -259,6 +263,12 @@ func TestRejectsInvalidAuthUnary(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, http.StatusUnauthorized, res.StatusCode)
 	require.Equal(t, "http: unauthorized", body)
+
+	record := capture.RequireRecordWithMessage(t, "http: post /hello")
+	require.Equal(t, "test", record.Attrs["request_id"].String())
+	require.Equal(t, errors.ErrInvalidMatch.Error(), record.Attrs["error"].String())
+	require.NotContains(t, record.Attrs, "authorization")
+	require.NotContains(t, fmt.Sprint(record), "secret-")
 }
 
 func TestAuthUnaryWithAppend(t *testing.T) {

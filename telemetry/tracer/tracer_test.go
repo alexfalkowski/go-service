@@ -86,7 +86,7 @@ func TestMetaSpanProcessorStampsChildSpans(t *testing.T) {
 func TestNewTracerExportsConfiguredSpan(t *testing.T) {
 	exporter := test.EnableIsolatedSpanExporter(t)
 	instrumentation := tracer.NewTracer(test.Name, test.Version, tracer.GetProvider())
-	ctx := withSampledRemoteParent(t.Context())
+	ctx := test.WithSampledRemoteParent(t.Context())
 	parent := tracer.SpanContextFromContext(ctx)
 	queue := attributes.Key("job.queue").String("billing")
 	attempt := attributes.Key("job.attempt").Int(1)
@@ -236,13 +236,13 @@ func TestRegisterSampler(t *testing.T) {
 		{
 			name:          "ratio keeps sampled parent",
 			sampler:       &tracer.SamplerConfig{Kind: "ratio", Ratio: 0},
-			ctx:           withSampledRemoteParent,
+			ctx:           test.WithSampledRemoteParent,
 			wantRecording: true,
 		},
 		{
 			name:    "ratio keeps unsampled parent",
 			sampler: &tracer.SamplerConfig{Kind: "ratio", Ratio: 1},
-			ctx:     withUnsampledRemoteParent,
+			ctx:     test.WithUnsampledRemoteParent,
 		},
 	}
 
@@ -487,15 +487,6 @@ func TestRegisterMissingOTLPEndpointIgnoresEnv(t *testing.T) {
 	require.ErrorIs(t, err, otlp.ErrMissingEndpoint)
 }
 
-func withSampledRemoteParent(ctx context.Context) context.Context {
-	return tracer.ContextWithRemoteSpanContext(ctx, tracer.NewSpanContext(tracer.SpanContextConfig{
-		TraceID:    tracer.TraceID{1},
-		SpanID:     tracer.SpanID{1},
-		TraceFlags: tracer.FlagsSampled,
-		Remote:     true,
-	}))
-}
-
 func requireSamplerRecording(t *testing.T, sampler *tracer.SamplerConfig, ctx context.Context, want bool) {
 	t.Helper()
 
@@ -542,12 +533,4 @@ func TestRegisterOTLPOverGRPCExporterWithBatchTuning(t *testing.T) {
 
 	require.NoError(t, err)
 	require.True(t, tracer.IsEnabled())
-}
-
-func withUnsampledRemoteParent(ctx context.Context) context.Context {
-	return tracer.ContextWithRemoteSpanContext(ctx, tracer.NewSpanContext(tracer.SpanContextConfig{
-		TraceID: tracer.TraceID{1},
-		SpanID:  tracer.SpanID{1},
-		Remote:  true,
-	}))
 }

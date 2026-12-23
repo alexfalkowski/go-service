@@ -1,6 +1,9 @@
 package telemetry
 
-import "github.com/alexfalkowski/go-service/v3/context"
+import (
+	"github.com/alexfalkowski/go-service/v3/context"
+	"github.com/alexfalkowski/go-service/v3/internal/telemetry/operation"
+)
 
 // Request identifies an incoming request for a telemetry exclusion rule.
 type Request struct {
@@ -12,8 +15,6 @@ type Request struct {
 	// It is empty for HTTP requests.
 	FullMethod string
 }
-
-type requestExcludedKey struct{}
 
 // NewRequestFilter constructs a request filter with the default policy.
 func NewRequestFilter() *RequestFilter {
@@ -53,10 +54,10 @@ func (f *RequestFilter) Excludes(req Request) bool {
 // WithRequestExcluded marks ctx so go-service instrumentation can skip routine
 // telemetry for the request and work that uses its context, including health checks.
 func WithRequestExcluded(ctx context.Context) context.Context {
-	return context.WithValue(ctx, requestExcludedKey{}, true)
+	return operation.WithRequestExcluded(ctx)
 }
 
 // IsRequestExcluded reports whether ctx carries a request telemetry exclusion.
 func IsRequestExcluded(ctx context.Context) bool {
-	return ctx.Value(requestExcludedKey{}) != nil
+	return operation.IsRequestExcluded(ctx)
 }

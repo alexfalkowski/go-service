@@ -55,8 +55,8 @@ decode a single response. For a sequence of values, see [HTTP streaming](#http-s
 To migrate from `NewClientFromConfig`, handle an absent config in your
 application, validate its endpoint with `net/url.ParseSecureURL` from go-service,
 and pass settings explicitly. For example, given an enabled `cfg`, injected
-`codecs` and lifecycle `lc`, this constructor body returns both clients and an
-error. Here `http` and `breaker` refer to `transport/http` and `transport/http/breaker`.
+`codecs`, logger `log` and lifecycle `lc`, this constructor body returns both
+clients and an error. Here `http` and `breaker` refer to `transport/http` and `transport/http/breaker`.
 
 ```go
 endpoint, err := url.ParseSecureURL(cfg.Endpoint)
@@ -66,6 +66,7 @@ if err != nil {
 
 conn, err := http.NewClient(
     http.WithClientLifecycle(lc),
+    http.WithClientLogger(log),
     http.WithClientTimeout(cfg.Timeout),
     http.WithClientTLS(cfg.TLS),
     http.WithClientBreaker(breaker.NewConfig(cfg.Breaker)),
@@ -77,6 +78,10 @@ if err != nil {
 return rest.NewClient(conn, codecs),
     rpc.NewClient(strings.TrimRight(endpoint.String(), "/"), conn, codecs), nil
 ```
+
+Pass the request context to both clients so downstream calls contribute to
+the [operation summary](telemetry.md#operation-logs). For gRPC clients, pass
+`grpc.WithClientLogger(log)` to `transport/grpc.NewClient`.
 
 REST methods take complete URLs. RPC appends the method path to its base URL,
 so use a leading slash on the method path in this example. Add retry and token
@@ -309,10 +314,14 @@ For MVC pages, see
 
 ## HTTP request logs
 
-HTTP request logs include the lowercase HTTP verb in `http.request.method` and the path in `url.path`.
+Server requests and standalone client calls produce their own [operation summaries](telemetry.md#operation-logs).
+Client calls inside a request or job contribute `http.calls` and `http.duration` to the parent summary.
+Transport errors and responses with status 400 or above also increment `http.errors`.
+
+Server and standalone client records include the lowercase HTTP verb in `http.request.method` and the path in `url.path`.
 Ordinary HTTP request messages also use the lowercase verb. On the server, the outcome message uses the matched
 `http.route` when available, for example `http: get /repos/{owner}/{repo}`.
-On the client, the message includes the destination and request path, for example
+For a standalone client call, the message includes the destination and request path, for example
 `http: get api.github.com/repos/alexfalkowski/abgleich`. The `server.address` field holds the
 destination hostname. Use `net/http/meta.WithURLTemplate(ctx, "/repos/{owner}/{repo}")` with
 the context of a single outbound call to add `url.template` and use it in the client message.

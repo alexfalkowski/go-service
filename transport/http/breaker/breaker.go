@@ -9,6 +9,7 @@ import (
 	"github.com/alexfalkowski/go-service/v3/net/http/status"
 	"github.com/alexfalkowski/go-service/v3/strings"
 	"github.com/alexfalkowski/go-service/v3/transport/breaker"
+	"github.com/alexfalkowski/go-service/v3/transport/breaker/telemetry"
 	"github.com/alexfalkowski/go-sync"
 )
 
@@ -122,21 +123,20 @@ func (r *RoundTripper) roundTrip(req *http.Request) (*http.Response, error, bool
 			return re.resp, nil, false
 		}
 
-		return nil, localRejectionError(err), errors.Is(err, breaker.ErrOpenState) || errors.Is(err, breaker.ErrTooManyRequests)
+		observer := telemetry.FromContext(req.Context())
+		switch {
+		case errors.Is(err, breaker.ErrTooManyRequests):
+			observer.HalfOpenLimit()
+			return nil, status.LocalError(status.SafeError(http.StatusTooManyRequests, err)), true
+		case errors.Is(err, breaker.ErrOpenState):
+			observer.OpenCircuit()
+			return nil, status.LocalError(status.ServiceUnavailableError(err)), true
+		default:
+			return nil, err, false
+		}
 	}
 
 	return result.(*http.Response), nil, false
-}
-
-func localRejectionError(err error) error {
-	if errors.Is(err, breaker.ErrTooManyRequests) {
-		return status.LocalError(status.SafeError(http.StatusTooManyRequests, err))
-	}
-	if errors.Is(err, breaker.ErrOpenState) {
-		return status.LocalError(status.ServiceUnavailableError(err))
-	}
-
-	return err
 }
 
 func (r *RoundTripper) get(req *http.Request) *breaker.CircuitBreaker {

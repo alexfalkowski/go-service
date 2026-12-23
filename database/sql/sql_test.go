@@ -14,6 +14,50 @@ import (
 
 var sqlDriverID sync.Uint64
 
+func TestModuleLogsTransactionsWithoutExporters(t *testing.T) {
+	writer := test.NewPGWriterWithoutExporters(t)
+	log, capture := test.NewCaptureLogger()
+	ctx, job := log.Start(t.Context(), "transactions")
+
+	successful, err := writer.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	_, err = successful.ExecContext(ctx, "SELECT 1")
+	require.NoError(t, err)
+	require.NoError(t, successful.Commit())
+
+	failed, err := writer.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	_, err = failed.ExecContext(ctx, "SELECT 1 / 0")
+	require.Error(t, err)
+	require.NoError(t, failed.Rollback())
+
+	job.End()
+	fields := capture.RequireSingleRecord(t).Group("sql")
+	require.Equal(t, int64(2), fields["transactions"].Int64())
+	require.Equal(t, int64(2), fields["executions"].Int64())
+	require.Equal(t, int64(1), fields["commits"].Int64())
+	require.Equal(t, int64(1), fields["rollbacks"].Int64())
+	require.Equal(t, int64(1), fields["errors"].Int64())
+}
+
+func TestOperationRecordsRowFailure(t *testing.T) {
+	writer := test.NewPGWriterWithoutExporters(t)
+	log, capture := test.NewCaptureLogger()
+	ctx, job := log.Start(test.WithUnsampledRemoteParent(t.Context()), "read")
+
+	rows, err := writer.QueryContext(ctx, "SELECT 1 / n FROM generate_series(1, 0, -1) AS n")
+	require.NoError(t, err)
+	defer rows.Close()
+	require.True(t, rows.Next())
+	require.False(t, rows.Next())
+	require.Error(t, rows.Err())
+	job.End()
+
+	fields := capture.RequireSingleRecord(t).Group("sql")
+	require.Equal(t, int64(1), fields["queries"].Int64())
+	require.Equal(t, int64(1), fields["errors"].Int64())
+}
+
 func TestOpenUnknownDriver(t *testing.T) {
 	db, err := sql.Open("go-service-missing-driver", "benchmark")
 
@@ -52,7 +96,7 @@ func TestRegisterMakesDriverAvailable(t *testing.T) {
 		require.NoError(t, db.Close())
 	})
 
-	test.RequireSQLQueryRows(t, db, "SELECT registered")
+	test.RequireSQLQueryRows(t, t.Context(), db, "SELECT registered")
 	require.NotEmpty(t, exporter.Spans())
 
 	require.ErrorIs(t, sql.Register(name, test.BenchmarkSQLDriver{}), runtime.ErrRecovered)
@@ -64,5 +108,5 @@ func TestOpenWithConnector(t *testing.T) {
 		require.NoError(t, db.Close())
 	})
 
-	test.RequireSQLQueryRows(t, db, "SELECT connector")
+	test.RequireSQLQueryRows(t, t.Context(), db, "SELECT connector")
 }

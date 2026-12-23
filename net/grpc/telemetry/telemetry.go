@@ -33,14 +33,13 @@ func NewServerHandler(opts ...otelgrpc.Option) stats.Handler {
 // The default providers skip recording RPCs whose contexts exclude telemetry.
 // An explicit tracer or meter provider controls filtering for its own signal.
 //
-// This function delegates to [otelgrpc.NewClientHandler]. For the exact semantics
-// and supported [otelgrpc.Option] values, consult the upstream otelgrpc
-// documentation for the version you vend.
+// The handler retains the first client span from [otelgrpc.NewClientHandler]
+// for standalone operation logs that have no incoming trace.
 func NewClientHandler(opts ...otelgrpc.Option) stats.Handler {
 	options := make([]otelgrpc.Option, 0, len(opts)+2)
 	options = append(options,
 		otelgrpc.WithTracerProvider(telemetry.NewRequestTracerProvider(tracer.GetProvider())),
 		otelgrpc.WithMeterProvider(telemetry.NewRequestMeterProvider(metrics.GetMeterProvider())),
 	)
-	return otelgrpc.NewClientHandler(append(options, opts...)...)
+	return telemetry.GRPCClientHandler{Handler: otelgrpc.NewClientHandler(append(options, opts...)...)}
 }

@@ -8,7 +8,7 @@ Postgres config embeds common pool + DSN config (`database/sql/config.Config`), 
 
 `module.Server` and `module.Client` both include `sql.Module`, which currently wires PostgreSQL support via `database/sql/pg.Module`.
 
-Enablement is presence-based: a nil `sql` block or a nil `sql.pg` block disables SQL wiring. When enabled, the pgx stdlib driver is registered under the name `pg`, and reader/writer DSNs are resolved using the source-string rules described in [Source strings](../README.md#-source-strings-secrets-dsns-paths). Enabled PostgreSQL config must provide at least one non-empty `reader.dsns[].source` or `writer.dsns[].source`. Driver instrumentation is installed when tracing or metrics are enabled, OpenTelemetry `database/sql` stats metrics are registered when metrics are enabled, and the resulting pools are closed on lifecycle stop.
+Enablement is presence-based: a nil `sql` block or a nil `sql.pg` block disables SQL wiring. When enabled, the pgx stdlib driver is registered under the name `pg`, and reader/writer DSNs are resolved using the source-string rules described in [Source strings](../README.md#-source-strings-secrets-dsns-paths). Enabled PostgreSQL config must provide at least one non-empty `reader.dsns[].source` or `writer.dsns[].source`. The PostgreSQL module instruments the driver when logging, tracing or metrics are enabled. Pass the operation context to `QueryContext`, `ExecContext` and `BeginTx` to include SQL activity in the [operation summary](telemetry.md#operation-logs). Pool statistics require metrics. The pools close on lifecycle stop.
 
 When migrating an existing configuration, rename `url` to `source` in each DSN
 entry. In Go, use `DSN.Source` and `DSN.Resolve`.
@@ -18,6 +18,9 @@ values written directly in a statement can appear in exported traces. Callers
 that configure SQL instrumentation directly can set `SpanOptions.DisableQuery`
 through `database/sql/telemetry.WithSpanOptions` to omit that attribute.
 Replace calls to `sqltelemetry.WrapDriver` with `sqltelemetry.InstrumentDriver` using the same arguments.
+The standard modules initialize logging before registering SQL drivers.
+If you register a driver yourself, initialize the logger first so that
+`sql.Register` or `driver.Register` includes SQL calls in operation summaries.
 When registering a driver returned by `InstrumentDriver`, `driver.Register`
 preserves those settings and returns an error if given additional options.
 With an instrumented `pg` driver, `database/sql/telemetry.Open` reuses the

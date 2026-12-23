@@ -12,7 +12,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestEscapeAndUnescape checks the distinct rules for path and query components.
 func TestEscapeAndUnescape(t *testing.T) {
 	t.Parallel()
 
@@ -41,7 +40,6 @@ func TestEscapeAndUnescape(t *testing.T) {
 	}
 }
 
-// TestJoinPathPreservesEscapedSegment checks that an escaped slash stays within one segment.
 func TestJoinPathPreservesEscapedSegment(t *testing.T) {
 	t.Parallel()
 
@@ -50,7 +48,6 @@ func TestJoinPathPreservesEscapedSegment(t *testing.T) {
 	require.Equal(t, "https://example.com/items/a%2Fb", joined)
 }
 
-// TestParseQuery checks that valid parameters survive a malformed escape.
 func TestParseQuery(t *testing.T) {
 	t.Parallel()
 
@@ -66,7 +63,6 @@ func TestParseQuery(t *testing.T) {
 	require.Equal(t, want, values)
 }
 
-// TestParseRequestURI checks request-target parsing and typed URL errors.
 func TestParseRequestURI(t *testing.T) {
 	t.Parallel()
 
@@ -84,7 +80,6 @@ func TestParseRequestURI(t *testing.T) {
 	require.ErrorIs(t, err, url.InvalidHostError("|"))
 }
 
-// TestUserinfo checks credentials constructed for a URL.
 func TestUserinfo(t *testing.T) {
 	t.Parallel()
 

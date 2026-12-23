@@ -11,6 +11,7 @@ import (
 	"github.com/alexfalkowski/go-service/v3/strings"
 	"github.com/alexfalkowski/go-service/v3/time"
 	config "github.com/alexfalkowski/go-service/v3/transport/retry"
+	"github.com/alexfalkowski/go-service/v3/transport/retry/telemetry"
 )
 
 // Policy decides whether a unary RPC is eligible for retry.
@@ -98,13 +99,21 @@ func (c *Client) UnaryInterceptor() grpc.UnaryClientInterceptor {
 		retries := retry.WithJitterPercent(config.DefaultJitterPercent, strategyBackoff)
 		retries = retry.WithMaxRetries(maxAttempts-1, retries)
 
+		observer := telemetry.FromContext(ctx)
 		var attemptIndex uint64
+
 		return retry.Do(ctx, retries, func(ctx context.Context) error {
+			observer.Attempt(attemptIndex)
+
 			err := attempt(ctx)
 			if err == nil || status.IsLocalError(err) {
 				return err
 			}
 			if !isRetryableCode(status.Code(err), codes) {
+				return err
+			}
+			if attemptIndex+1 == maxAttempts {
+				observer.Exhausted()
 				return err
 			}
 
