@@ -17,6 +17,9 @@ type MeterProvider = metric.MeterProvider
 // Meter is an alias for [metric.Meter].
 type Meter = metric.Meter
 
+// MeterOption is an alias for [metric.MeterOption].
+type MeterOption = metric.MeterOption
+
 // Registration is an alias for [metric.Registration].
 type Registration = metric.Registration
 
@@ -37,6 +40,9 @@ type InstrumentOption = metric.InstrumentOption
 
 // ObserveOption is an alias for [metric.ObserveOption].
 type ObserveOption = metric.ObserveOption
+
+// RecordOption is an alias for [metric.RecordOption].
+type RecordOption = metric.RecordOption
 
 // MeasurementOption is an alias for [metric.MeasurementOption].
 type MeasurementOption = metric.MeasurementOption
@@ -165,6 +171,11 @@ func WithDescription(description string) InstrumentOption {
 // WithAttributes attaches attributes to a measurement.
 func WithAttributes(attrs ...attributes.KeyValue) MeasurementOption {
 	return metric.WithAttributes(attrs...)
+}
+
+// RecordAttributes returns the combined attributes of a recorded measurement.
+func RecordAttributes(opts ...RecordOption) attributes.Set {
+	return metric.NewRecordConfig(opts).Attributes()
 }
 
 // NewMeter returns a Meter from provider using the service name and version.

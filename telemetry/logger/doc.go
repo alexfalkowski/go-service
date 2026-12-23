@@ -15,6 +15,17 @@
 //
 // When logging is disabled (Config is nil), NewLogger returns (nil, nil).
 //
+// # Operation logs
+//
+// HTTP and gRPC produce summaries whenever a logger is present. Middleware
+// uses [Logger.StartServerOperation] to isolate incoming requests and
+// [Logger.StartClientOperation] to join downstream calls to the current root.
+// Use [Logger.Start] for a command or job and pass its context to the work.
+// [Add], [Increment], [Duration] and [Observe] contribute to the same record
+// across goroutines. Wait for that work before calling [Operation.End] or
+// [Operation.EndWithError]. Successful summaries follow the trace's sampling
+// decision when available. Explicit log calls continue to emit immediately.
+//
 // # Kinds
 //
 // [Config.Kind] selects the handler/exporter implementation. This package typically

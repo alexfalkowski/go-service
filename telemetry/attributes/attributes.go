@@ -7,6 +7,7 @@ import (
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/sdk/resource"
 	semconv "go.opentelemetry.io/otel/semconv/v1.45.0"
+	"go.opentelemetry.io/otel/semconv/v1.45.0/dbconv"
 	"go.opentelemetry.io/otel/semconv/v1.45.0/systemconv"
 	"go.opentelemetry.io/otel/trace"
 )
@@ -67,6 +68,9 @@ type Key = attribute.Key
 //
 // Functions in this package return KeyValue-compatible values.
 type KeyValue = attribute.KeyValue
+
+// Set is an alias for [attribute.Set].
+type Set = attribute.Set
 
 // Resource aliases [resource.Resource] for callers that want to exchange
 // OpenTelemetry resources through this package without importing the SDK
@@ -131,6 +135,17 @@ var RPCSystemNameGRPC = semconv.RPCSystemNameGRPC
 // Callers typically use [DBSystemNameKey.String]("postgresql") or reuse one of the
 // predeclared attribute values such as DBSystemNamePostgreSQL.
 var DBSystemNameKey = semconv.DBSystemNameKey
+
+// DBOperationNameKey identifies the operation performed by a database client.
+const DBOperationNameKey = semconv.DBOperationNameKey
+
+// ErrorTypeKey identifies the type of error a measurement reports.
+const ErrorTypeKey = semconv.ErrorTypeKey
+
+// DBClientOperationDurationName returns the standard database operation duration metric name.
+func DBClientOperationDurationName() string {
+	return (dbconv.ClientOperationDuration{}).Name()
+}
 
 // DBClientConnectionPoolName returns a db.client.connection.pool.name attribute
 // with value name.

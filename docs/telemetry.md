@@ -74,6 +74,9 @@ multi-header B3 formats.
 
 Logging uses `log/slog`.
 
+The standard modules call `logger.NewLogger` before SQL driver registration.
+`logger.IsEnabled()` reports whether the last successful call enabled logging.
+
 Supported built-in logger kinds:
 
 - `json`
@@ -83,6 +86,173 @@ Supported built-in logger kinds:
 
 Supported logger levels are `debug`, `info`, `warn`, and `error`. When `level`
 is unset, logging defaults to `info`; unknown values fail logger construction.
+
+### Operation logs
+
+A configured logger automatically collects **one summary per HTTP request or
+gRPC call**. This works with JSON, text, tint and OTLP. Keep your existing
+`telemetry.logger` configuration. A service without a logger emits no summaries.
+
+The server owns the summary. Outbound calls made with its context contribute
+to that record. A standalone instrumented client call owns its own summary.
+A gRPC stream contributes once at its terminal status, including a failure to
+open the stream. Each service writes its own summary and can share the trace
+ID through [propagation](#propagation).
+
+#### Adopting operation logs
+
+1. Upgrade `github.com/alexfalkowski/go-service/v3` to a release containing
+   operation logs. Refresh vendored dependencies if your service uses them.
+   Services using `module.Server` with a logger already have server logging.
+2. Pass the injected `*logger.Logger` to clients you construct yourself.
+   Add `http.WithClientLogger(log)` to the options for `transport/http.NewClient`
+   or `NewRoundTripper`, and `grpc.WithClientLogger(log)` to the options for
+   `transport/grpc.NewClient`. Keep the client's existing TLS, timeout and
+   retry options. See [Sharing an HTTP client](transport.md#sharing-an-http-client).
+3. Pass `req.Context()` from HTTP or the RPC context from gRPC to downstream
+   work, including cache and SQL calls. Use methods such as `QueryContext` and
+   `ExecContext`. Starting from `context.Background()` breaks the connection
+   to the request.
+4. Replace routine progress messages with fields on the operation. Keep audit
+   records and other messages that must be emitted immediately as explicit log
+   calls. Direct `slog` and `Logger.Log` calls still produce separate records.
+5. Update dashboards that count individual outbound log records. For example,
+   sum `http.calls` to count downstream HTTP calls in the summaries you retain.
+   Use metrics for totals across all traffic when sampling is active.
+
+For example, an orders handler calls an inventory service and records its
+region. The examples use `github.com/alexfalkowski/go-service/v3/telemetry/logger`.
+The original handler writes a separate message when it selects a region.
+
+```go
+log.Log(ctx, logger.NewText("region selected"), logger.String("region", region))
+```
+
+The updated handler adds the same field to the request summary.
+
+```go
+logger.Add(ctx, logger.String("region", region))
+```
+
+Before the upgrade, the service could emit these three records. The examples
+omit timestamps and other metadata for clarity.
+
+```jsonl
+{"msg":"region selected","region":"eu"}
+{"msg":"http: get inventory.example.com/items","code":200,"duration":"3ms"}
+{"msg":"http: get /orders","code":200,"duration":"8ms"}
+```
+
+After the change, a retained request produces one record in the orders service.
+
+```json
+{
+  "msg": "http: get /orders",
+  "code": 200,
+  "duration": "8ms",
+  "region": "eu",
+  "http": {
+    "calls": 1,
+    "duration": "3ms"
+  }
+}
+```
+
+#### Jobs and commands
+
+Use `log.Start` to group work outside a server request. Pass the returned
+context to the job and wait for contributing goroutines and streams before
+ending it. A nested start joins its parent.
+
+```go
+ctx, job := log.Start(ctx, "reconcile")
+defer job.End()
+
+logger.Add(ctx, logger.String("region", region))
+err := reconcile(ctx)
+if err != nil {
+    job.EndWithError(err)
+}
+return err
+```
+
+Only the first completion writes a record. The deferred `End` handles success
+and records a panic before propagating it. An earlier `EndWithError` preserves
+the failure when the job returns an error.
+
+#### Adding fields and measuring work
+
+For a dependency without built-in instrumentation, use
+`logger.Observe(ctx, "inventory", elapsed, err)`. It increments
+`inventory.calls` and adds `elapsed` to `inventory.duration`. A non-nil error
+also increments `inventory.errors` and keeps the summary on an unsampled
+trace. The error text is omitted. Pass optional attributes after `err` to
+include diagnostic fields.
+
+The first dot in a field name separates its group from its key. Repeated
+`Add` calls replace the previous value, `Increment` counts occurrences and
+`Duration` sums elapsed time. Root fields and metadata take precedence.
+The names `time`, `level`, `msg`, `id`, `name`, `version`, `environment`,
+`trace_id` and `span_id` are reserved for the logger. Use a group such as
+`item.name` for an application field that would otherwise conflict.
+Use stable field names and keep request data in values. Each distinct key
+is retained until completion. There is no fixed field count limit.
+
+| Group | Fields contributed by go-service |
+| --- | --- |
+| `http`, `grpc` | Logical downstream `calls`, total `duration` and `errors` |
+| `sql` | `queries`, `executions`, `transactions`, `commits`, `rollbacks`, `duration` and `errors` for instrumented drivers |
+| `redis` | Command `count`, `duration` and `errors` for the Redis cache driver. The first command includes connection setup time. The handshake adds no separate command. A missing key is a cache miss |
+| `cache` | Logical `hits`, `misses`, successful `writes` and `errors` |
+| `retry` | `attempts` including the first, `count` for additional attempts and `exhausted` |
+| `breaker` | `rejected` and the number rejected while `open` |
+| `limiter` | `rejected` and the most recent `remaining` allowance |
+
+Only observed fields appear. Overlapping calls can sum to more than the
+root duration. SQL driver registration enables instrumentation for
+operation logs even when tracing and metrics are disabled. SQL text, Redis
+arguments and cache keys are omitted from these groups.
+
+A failed connection or an error reported when closing rows increments
+`sql.errors`. Connection setup and row lifetime stay outside `sql.duration`.
+
+When an HTTP handler records an error and then panics, the summary retains
+the panic in `error` and the earlier diagnostic in `request_error`.
+
+Retry, circuit breaker, rate limiter and cache code report outcomes
+automatically. Each subsystem's `telemetry` package exposes
+`FromContext(ctx)` for code implementing the same behavior. It returns a
+subsystem-specific `Observer` that contributes to the current summary or
+ignores calls when the request is excluded or has no operation. Report each
+outcome once to avoid double counting.
+
+#### Verifying summaries and sampling
+
+With the log level set to `info`, send a request to a normal application
+route that makes a downstream call. Check the logs from the calling service.
+
+| What you see | What to check |
+| --- | --- |
+| A single summary with the expected `http.calls` or `grpc.calls` | The client joined the request. A separate service can emit its own server summary. |
+| Separate client and server records in the same service | Check that the outgoing call uses the request context. Check for direct log calls and duplicate middleware. |
+| A missing client group | Check `WithClientLogger` and wait for the call or stream to finish before returning. |
+| No successful summary | Check [request exclusions](#filter-incoming-request-telemetry), log level and the sampling decision on the active trace. Health and metrics routes skip routine request logging. |
+| The job has no dependency fields | Pass the context returned by `log.Start` to each dependency and wait for all work to finish. |
+
+A successful operation follows the sampled flag of its valid OpenTelemetry
+trace. Without a valid trace it follows the logger's level. To verify the
+difference, compare a successful request on a sampled trace with one on an
+unsampled trace. Only the sampled success should appear.
+
+A standalone gRPC call without an incoming trace uses the first attempt's
+trace and sampling decision across retries. Calls inside a request or job
+follow that operation's sampling decision.
+
+Repeat the unsampled request with a failing dependency. Warnings, errors,
+recovered panics and recorded dependency failures bypass trace sampling.
+A handled dependency failure keeps the root's original level. For example,
+a successful fallback may log at `info` with `http.errors` set. The configured
+log level still applies, so a `warn` threshold hides that record.
 
 ### JSON logger
 

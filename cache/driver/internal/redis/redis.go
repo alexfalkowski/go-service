@@ -39,6 +39,7 @@ func NewDriver(lc signal.Lifecycle, fs *os.FS, cfg *config.Config, log *logger.L
 	}
 
 	client := redis.NewClient(opts)
+	telemetry.InstrumentLogging(client)
 	if tracer.IsEnabled() {
 		runtime.Must(telemetry.InstrumentTracing(client))
 	}

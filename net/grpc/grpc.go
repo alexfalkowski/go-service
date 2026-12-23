@@ -304,6 +304,11 @@ func Header(md *meta.Map) CallOption {
 	return grpc.Header(md)
 }
 
+// OnFinish registers a callback for the terminal status of a client RPC.
+func OnFinish(f func(error)) CallOption {
+	return grpc.OnFinish(f)
+}
+
 // TimeoutUnaryClientInterceptor returns a unary client interceptor that applies a per-RPC timeout.
 //
 // This forwards to [timeout.UnaryClientInterceptor] from go-grpc-middleware.

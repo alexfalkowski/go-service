@@ -9,6 +9,7 @@ import (
 	"github.com/alexfalkowski/go-service/v3/telemetry"
 	"github.com/alexfalkowski/go-service/v3/telemetry/logger"
 	"github.com/alexfalkowski/go-service/v3/time"
+	middleware "github.com/grpc-ecosystem/go-grpc-middleware/v2"
 )
 
 // NewServer constructs gRPC server logging interceptors.
@@ -45,20 +46,11 @@ func (s *Server) UnaryInterceptor() grpc.UnaryServerInterceptor {
 			return handler(ctx, req)
 		}
 
-		service, method := grpc.ParseServiceMethod(info.FullMethod)
+		ctx = s.log.StartServerOperation(ctx)
 		start := time.Now()
 		resp, err := handler(ctx, req)
 
-		attrs := make([]logger.Attr, 0, 5)
-		attrs = append(attrs, logger.String(meta.DurationKey, time.Since(start).String()))
-		attrs = append(attrs, logger.String(meta.SystemKey, "grpc"))
-		attrs = append(attrs, logger.String(meta.ServiceKey, service))
-		attrs = append(attrs, logger.String(meta.MethodKey, method))
-
-		code := status.Code(err)
-		attrs = append(attrs, logger.String(meta.CodeKey, code.String()))
-
-		s.log.LogAttrs(ctx, CodeToLevel(code), logger.NewMessage(message(info.FullMethod), err), attrs...)
+		s.finish(ctx, info.FullMethod, time.Since(start), err)
 
 		return resp, err
 	}
@@ -88,21 +80,28 @@ func (s *Server) StreamInterceptor() grpc.StreamServerInterceptor {
 			return handler(srv, stream)
 		}
 
-		service, method := grpc.ParseServiceMethod(info.FullMethod)
+		ctx = s.log.StartServerOperation(ctx)
+		if logger.HasOperation(ctx) {
+			stream = &middleware.WrappedServerStream{ServerStream: stream, WrappedContext: ctx}
+		}
+
 		start := time.Now()
 		err := handler(srv, stream)
 
-		attrs := make([]logger.Attr, 0, 5)
-		attrs = append(attrs, logger.String(meta.DurationKey, time.Since(start).String()))
-		attrs = append(attrs, logger.String(meta.SystemKey, "grpc"))
-		attrs = append(attrs, logger.String(meta.ServiceKey, service))
-		attrs = append(attrs, logger.String(meta.MethodKey, method))
-
-		code := status.Code(err)
-		attrs = append(attrs, logger.String(meta.CodeKey, code.String()))
-
-		s.log.LogAttrs(ctx, CodeToLevel(code), logger.NewMessage(message(info.FullMethod), err), attrs...)
+		s.finish(ctx, info.FullMethod, time.Since(start), err)
 
 		return err
 	}
+}
+
+func (s *Server) finish(ctx context.Context, fullMethod string, elapsed time.Duration, err error) {
+	service, method := grpc.ParseServiceMethod(fullMethod)
+	code := status.Code(err)
+
+	s.log.LogOutcome(ctx, CodeToLevel(code), logger.NewMessage(message(fullMethod), err),
+		logger.String(meta.DurationKey, elapsed.String()),
+		logger.String(meta.SystemKey, "grpc"),
+		logger.String(meta.ServiceKey, service),
+		logger.String(meta.MethodKey, method),
+		logger.String(meta.CodeKey, code.String()))
 }

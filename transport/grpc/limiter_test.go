@@ -184,8 +184,10 @@ func TestClientLimiterStreamRecvRejected(t *testing.T) {
 		require.NoError(t, conn.Close())
 	})
 
+	log, capture := test.NewCaptureLogger()
+	ctx, job := log.Start(t.Context(), "caller")
 	client := v1.NewGreeterServiceClient(conn)
-	stream, err := client.SayStreamHello(t.Context())
+	stream, err := client.SayStreamHello(ctx)
 	require.NoError(t, err)
 	require.NoError(t, stream.Send(&v1.SayStreamHelloRequest{Name: "test"}))
 
@@ -194,6 +196,11 @@ func TestClientLimiterStreamRecvRejected(t *testing.T) {
 	require.True(t, status.IsLocalError(err))
 	require.Equal(t, codes.ResourceExhausted, status.Code(err))
 	require.ErrorIs(t, stream.Context().Err(), context.Canceled)
+
+	job.End()
+	fields := capture.RequireSingleRecord(t).Group("grpc")
+	require.Equal(t, int64(1), fields["calls"].Int64())
+	require.Equal(t, int64(1), fields["errors"].Int64())
 }
 
 func TestClientLimiterStreamSendRejected(t *testing.T) {

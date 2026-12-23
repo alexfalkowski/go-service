@@ -212,6 +212,8 @@ func TestTakeDecisionIncludesRateLimitHeaders(t *testing.T) {
 	}()
 
 	ctx := meta.WithAttributes(t.Context(), meta.WithUserAgent(meta.String("test-agent")))
+	log, capture := test.NewCaptureLogger()
+	ctx, job := log.Start(ctx, "request")
 	decision, err := limiter.TakeDecision(ctx)
 
 	require.NoError(t, err)
@@ -219,6 +221,11 @@ func TestTakeDecisionIncludesRateLimitHeaders(t *testing.T) {
 	require.Equal(t, `"default";r=1;t=2`, decision.Header())
 	require.Equal(t, `"default";q=2;w=2`, decision.PolicyHeader())
 	require.Equal(t, uint64(2), decision.ResetAfterSeconds())
+
+	job.End()
+	fields := capture.RequireSingleRecord(t).Group("limiter")
+	require.Equal(t, uint64(1), fields["remaining"].Uint64())
+	require.NotContains(t, fields, "rejected")
 }
 
 func TestTakeCapsActiveKeys(t *testing.T) {

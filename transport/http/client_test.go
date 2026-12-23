@@ -247,7 +247,9 @@ func TestRoundTripperRetriesThroughClientLimiter(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, clientLimiter.Close(t.Context())) })
 
 	base := &test.StatusSequenceRoundTripper{Codes: []int{http.StatusServiceUnavailable, http.StatusOK}}
+	log, capture := test.NewCaptureLogger()
 	rt, err := transporthttp.NewRoundTripper(
+		transporthttp.WithClientLogger(log),
 		transporthttp.WithClientRoundTripper(base),
 		transporthttp.WithClientLimiter(clientLimiter),
 		transporthttp.WithClientRetry(httpretry.NewConfig(test.FastRetryConfig)),
@@ -264,11 +266,19 @@ func TestRoundTripperRetriesThroughClientLimiter(t *testing.T) {
 	require.True(t, status.IsLocalError(err))
 	require.Equal(t, http.StatusTooManyRequests, status.Code(err))
 	require.Equal(t, 1, base.Calls)
+
+	record := capture.RequireSingleRecord(t)
+	require.Equal(t, int64(2), record.Group("retry")["attempts"].Int64())
+	require.Equal(t, int64(1), record.Group("retry")["count"].Int64())
+	require.Equal(t, int64(1), record.Group("limiter")["rejected"].Int64())
+	require.Equal(t, uint64(0), record.Group("limiter")["remaining"].Uint64())
 }
 
 func TestRoundTripperRetriesThroughClientBreaker(t *testing.T) {
 	base := &test.StatusSequenceRoundTripper{Codes: []int{http.StatusServiceUnavailable, http.StatusOK}}
+	log, capture := test.NewCaptureLogger()
 	rt, err := transporthttp.NewRoundTripper(
+		transporthttp.WithClientLogger(log),
 		transporthttp.WithClientRoundTripper(base),
 		transporthttp.WithClientRetry(httpretry.NewConfig(test.FastRetryConfig)),
 		transporthttp.WithClientBreaker(breaker.NewConfig(
@@ -287,6 +297,12 @@ func TestRoundTripperRetriesThroughClientBreaker(t *testing.T) {
 	require.True(t, status.IsLocalError(err))
 	require.Equal(t, http.StatusServiceUnavailable, status.Code(err))
 	require.Equal(t, 1, base.Calls)
+
+	record := capture.RequireSingleRecord(t)
+	require.Equal(t, int64(2), record.Group("retry")["attempts"].Int64())
+	require.Equal(t, int64(1), record.Group("retry")["count"].Int64())
+	require.Equal(t, int64(1), record.Group("breaker")["rejected"].Int64())
+	require.Equal(t, int64(1), record.Group("breaker")["open"].Int64())
 }
 
 type idleClosingTransport struct {

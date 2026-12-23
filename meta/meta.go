@@ -47,6 +47,9 @@ type Map map[string]string
 // metadata remains unchanged.
 type Limit bytes.Size
 
+// DefaultLimit caps each exported metadata value at 1,024 bytes unless configured otherwise.
+const DefaultLimit Limit = 1024
+
 // Bytes returns the limit as a byte count.
 func (l Limit) Bytes() int {
 	return int(l)

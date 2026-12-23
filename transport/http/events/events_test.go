@@ -1,7 +1,6 @@
 package events_test
 
 import (
-	"log/slog"
 	"net/http/httptest"
 	"testing"
 
@@ -13,9 +12,7 @@ import (
 	"github.com/alexfalkowski/go-service/v3/io"
 	"github.com/alexfalkowski/go-service/v3/net/http"
 	"github.com/alexfalkowski/go-service/v3/net/http/events"
-	"github.com/alexfalkowski/go-service/v3/runtime"
 	"github.com/alexfalkowski/go-service/v3/strings"
-	"github.com/alexfalkowski/go-service/v3/telemetry/logger"
 	"github.com/alexfalkowski/go-service/v3/time"
 	transporthttp "github.com/alexfalkowski/go-service/v3/transport/http"
 	transportevents "github.com/alexfalkowski/go-service/v3/transport/http/events"
@@ -203,17 +200,7 @@ func TestReceiveCanReportProcessingFailure(t *testing.T) {
 }
 
 func TestReceiveLogsPanickingProcessor(t *testing.T) {
-	capture := &test.CaptureHandler{}
-	original := slog.Default()
-	t.Cleanup(func() {
-		slog.SetDefault(original)
-	})
-	log, err := logger.NewLogger(logger.LoggerParams{
-		Config: &logger.Config{Kind: "json"},
-		Limit:  1024,
-	})
-	require.NoError(t, err)
-	log.Logger = slog.New(capture)
+	log, capture := test.NewCaptureLogger()
 	world := test.NewWorld(t,
 		test.WithWorldHTTP(),
 		test.WithWorldLogger(log),
@@ -233,27 +220,9 @@ func TestReceiveLogsPanickingProcessor(t *testing.T) {
 	require.Contains(t, result.Error(), "500")
 	require.NotContains(t, result.Error(), "processor exploded")
 
-	panicLogs := 0
-	for _, record := range capture.Snapshot() {
-		if record.Message != "http: panic" {
-			continue
-		}
-
-		panicLogs++
-		err, ok := record.Attrs["error"].Any().(error)
-		require.True(t, ok)
-		require.ErrorIs(t, err, runtime.ErrRecovered)
-		require.Contains(t, err.Error(), "processor exploded")
-		require.Equal(t, slog.LevelError, record.Level)
-		require.Equal(t, "http", record.Attrs["system"].String())
-		require.Equal(t, "/events", record.Attrs["http.route"].String())
-		require.Equal(t, "post", record.Attrs["http.request.method"].String())
-		require.Equal(t, int64(http.StatusInternalServerError), record.Attrs["code"].Int64())
-		require.NotEmpty(t, record.Attrs["duration"].String())
-		require.NotEmpty(t, record.Attrs["request_id"].String())
-	}
-
-	require.Equal(t, 1, panicLogs)
+	record := capture.RequireHTTPPanicLog(t, "post", "/events", "processor exploded")
+	require.Equal(t, int64(http.StatusInternalServerError), record.Attrs["code"].Int64())
+	require.NotEmpty(t, record.Attrs["duration"].String())
 }
 
 func TestReceiveBypassesTransportTokenAuth(t *testing.T) {

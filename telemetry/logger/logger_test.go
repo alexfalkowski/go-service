@@ -5,6 +5,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/alexfalkowski/go-service/v3/bytes"
 	"github.com/alexfalkowski/go-service/v3/context"
 	tls "github.com/alexfalkowski/go-service/v3/crypto/tls/config"
 	"github.com/alexfalkowski/go-service/v3/encoding/json"
@@ -13,12 +14,14 @@ import (
 	"github.com/alexfalkowski/go-service/v3/net/http"
 	"github.com/alexfalkowski/go-service/v3/os"
 	"github.com/alexfalkowski/go-service/v3/strings"
+	"github.com/alexfalkowski/go-service/v3/telemetry"
 	"github.com/alexfalkowski/go-service/v3/telemetry/header"
 	"github.com/alexfalkowski/go-service/v3/telemetry/internal/otlp"
 	"github.com/alexfalkowski/go-service/v3/telemetry/logger"
 	"github.com/alexfalkowski/go-service/v3/telemetry/tracer"
 	"github.com/alexfalkowski/go-service/v3/time"
 	"github.com/alexfalkowski/go-signal/v2/signaltest"
+	"github.com/alexfalkowski/go-sync"
 	"github.com/stretchr/testify/require"
 )
 
@@ -121,6 +124,16 @@ func TestMetaTruncatesLongValues(t *testing.T) {
 	require.Len(t, attrs, 1)
 	require.Equal(t, meta.RequestIDKey, attrs[0].Key)
 	require.Len(t, attrs[0].Value.String(), 7)
+
+	log, capture := test.NewCaptureLogger()
+	log.Log(ctx, logger.NewText("plain"))
+	_, job := log.Start(ctx, "job")
+	job.End()
+
+	require.Len(t, capture.Records, 2)
+	for _, record := range capture.Records {
+		require.Equal(t, value[:meta.DefaultLimit], record.Attrs[meta.RequestIDKey].String())
+	}
 }
 
 func TestMetaTruncatesLongValuesAtUTF8Boundary(t *testing.T) {
@@ -181,28 +194,26 @@ func TestTraceWithoutSpanReturnsNoAttrs(t *testing.T) {
 func TestTraceHandlerInjectsSpanAttributes(t *testing.T) {
 	test.EnableIsolatedSpanExporter(t)
 
-	capture := &test.CaptureHandler{}
-	log := slog.New(logger.NewTraceHandler(capture))
+	log, capture := test.NewCaptureLogger()
 
 	ctx, span := tracer.GetProvider().Tracer(test.Name.String()).Start(t.Context(), "request")
 	defer span.End()
 
 	log.InfoContext(ctx, "message")
 
-	require.Len(t, capture.Records, 1)
-	require.Equal(t, span.SpanContext().TraceID().String(), capture.Records[0].Attrs["trace_id"].String())
-	require.Equal(t, span.SpanContext().SpanID().String(), capture.Records[0].Attrs["span_id"].String())
+	record := capture.RequireSingleRecord(t)
+	require.Equal(t, span.SpanContext().TraceID().String(), record.Attrs["trace_id"].String())
+	require.Equal(t, span.SpanContext().SpanID().String(), record.Attrs["span_id"].String())
 }
 
 func TestTraceHandlerWithoutSpanLeavesRecordUnchanged(t *testing.T) {
-	capture := &test.CaptureHandler{}
-	log := slog.New(logger.NewTraceHandler(capture))
+	log, capture := test.NewCaptureLogger()
 
 	log.InfoContext(t.Context(), "message")
 
-	require.Len(t, capture.Records, 1)
-	require.NotContains(t, capture.Records[0].Attrs, "trace_id")
-	require.NotContains(t, capture.Records[0].Attrs, "span_id")
+	record := capture.RequireSingleRecord(t)
+	require.NotContains(t, record.Attrs, "trace_id")
+	require.NotContains(t, record.Attrs, "span_id")
 }
 
 func TestStdoutLoggerLogsUnderSpan(t *testing.T) {
@@ -247,48 +258,41 @@ func TestRejectsInvalidLogger(t *testing.T) {
 }
 
 func TestNewLoggerDisablesLoggingWhenUnconfigured(t *testing.T) {
-	original := slog.Default()
-	t.Cleanup(func() {
-		slog.SetDefault(original)
-	})
-	replacement := slog.New(&test.CaptureHandler{})
-	slog.SetDefault(replacement)
+	configured, err := test.NewLogger(signaltest.NewLifecycle(t), test.NewJSONLoggerConfig())
+	require.NoError(t, err)
+	require.True(t, logger.IsEnabled())
 
 	log, err := logger.NewLogger(logger.LoggerParams{})
 
 	require.NoError(t, err)
 	require.Nil(t, log)
-	require.Same(t, replacement, slog.Default())
+	require.False(t, logger.IsEnabled())
+	require.Same(t, configured.GetLogger(), slog.Default())
 }
 
 func TestLogAddsMetadataAndError(t *testing.T) {
-	handler := &test.CaptureHandler{}
 	original := slog.Default()
-	t.Cleanup(func() {
-		slog.SetDefault(original)
-	})
-	log, err := logger.NewLogger(logger.LoggerParams{
-		Config: &logger.Config{Kind: "json"},
-		Limit:  1024,
-	})
-	require.NoError(t, err)
-	log.Logger = slog.New(handler)
+	enabled := logger.IsEnabled()
+	log, capture := test.NewCaptureLogger()
+	require.Same(t, original, slog.Default())
+	require.Equal(t, enabled, logger.IsEnabled())
+
 	ctx := meta.WithAttributes(t.Context(), meta.WithRequestID(meta.String("request-id")))
 
 	log.Log(ctx, logger.NewText("plain"), logger.String("component", "test"))
 	log.LogAttrs(ctx, logger.LevelWarn, logger.NewMessage("failed", context.Canceled), logger.String("component", "test"))
 
-	require.Len(t, handler.Records, 2)
-	require.Equal(t, slog.LevelInfo, handler.Records[0].Level)
-	require.Equal(t, "plain", handler.Records[0].Message)
-	require.Equal(t, "test", handler.Records[0].Attrs["component"].String())
-	require.Equal(t, "request-id", handler.Records[0].Attrs[meta.RequestIDKey].String())
+	require.Len(t, capture.Records, 2)
+	require.Equal(t, slog.LevelInfo, capture.Records[0].Level)
+	require.Equal(t, "plain", capture.Records[0].Message)
+	require.Equal(t, "test", capture.Records[0].Attrs["component"].String())
+	require.Equal(t, "request-id", capture.Records[0].Attrs[meta.RequestIDKey].String())
 
-	require.Equal(t, slog.LevelWarn, handler.Records[1].Level)
-	require.Equal(t, "failed", handler.Records[1].Message)
-	require.Equal(t, "test", handler.Records[1].Attrs["component"].String())
-	require.Equal(t, "request-id", handler.Records[1].Attrs[meta.RequestIDKey].String())
-	require.Equal(t, context.Canceled, handler.Records[1].Attrs["error"].Any())
+	require.Equal(t, slog.LevelWarn, capture.Records[1].Level)
+	require.Equal(t, "failed", capture.Records[1].Message)
+	require.Equal(t, "test", capture.Records[1].Attrs["component"].String())
+	require.Equal(t, "request-id", capture.Records[1].Attrs[meta.RequestIDKey].String())
+	require.Equal(t, context.Canceled, capture.Records[1].Attrs["error"].Any())
 }
 
 func TestNewLoggerRejectsInvalidLevel(t *testing.T) {
@@ -481,4 +485,144 @@ func TestOTLPLoggerUsesConfiguredLevel(t *testing.T) {
 	require.NotPanics(t, func() {
 		child.ErrorContext(ctx, "exported")
 	})
+}
+
+func TestOperationCollectsConcurrentWorkOnce(t *testing.T) {
+	log, capture := test.NewCaptureLogger()
+	ctx, root := log.Start(t.Context(), "root")
+	child, nested := log.Start(ctx, "child")
+	logger.Add(child, logger.String("job", "old"), logger.String("job", "new"), logger.String("duration", "bad"))
+	nested.End()
+	require.Empty(t, capture.Records)
+
+	var group sync.WaitGroup
+	for range 100 {
+		group.Go(func() {
+			logger.Increment(child, "items.count")
+			logger.Duration(child, "items.duration", time.Millisecond)
+			logger.Observe(child, "items.fetch", time.Millisecond, nil)
+		})
+	}
+	group.Wait()
+	root.End()
+	logger.Increment(child, "items.count")
+	root.EndWithError(context.Canceled)
+
+	record := capture.RequireSingleRecord(t)
+	require.Equal(t, "root", record.Message)
+	require.Equal(t, "new", record.Attrs["job"].String())
+	require.NotEqual(t, "bad", record.Attrs["duration"].String())
+	items := record.Group("items")
+	require.Equal(t, int64(100), items["count"].Int64())
+	require.Equal(t, "100ms", items["duration"].String())
+	require.Equal(t, int64(100), items["fetch.calls"].Int64())
+	require.Equal(t, "100ms", items["fetch.duration"].String())
+}
+
+func TestOperationPreservesRootFields(t *testing.T) {
+	var logs bytes.Buffer
+	handler := logger.NewTraceHandler(slog.NewJSONHandler(&logs, nil))
+	log := &logger.Logger{Logger: slog.New(handler).With("id", "instance", "name", "orders", "version", "v1", "environment", "test")}
+	ctx := test.WithUnsampledRemoteParent(t.Context())
+	ctx, job := log.Start(ctx, "reconcile")
+
+	logger.Add(ctx, logger.String("time", "later"), logger.String("level", "info"), logger.String("msg", "step"),
+		logger.String("id", "other"), logger.String("name", "item"), logger.String("version", "v2"),
+		logger.String("environment", "prod"), logger.String("trace_id", "other"), logger.String("span_id", "other"))
+	logger.Increment(ctx, "level.count")
+	logger.Increment(ctx, "id.count")
+	logger.Increment(ctx, "trace_id.count")
+	logger.Add(ctx, logger.String("item.label", "book"))
+	job.EndWithError(context.Canceled)
+
+	record := logs.String()
+	for _, key := range []string{"time", "level", "msg", "id", "name", "version", "environment", "trace_id", "span_id"} {
+		require.Equal(t, 1, strings.Count(record, `"`+key+`":`), "root key %s", key)
+	}
+	require.Contains(t, record, `"level":"ERROR"`)
+	require.Contains(t, record, `"msg":"reconcile"`)
+	require.Contains(t, record, `"item":{"label":"book"}`)
+}
+
+func TestUnsampledSuccessSkipsSummaryAndKeepsExplicitLogs(t *testing.T) {
+	log, capture := test.NewCaptureLogger()
+	ctx, job := log.Start(test.WithUnsampledRemoteParent(t.Context()), "dropped")
+
+	logger.Observe(ctx, "upstream", time.Second, nil, logger.String("result", "ok"))
+	log.Log(ctx, logger.NewText("audit"))
+	job.End()
+
+	require.Equal(t, "audit", capture.RequireSingleRecord(t).Message)
+}
+
+func TestUnsampledOperationLogsFailure(t *testing.T) {
+	log, capture := test.NewCaptureLogger()
+	_, job := log.Start(test.WithUnsampledRemoteParent(t.Context()), "failed")
+
+	job.EndWithError(context.Canceled)
+
+	record := capture.RequireSingleRecord(t)
+	require.Equal(t, logger.LevelError, record.Level)
+	require.Equal(t, context.Canceled.Error(), record.Attrs["error"].String())
+}
+
+func TestUnsampledOperationLogsFailedCallAfterSuccessfulFallback(t *testing.T) {
+	log, capture := test.NewCaptureLogger()
+	ctx, job := log.Start(test.WithUnsampledRemoteParent(t.Context()), "fallback")
+
+	logger.Observe(ctx, "upstream", time.Second, context.DeadlineExceeded)
+	logger.Observe(ctx, "upstream", time.Second, nil, logger.String("fallback", "replica"))
+	job.End()
+
+	record := capture.RequireSingleRecord(t)
+	upstream := record.Group("upstream")
+	require.Equal(t, int64(1), upstream["errors"].Int64())
+	require.Equal(t, int64(2), upstream["calls"].Int64())
+	require.Equal(t, "2s", upstream["duration"].String())
+	require.Equal(t, "replica", upstream["fallback"].String())
+	require.NotContains(t, upstream, "error")
+	require.NotContains(t, record.Attrs, "error")
+}
+
+func TestSampledOperationLogsSuccessWithTraceID(t *testing.T) {
+	log, capture := test.NewCaptureLogger()
+	ctx := test.WithSampledRemoteParent(t.Context())
+	_, job := log.Start(ctx, "sampled")
+
+	job.End()
+
+	record := capture.RequireSingleRecord(t)
+	require.Equal(t, "sampled", record.Message)
+	require.Equal(t, tracer.SpanContextFromContext(ctx).TraceID().String(), record.Attrs["trace_id"].String())
+}
+
+func TestOperationExclusions(t *testing.T) {
+	log, capture := test.NewCaptureLogger()
+	server := log.StartServerOperation(t.Context())
+	client := log.StartClientOperation(server)
+	logger.Increment(client, "visible")
+
+	excluded := telemetry.WithRequestExcluded(client)
+	require.False(t, logger.HasOperation(log.StartServerOperation(excluded)))
+	require.False(t, logger.HasOperation(log.StartClientOperation(excluded)))
+	logger.Increment(excluded, "hidden")
+	_, skipped := log.Start(excluded, "skipped")
+	skipped.End()
+
+	log.LogOutcome(server, logger.LevelInfo, logger.NewText("request"))
+	record := capture.RequireSingleRecord(t)
+	require.Equal(t, int64(1), record.Attrs["visible"].Int64())
+	require.NotContains(t, record.Attrs, "hidden")
+}
+
+func TestOperationPreservesPanic(t *testing.T) {
+	log, capture := test.NewCaptureLogger()
+	require.PanicsWithValue(t, "boom", func() {
+		_, job := log.Start(t.Context(), "job")
+		defer job.End()
+		panic("boom")
+	})
+	record := capture.RequireSingleRecord(t)
+	require.Equal(t, logger.LevelError, record.Level)
+	require.Contains(t, record.Attrs["error"].String(), "boom")
 }

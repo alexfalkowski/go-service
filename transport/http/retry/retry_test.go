@@ -415,12 +415,19 @@ func TestRoundTripperReturnsLastRetryableResponseWhenExhausted(t *testing.T) {
 	rt := &test.StatusSequenceRoundTripper{Codes: []int{http.StatusTooManyRequests, http.StatusTooManyRequests}}
 	retrying := retry.NewRoundTripper(test.NewHTTPRetryConfig(2, time.Millisecond), rt)
 
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://example.com", http.NoBody)
+	log, capture := test.NewCaptureLogger()
+	ctx, job := log.Start(t.Context(), "read")
+	req := httptest.NewRequestWithContext(ctx, http.MethodGet, "http://example.com", http.NoBody)
 
 	res, err := retrying.RoundTrip(req)
 	require.NoError(t, err)
 	require.Equal(t, http.StatusTooManyRequests, res.StatusCode)
 	require.Equal(t, 2, rt.Calls)
+	job.EndWithError(err)
+	fields := capture.RequireSingleRecord(t).Group("retry")
+	require.Equal(t, int64(2), fields["attempts"].Int64())
+	require.Equal(t, int64(1), fields["count"].Int64())
+	require.Equal(t, int64(1), fields["exhausted"].Int64())
 }
 
 func TestRoundTripperReturnsFinalRetryableResponseWhenExhausted(t *testing.T) {

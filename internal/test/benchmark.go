@@ -3,6 +3,7 @@ package test
 import (
 	"testing"
 
+	"github.com/alexfalkowski/go-service/v3/telemetry/logger"
 	"github.com/alexfalkowski/go-service/v3/telemetry/metrics"
 	"github.com/alexfalkowski/go-service/v3/telemetry/tracer"
 	"github.com/alexfalkowski/go-signal/v2/signaltest"
@@ -13,8 +14,18 @@ import (
 func ResetTelemetry(tb testing.TB) {
 	tb.Helper()
 
+	_, err := logger.NewLogger(logger.LoggerParams{})
+	require.NoError(tb, err)
 	require.NoError(tb, tracer.Register(tracer.TracerParams{Lifecycle: signaltest.NewLifecycle(tb)}))
 	metrics.NewMeterProvider(metrics.MeterProviderParams{Lifecycle: signaltest.NewLifecycle(tb)})
+}
+
+// IsolateTelemetry resets process-wide telemetry before and after the test.
+func IsolateTelemetry(tb testing.TB) {
+	tb.Helper()
+
+	ResetTelemetry(tb)
+	tb.Cleanup(func() { ResetTelemetry(tb) })
 }
 
 // EnableMetrics installs the shared test meter provider.

@@ -1,10 +1,11 @@
-// Package telemetry exposes selected Redis OpenTelemetry helpers through the
-// go-service cache import tree.
+// Package telemetry reports cache outcomes and instruments Redis clients.
 //
-// This package is the cache-side wrapper boundary for Redis OpenTelemetry
-// instrumentation. It keeps cache code on a go-service import path while
-// preserving the behavior of the upstream [github.com/redis/go-redis/extra/redisotel/v9] helpers used to instrument
-// Redis clients for tracing and metrics.
+// [FromContext] returns the [Observer] for logical cache reads, fills and
+// writes. The cache reports these automatically for every driver.
+//
+// [InstrumentLogging] adds Redis command totals to the current operation log.
+// [InstrumentTracing] and [InstrumentMetrics] use the upstream
+// [github.com/redis/go-redis/extra/redisotel/v9] helpers for OpenTelemetry.
 //
 // Use this package when instrumenting [github.com/redis/go-redis/v9] clients that back the go-service
 // cache subsystem. Higher-level cache code should generally prefer

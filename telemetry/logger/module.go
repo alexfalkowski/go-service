@@ -15,4 +15,8 @@ import "github.com/alexfalkowski/go-signal/v2"
 var Module = signal.Module(
 	signal.Constructor(NewLogger),
 	signal.Constructor(convertLogger),
+	signal.BeforeRegister(registerLogger),
 )
+
+// registerLogger forces [NewLogger] to run before drivers check [IsEnabled].
+func registerLogger(_ *Logger) {}

@@ -8,6 +8,7 @@ import (
 	"github.com/alexfalkowski/go-service/v3/bytes"
 	"github.com/alexfalkowski/go-service/v3/internal/test"
 	v1 "github.com/alexfalkowski/go-service/v3/internal/test/greet/v1"
+	"github.com/alexfalkowski/go-service/v3/io"
 	"github.com/alexfalkowski/go-service/v3/net/grpc"
 	"github.com/alexfalkowski/go-service/v3/net/grpc/codes"
 	"github.com/alexfalkowski/go-service/v3/net/grpc/meta"
@@ -78,7 +79,8 @@ func TestGRPCUnaryServesSecureRequest(t *testing.T) {
 }
 
 func TestGRPCStreamSendsAndReceivesMessages(t *testing.T) {
-	world := test.NewStartedWorld(t, test.WithWorldTelemetry("otlp"), test.WithWorldGRPC())
+	log, capture := test.NewCaptureLogger()
+	world := test.NewStartedWorld(t, test.WithWorldTelemetry("otlp"), test.WithWorldGRPC(), test.WithWorldLogger(log))
 
 	ctx := meta.WithAttributes(t.Context(), test.WithTest(meta.Redacted("test")))
 
@@ -92,12 +94,21 @@ func TestGRPCStreamSendsAndReceivesMessages(t *testing.T) {
 	ctx, cancel := test.Timeout(ctx)
 	defer cancel()
 
+	ctx, job := log.Start(ctx, "caller")
 	stream, err := client.SayStreamHello(ctx)
 	require.NoError(t, err)
 
 	resp, err := test.SendStreamHello(t, stream, "test")
 	require.NoError(t, err)
 	require.Equal(t, "Hello test", resp.GetMessage())
+	_, err = stream.Recv()
+	require.ErrorIs(t, err, io.EOF)
+	job.End()
+
+	fields := capture.RequireRecordWithMessage(t, "caller").Group("grpc")
+	require.Len(t, fields, 2)
+	require.Equal(t, int64(1), fields["calls"].Int64())
+	require.Contains(t, fields, "duration")
 }
 
 func TestServerRecoversUnaryPanic(t *testing.T) {

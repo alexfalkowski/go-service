@@ -34,7 +34,7 @@ func TestOpenRecordsQueryTextByDefault(t *testing.T) {
 		require.NoError(t, db.Close())
 	})
 
-	test.RequireSQLQueryRows(t, db, query)
+	test.RequireSQLQueryRows(t, t.Context(), db, query)
 
 	spans := exporter.Spans()
 	requireSingleQuerySpan(t, spans)
@@ -69,7 +69,7 @@ func TestRegisterPreservesInstrumentDriverOptions(t *testing.T) {
 			require.Nil(t, stmt)
 			require.Empty(t, exporter.Spans(), "excluded calls should skip SQL spans")
 
-			test.RequireSQLQueryRows(t, db, query)
+			test.RequireSQLQueryRows(t, t.Context(), db, query)
 
 			spans := exporter.Spans()
 			requireSingleQuerySpan(t, spans)
@@ -91,7 +91,7 @@ func TestWithSpanOptionsCanDisableQueryText(t *testing.T) {
 		require.NoError(t, db.Close())
 	})
 
-	test.RequireSQLQueryRows(t, db, query)
+	test.RequireSQLQueryRows(t, t.Context(), db, query)
 
 	spans := exporter.Spans()
 	require.NotEmpty(t, spans)
@@ -189,13 +189,18 @@ func TestOpenAppliesMeasurementOptions(t *testing.T) {
 				require.NoError(t, db.Close())
 			})
 
-			stmt, err := db.PrepareContext(telemetry.WithRequestExcluded(t.Context()), "SELECT 1")
+			log, capture := test.NewCaptureLogger()
+			ctx, job := log.Start(t.Context(), "prepare")
+			stmt, err := db.PrepareContext(telemetry.WithRequestExcluded(ctx), "SELECT 1")
 			require.ErrorIs(t, err, driver.ErrSkip)
 			require.Nil(t, stmt)
 
-			stmt, err = db.PrepareContext(t.Context(), "SELECT 1")
+			stmt, err = db.PrepareContext(ctx, "SELECT 1")
 			require.ErrorIs(t, err, driver.ErrSkip)
 			require.Nil(t, stmt)
+			job.End()
+			record := capture.RequireSingleRecord(t)
+			require.NotContains(t, record.Attrs, "sql", "preparing a statement does not execute it")
 
 			var result metrics.ResourceMetrics
 			require.NoError(t, reader.Collect(t.Context(), &result))
@@ -245,4 +250,41 @@ func requireSingleQuerySpan(t *testing.T, spans []tracer.ReadOnlySpan) {
 		}
 	}
 	require.Equal(t, 1, queries, "a registered driver should record each query once")
+}
+
+func TestOperationCountsQueriesWithoutExporters(t *testing.T) {
+	log, capture := test.NewCaptureLogger()
+	ctx, job := log.Start(t.Context(), "lookup")
+	name := test.RegisterBenchmarkSQLDriver(t, "test-sql-operation-")
+	db, err := sqltelemetry.Open(name, "benchmark",
+		sqltelemetry.WithMeterProvider(metrics.NewNoopMeterProvider()),
+		sqltelemetry.WithTracerProvider(tracer.NewNoopProvider()))
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+
+	const query = "SELECT 'sensitive'"
+	test.RequireSQLQueryRows(t, ctx, db, query)
+	test.RequireSQLQueryRows(t, ctx, db, query)
+	test.RequireSQLQueryRows(t, telemetry.WithRequestExcluded(ctx), db, query)
+	job.End()
+	sql := capture.RequireSingleRecord(t).Group("sql")
+	require.Equal(t, int64(2), sql["queries"].Int64())
+	require.Contains(t, sql, "duration")
+	require.Len(t, sql, 2)
+}
+
+func TestOperationRecordsConnectionFailure(t *testing.T) {
+	db, err := sqltelemetry.Open("pgx/v5", "host="+t.TempDir())
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+
+	log, capture := test.NewCaptureLogger()
+	ctx, job := log.Start(test.WithUnsampledRemoteParent(t.Context()), "connect")
+	_, err = db.QueryContext(ctx, "SELECT 1")
+	require.Error(t, err)
+	job.End()
+
+	fields := capture.RequireSingleRecord(t).Group("sql")
+	require.Equal(t, int64(1), fields["errors"].Int64())
+	require.Len(t, fields, 1)
 }

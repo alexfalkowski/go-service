@@ -1,6 +1,7 @@
 package logger
 
 import (
+	"cmp"
 	"log/slog"
 
 	"github.com/alexfalkowski/go-service/v3/context"
@@ -24,4 +25,10 @@ func Meta(ctx context.Context, limit meta.Limit) []slog.Attr {
 	}
 
 	return fields
+}
+
+func (l *Logger) appendAttrs(ctx context.Context, msg Message, attrs []Attr) []Attr {
+	limit := cmp.Or(l.limit, meta.DefaultLimit)
+	attrs = append(attrs, Meta(ctx, limit)...)
+	return append(attrs, Error(msg.Error))
 }

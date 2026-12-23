@@ -22,6 +22,7 @@ import (
 	"github.com/alexfalkowski/go-service/v3/os"
 	"github.com/alexfalkowski/go-service/v3/ptr"
 	"github.com/alexfalkowski/go-service/v3/strings"
+	"github.com/alexfalkowski/go-service/v3/telemetry"
 	"github.com/alexfalkowski/go-service/v3/telemetry/logger"
 	"github.com/alexfalkowski/go-service/v3/time"
 	"github.com/alexfalkowski/go-signal/v2"
@@ -41,65 +42,96 @@ func TestCacheRoundTripsSupportedFormats(t *testing.T) {
 func TestGenericCachePersistsAndGetsValue(t *testing.T) {
 	cfg := test.NewCacheConfig("ttlcache", "snappy", "json", "redis")
 	world := test.NewStartedWorld(t, test.WithWorldCacheConfig(cfg), test.WithWorldRegisterCache())
+	log, capture := test.NewCaptureLogger()
+	ctx, job := log.Start(t.Context(), "round trip")
 
-	require.NoError(t, cache.Persist(t.Context(), "test", new("hello?"), time.Minute))
+	require.NoError(t, cache.Persist(ctx, "test", new("hello?"), time.Minute))
 
-	value, ok, err := cache.Get[string](t.Context(), "test")
+	value, ok, err := cache.Get[string](ctx, "test")
 	require.NoError(t, err)
 	require.True(t, ok)
 	require.Equal(t, "hello?", *value)
 
-	require.NoError(t, world.Remove(t.Context(), "test"))
+	require.NoError(t, world.Remove(ctx, "test"))
+	require.NoError(t, world.Flush(ctx))
+	job.End()
+
+	fields := capture.RequireSingleRecord(t).Group("cache")
+	require.Equal(t, int64(1), fields["hits"].Int64())
+	require.Equal(t, int64(3), fields["writes"].Int64(), "persist, remove and flush each count once")
+	require.NotContains(t, fields, "errors")
+}
+
+func TestCanceledCacheWritesReportErrors(t *testing.T) {
+	cfg := test.NewCacheConfig("ttlcache", "none", "json", "redis")
+	world := test.NewStartedWorld(t, test.WithWorldCacheConfig(cfg))
+	log, capture := test.NewCaptureLogger()
+	ctx, job := log.Start(t.Context(), "cancel")
+	ctx, cancel := context.WithCancel(ctx)
+	cancel()
+
+	require.ErrorIs(t, world.Persist(ctx, "test", new("value"), time.Minute), context.Canceled)
+	require.ErrorIs(t, world.Remove(ctx, "test"), context.Canceled)
+	require.ErrorIs(t, world.Flush(ctx), context.Canceled)
+	job.End()
+
+	fields := capture.RequireSingleRecord(t).Group("cache")
+	require.Equal(t, int64(3), fields["errors"].Int64())
+	require.NotContains(t, fields, "writes")
 }
 
 func TestGetOrPersistLoadsOnlyOnCacheMiss(t *testing.T) {
-	cfg := test.NewCacheConfig("ttlcache", "snappy", "json", "redis")
-	world := test.NewStartedWorld(t, test.WithWorldCacheConfig(cfg), test.WithWorldRegisterCache())
+	for _, kind := range []string{"ttlcache", "redis"} {
+		t.Run(kind, func(t *testing.T) {
+			cfg := test.NewCacheConfig(kind, "snappy", "json", "redis")
+			world := test.NewStartedWorld(t, test.WithWorldCacheConfig(cfg), test.WithWorldRegisterCache())
+			require.NoError(t, world.Remove(t.Context(), "test"))
 
-	calls := 0
-	fn := func() (string, error) {
-		calls++
+			calls := 0
+			load := func() (string, error) {
+				calls++
+				return "hello?", nil
+			}
 
-		return "hello?", nil
+			log, capture := test.NewCaptureLogger()
+			ctx, job := log.Start(t.Context(), "load")
+			for range 2 {
+				value, err := cache.GetOrPersist(ctx, "test", time.Minute, load)
+				require.NoError(t, err)
+				require.Equal(t, "hello?", *value)
+				require.Equal(t, 1, calls)
+			}
+			job.End()
+			require.NoError(t, world.Remove(t.Context(), "test"))
+
+			record := capture.RequireSingleRecord(t)
+			fields := record.Group("cache")
+			require.Equal(t, int64(1), fields["hits"].Int64())
+			require.Equal(t, int64(1), fields["misses"].Int64())
+			require.Equal(t, int64(1), fields["writes"].Int64())
+			if kind == "redis" {
+				commands := record.Group("redis")
+				require.Equal(t, int64(4), commands["count"].Int64())
+				require.NotContains(t, commands, "errors")
+			} else {
+				require.NotContains(t, record.Attrs, "redis")
+			}
+		})
 	}
-
-	value, err := cache.GetOrPersist(t.Context(), "test", time.Minute, fn)
-	require.NoError(t, err)
-	require.Equal(t, "hello?", *value)
-	require.Equal(t, 1, calls)
-
-	value, err = cache.GetOrPersist(t.Context(), "test", time.Minute, fn)
-	require.NoError(t, err)
-	require.Equal(t, "hello?", *value)
-	require.Equal(t, 1, calls)
-
-	require.NoError(t, world.Remove(t.Context(), "test"))
 }
 
-func TestGetOrPersistUsesRedisCache(t *testing.T) {
+func TestFirstRedisCommandExcludesConnectionSetup(t *testing.T) {
 	cfg := test.NewCacheConfig("redis", "snappy", "json", "redis")
 	world := test.NewStartedWorld(t, test.WithWorldCacheConfig(cfg), test.WithWorldRegisterCache())
-	ctx := t.Context()
-	require.NoError(t, world.Remove(ctx, "test"))
-
-	calls := 0
-	fn := func() (string, error) {
-		calls++
-
-		return "hello?", nil
-	}
-
-	value, err := cache.GetOrPersist(ctx, "test", time.Minute, fn)
-	require.NoError(t, err)
-	require.Equal(t, "hello?", *value)
-	require.Equal(t, 1, calls)
-
-	value, err = cache.GetOrPersist(ctx, "test", time.Minute, fn)
-	require.NoError(t, err)
-	require.Equal(t, "hello?", *value)
-	require.Equal(t, 1, calls)
+	log, capture := test.NewCaptureLogger()
+	ctx, job := log.Start(t.Context(), "remove")
 
 	require.NoError(t, world.Remove(ctx, "test"))
+	job.End()
+
+	commands := capture.RequireSingleRecord(t).Group("redis")
+	require.Equal(t, int64(1), commands["count"].Int64())
+	require.NotContains(t, commands, "errors")
 }
 
 func TestGetOrPersistSingleWinner(t *testing.T) {
@@ -266,17 +298,26 @@ func TestGenericGetOrPersistDisabledCache(t *testing.T) {
 func TestGetOrPersistLoaderError(t *testing.T) {
 	cfg := test.NewCacheConfig("ttlcache", "snappy", "json", "redis")
 	world := test.NewStartedWorld(t, test.WithWorldCacheConfig(cfg), test.WithWorldRegisterCache())
-	ctx := t.Context()
+
+	log, capture := test.NewCaptureLogger()
+	parent := test.WithUnsampledRemoteParent(t.Context())
+	ctx, job := log.Start(parent, "load")
 
 	_, err := cache.GetOrPersist(ctx, "test", time.Minute, func() (string, error) {
 		return strings.Empty, test.ErrFailed
 	})
 	require.ErrorIs(t, err, test.ErrFailed)
 
-	value, ok, err := cache.Get[string](ctx, "test")
+	value, ok, err := cache.Get[string](telemetry.WithRequestExcluded(ctx), "test")
 	require.NoError(t, err)
 	require.False(t, ok)
 	require.Empty(t, *value)
+
+	job.End()
+	fields := capture.RequireSingleRecord(t).Group("cache")
+	require.Equal(t, int64(1), fields["misses"].Int64())
+	require.Equal(t, int64(1), fields["errors"].Int64())
+	require.NotContains(t, fields, "writes")
 
 	require.NoError(t, world.Remove(ctx, "test"))
 }
@@ -301,22 +342,29 @@ func TestGetOrPersistPublish(t *testing.T) {
 				test.WithWorldCacheDriver(tt.driver),
 			)
 
+			log, capture := test.NewCaptureLogger()
+			ctx, job := log.Start(t.Context(), "publish")
 			value := "unchanged"
 			called := false
-			err := world.GetOrPersist(t.Context(), "test", &value, time.Minute, func() error {
+			err := world.GetOrPersist(ctx, "test", &value, time.Minute, func() error {
 				called = true
 				value = "produced"
 
 				return nil
 			})
+			job.End()
 
 			require.True(t, called)
+			fields := capture.RequireSingleRecord(t).Group("cache")
+			require.NotContains(t, fields, "writes")
 			if tt.wantErr {
 				require.Error(t, err)
+				require.Equal(t, int64(1), fields["errors"].Int64())
 
 				return
 			}
 			require.NoError(t, err)
+			require.NotContains(t, fields, "errors")
 			require.Equal(t, tt.want, value)
 		})
 	}
@@ -646,7 +694,15 @@ func TestCachePersistReportsEncodingErrors(t *testing.T) {
 	t.Run("invalid encoder", func(t *testing.T) {
 		cfg := test.NewCacheConfig("ttlcache", "snappy", "error", "redis")
 		test.NewStartedWorld(t, test.WithWorldCacheConfig(cfg), test.WithWorldRegisterCache())
-		require.Error(t, cache.Persist(t.Context(), "test", new("test"), time.Minute))
+
+		log, capture := test.NewCaptureLogger()
+		ctx, job := log.Start(t.Context(), "save")
+		require.Error(t, cache.Persist(ctx, "test", new("test"), time.Minute))
+		job.End()
+
+		fields := capture.RequireSingleRecord(t).Group("cache")
+		require.Equal(t, int64(1), fields["errors"].Int64())
+		require.NotContains(t, fields, "writes")
 	})
 
 	t.Run("read from only falls back to configured encoder", func(t *testing.T) {
@@ -681,8 +737,16 @@ func TestGetPropagatesDriverAndDecodeErrors(t *testing.T) {
 				test.WithWorldCacheDriver(tt.driver),
 			)
 
-			_, err := world.Get(t.Context(), "test", ptr.Zero[string]())
+			log, capture := test.NewCaptureLogger()
+			ctx, job := log.Start(t.Context(), "lookup")
+			_, err := world.Get(ctx, "test", ptr.Zero[string]())
 			require.Error(t, err)
+			job.End()
+
+			fields := capture.RequireSingleRecord(t).Group("cache")
+			require.Equal(t, int64(1), fields["errors"].Int64())
+			require.NotContains(t, fields, "hits")
+			require.NotContains(t, fields, "misses")
 		})
 	}
 }

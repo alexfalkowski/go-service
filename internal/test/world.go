@@ -68,6 +68,7 @@ func NewWorld(tb testing.TB, opts ...WorldOption) *World {
 	generator := uuid.NewGenerator()
 	drain := server.NewDrain()
 	os := worldOptions(opts...)
+	tracer.Sampler = os.sampler
 
 	logger, err := createLogger(lc, os)
 	require.NoError(tb, err)

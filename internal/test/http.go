@@ -2,6 +2,7 @@ package test
 
 import (
 	"fmt"
+	"log/slog"
 	"net/http/httptest"
 	"testing"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/alexfalkowski/go-service/v3/io"
 	"github.com/alexfalkowski/go-service/v3/net/http"
 	"github.com/alexfalkowski/go-service/v3/net/http/media"
+	"github.com/alexfalkowski/go-service/v3/runtime"
 	"github.com/alexfalkowski/go-service/v3/strings"
 	"github.com/alexfalkowski/go-service/v3/time"
 	"github.com/stretchr/testify/require"
@@ -426,6 +428,32 @@ func ResponseWithStatus(code int) *http.Response {
 // StatusLine formats an HTTP status line fragment for code.
 func StatusLine(code int) string {
 	return fmt.Sprintf("%d %s", code, http.StatusText(code))
+}
+
+// RequireHTTPPanicLog verifies the single request log for route and returns its captured fields.
+func (h *CaptureHandler) RequireHTTPPanicLog(tb testing.TB, method, route, message string) CapturedRecord {
+	tb.Helper()
+
+	var records []CapturedRecord
+	for _, record := range h.Snapshot() {
+		if record.Attrs["http.route"].String() == route {
+			records = append(records, record)
+		}
+	}
+
+	require.Len(tb, records, 1, "HTTP route %q", route)
+	record := records[0]
+	require.Equal(tb, "http: panic", record.Message)
+	require.Equal(tb, slog.LevelError, record.Level)
+	require.Equal(tb, "http", record.Attrs["system"].String())
+	require.Equal(tb, method, record.Attrs["http.request.method"].String())
+	require.NotEmpty(tb, record.Attrs["request_id"].String())
+
+	err, ok := record.Attrs["error"].Any().(error)
+	require.True(tb, ok)
+	require.ErrorIs(tb, err, runtime.ErrRecovered)
+	require.ErrorContains(tb, err, message)
+	return record
 }
 
 // RequireResponseBody requires the response recorder body to equal body.

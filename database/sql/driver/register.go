@@ -6,6 +6,7 @@ import (
 
 	"github.com/alexfalkowski/go-service/v3/database/sql/telemetry"
 	"github.com/alexfalkowski/go-service/v3/runtime"
+	"github.com/alexfalkowski/go-service/v3/telemetry/logger"
 	"github.com/alexfalkowski/go-service/v3/telemetry/metrics"
 	"github.com/alexfalkowski/go-service/v3/telemetry/tracer"
 )
@@ -18,7 +19,7 @@ import (
 // Telemetry:
 //   - Register preserves the options of a driver returned by [telemetry.InstrumentDriver].
 //     Passing additional options for that driver returns an error before registration.
-//   - For other drivers, Register installs instrumentation when tracing or metrics are enabled.
+//   - For other drivers, Register installs instrumentation when logging, tracing or metrics are enabled.
 //     If opts is empty, it uses name as the DB system name.
 //
 // Errors:
@@ -36,7 +37,7 @@ func Register(name string, driver Driver, opts ...telemetry.Option) (err error) 
 		if len(opts) > 0 {
 			return fmt.Errorf("sql: driver %q is already instrumented, set telemetry options when calling InstrumentDriver", name)
 		}
-	case metrics.IsEnabled() || tracer.IsEnabled():
+	case logger.IsEnabled() || metrics.IsEnabled() || tracer.IsEnabled():
 		driver = telemetry.InstrumentDriver(driver, options(name, opts)...)
 	}
 

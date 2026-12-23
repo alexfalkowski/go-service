@@ -65,7 +65,7 @@ type MetadataConfig struct {
 // A nil receiver or zero value returns the 1,024-byte default.
 func (c *MetadataConfig) GetMaxValueSize() meta.Limit {
 	if c == nil || c.MaxValueSize == 0 {
-		return meta.Limit(1024)
+		return meta.DefaultLimit
 	}
 
 	return meta.Limit(c.MaxValueSize)

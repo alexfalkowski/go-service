@@ -8,6 +8,13 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
+// InstrumentLogging adds Redis command counts, durations and errors to the
+// current operation log. It skips connection handshakes and pipelines, treats
+// missing keys as successful commands and omits command arguments.
+func InstrumentLogging(client redis.UniversalClient) {
+	client.AddHook(operationHook{})
+}
+
 // InstrumentTracing instruments a Redis client for OpenTelemetry tracing.
 //
 // This is a thin wrapper around [redisotel.InstrumentTracing] with raw command

@@ -3,6 +3,7 @@ package logger
 import (
 	"github.com/alexfalkowski/go-service/v3/context"
 	"github.com/alexfalkowski/go-service/v3/errors"
+	"github.com/alexfalkowski/go-service/v3/internal/telemetry/operation"
 	"github.com/alexfalkowski/go-service/v3/meta"
 	"github.com/alexfalkowski/go-service/v3/net/http"
 	"github.com/alexfalkowski/go-service/v3/net/http/status"
@@ -46,8 +47,8 @@ type Handler struct {
 //   - code: HTTP response status code
 //   - error: the request diagnostic error, when present
 //
-// Recovered panics are logged at error level with their original diagnostic error. If recovery writes
-// a 500 after a handler recorded an earlier error, the ordinary outcome log retains the earlier error.
+// Recovered panics are logged at error level with their original diagnostic error.
+// If the handler recorded an earlier error, the panic record includes it as request_error.
 // An aborted committed stream (see [http.ErrAbortHandler]) produces only the ordinary outcome log.
 //
 // Log level is derived from the status code:
@@ -64,6 +65,8 @@ func (h *Handler) ServeHTTP(res http.ResponseWriter, req *http.Request, next htt
 	message, attrs := serverRequestLog(req, h.routePolicy)
 	start := time.Now()
 	logOutcome := !telemetry.IsRequestExcluded(ctx)
+	ctx = h.logger.StartServerOperation(ctx)
+
 	m := snoop.Metrics{Code: http.StatusOK}
 	defer func() {
 		if value := recover(); value != nil {
@@ -74,7 +77,7 @@ func (h *Handler) ServeHTTP(res http.ResponseWriter, req *http.Request, next htt
 			// gets its ordinary outcome log line, carrying the diagnostic error finalizeStream recorded.
 			if err, ok := value.(error); ok && errors.Is(err, http.ErrAbortHandler) {
 				if logOutcome {
-					h.logOutcome(ctx, attrs, message, m)
+					h.logOutcome(ctx, attrs, message, m, status.RequestError(ctx))
 				}
 				panic(value)
 			}
@@ -83,8 +86,10 @@ func (h *Handler) ServeHTTP(res http.ResponseWriter, req *http.Request, next htt
 			panic(value)
 		}
 	}()
+
 	if !logOutcome {
 		next(res, req.WithContext(ctx))
+
 		if err := status.RequestPanic(ctx); err != nil {
 			h.logPanic(ctx, attrs, err, time.Since(start).String())
 		}
@@ -92,25 +97,45 @@ func (h *Handler) ServeHTTP(res http.ResponseWriter, req *http.Request, next htt
 		return
 	}
 
-	m.CaptureMetrics(res, func(res http.ResponseWriter) { next(res, req.WithContext(ctx)) })
-	if err := status.RequestPanic(ctx); err != nil {
-		h.logPanic(ctx, append(attrs, logger.Int(meta.CodeKey, m.Code)), err, m.Duration.String())
-		if errors.Is(status.RequestError(ctx), err) {
-			return
-		}
+	m.CaptureMetrics(res, func(res http.ResponseWriter) {
+		next(res, req.WithContext(ctx))
+	})
+
+	h.finish(ctx, attrs, message, m)
+}
+
+func (h *Handler) finish(ctx context.Context, attrs []logger.Attr, message string, m snoop.Metrics) {
+	if panicErr := status.RequestPanic(ctx); panicErr != nil {
+		code := logger.Int(meta.CodeKey, m.Code)
+		h.logPanic(ctx, append(attrs, code), panicErr, m.Duration.String())
+
+		return
 	}
 
-	h.logOutcome(ctx, attrs, message, m)
+	h.logOutcome(ctx, attrs, message, m, status.RequestError(ctx))
 }
 
 func (h *Handler) logPanic(ctx context.Context, attrs []logger.Attr, err error, duration string) {
 	attrs = append(attrs, logger.String(meta.DurationKey, duration))
-	h.logger.LogAttrs(ctx, logger.LevelError, logger.NewMessage("http: panic", err), attrs...)
+	msg := logger.NewMessage("http: panic", err)
+
+	if telemetry.IsRequestExcluded(ctx) {
+		h.logger.LogAttrs(ctx, logger.LevelError, msg, attrs...)
+		return
+	}
+
+	if requestErr := status.RequestError(ctx); requestErr != nil && !errors.Is(requestErr, err) {
+		attrs = append(attrs, logger.Any("request_error", requestErr))
+	}
+
+	h.logger.LogOutcome(ctx, logger.LevelError, msg, attrs...)
 }
 
-func (h *Handler) logOutcome(ctx context.Context, attrs []logger.Attr, message string, m snoop.Metrics) {
-	attrs = append(attrs, logger.String(meta.DurationKey, m.Duration.String()), logger.Int(meta.CodeKey, m.Code))
-	h.logger.LogAttrs(ctx, codeToLevel(m.Code), logger.NewMessage(message, status.RequestError(ctx)), attrs...)
+func (h *Handler) logOutcome(ctx context.Context, attrs []logger.Attr, message string, m snoop.Metrics, err error) {
+	attrs = append(attrs, logger.String(meta.DurationKey, m.Duration.String()))
+	attrs = append(attrs, logger.Int(meta.CodeKey, m.Code))
+
+	h.logger.LogOutcome(ctx, codeToLevel(m.Code), logger.NewMessage(message, err), attrs...)
 }
 
 // NewRoundTripper constructs HTTP client logging middleware.
@@ -129,7 +154,10 @@ type RoundTripper struct {
 // RoundTrip delegates to the underlying RoundTripper and logs the request outcome
 // unless the request context excludes telemetry.
 //
-// Logged attributes include:
+// Within an operation, the call contributes to http.calls and http.duration.
+// A transport error or status of 400 or higher also increments http.errors.
+//
+// A standalone call emits its own record with these fields.
 //   - system: "http"
 //   - http.request.method, server.address and url.path: lowercase HTTP verb, destination hostname and request path
 //   - url.template: path template supplied by the caller, when available
@@ -150,15 +178,37 @@ func (r *RoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
 		return r.RoundTripper.RoundTrip(req)
 	}
 
-	message, attrs := clientRequestLog(req)
+	parent := operation.FromContext(ctx)
+
+	var (
+		message string
+		attrs   []logger.Attr
+	)
+
+	if parent == nil {
+		ctx = r.logger.StartClientOperation(ctx)
+		if logger.HasOperation(ctx) {
+			req = req.WithContext(ctx)
+		}
+
+		message, attrs = clientRequestLog(req)
+	}
+
 	start := time.Now()
 	resp, err := r.RoundTripper.RoundTrip(req)
+	elapsed := time.Since(start)
 
-	attrs = append(attrs, logger.String(meta.DurationKey, time.Since(start).String()))
 	code := responseCode(resp, err)
-	attrs = append(attrs, logger.Int(meta.CodeKey, code))
+	if parent != nil {
+		failed := err != nil || code >= http.StatusBadRequest
+		parent.Observe("http.calls", elapsed, failed)
+	} else {
+		attrs = append(attrs, logger.String(meta.DurationKey, elapsed.String()))
+		attrs = append(attrs, logger.Int(meta.CodeKey, code))
 
-	r.logger.LogAttrs(ctx, codeToLevel(code), logger.NewMessage(message, err), attrs...)
+		r.logger.LogOutcome(ctx, codeToLevel(code), logger.NewMessage(message, err), attrs...)
+	}
+
 	return resp, err
 }
 

@@ -12,6 +12,7 @@ import (
 	"github.com/alexfalkowski/go-service/v3/slices"
 	"github.com/alexfalkowski/go-service/v3/time"
 	config "github.com/alexfalkowski/go-service/v3/transport/retry"
+	"github.com/alexfalkowski/go-service/v3/transport/retry/telemetry"
 	retryable "github.com/hashicorp/go-retryablehttp"
 )
 
@@ -160,6 +161,7 @@ func (r *RoundTripper) roundTrip(req *http.Request) (*http.Response, error, bool
 	}
 
 	attempt := &roundTripAttempt{
+		observer:    telemetry.FromContext(req.Context()),
 		backoff:     r.backoff,
 		maxRetries:  r.maxRetries,
 		statusCodes: r.statusCodes,
@@ -196,10 +198,12 @@ func (r *RoundTripper) retry(ctx context.Context, req *http.Request, attempt *ro
 }
 
 func (r *RoundTripper) attempt(ctx context.Context, req *http.Request, attempt *roundTripAttempt) (*http.Response, error, bool) {
-	attemptReq, err := request(req, ctx, attempt.attempt)
+	attemptReq, err := request(req, ctx, attempt.index)
 	if err != nil {
 		return nil, err, false
 	}
+
+	attempt.observer.Attempt(attempt.index)
 
 	res, err := r.RoundTripper.RoundTrip(attemptReq)
 	if retryErr := attempt.retry(ctx, req, res, err); retryErr != nil {
@@ -210,9 +214,10 @@ func (r *RoundTripper) attempt(ctx context.Context, req *http.Request, attempt *
 }
 
 type roundTripAttempt struct {
+	observer    telemetry.Observer
 	backoff     retry.Backoff
 	statusCodes []int
-	attempt     uint64
+	index       uint64
 	maxRetries  uint64
 }
 
@@ -226,20 +231,26 @@ func (a *roundTripAttempt) retry(ctx context.Context, req *http.Request, res *ht
 	}
 
 	retryErr = statusError(retryErr, err)
+	exhausted := a.index >= a.maxRetries
+	if exhausted {
+		a.observer.Exhausted()
+	}
+
 	if res == nil {
-		a.attempt++
+		a.index++
 		return retryErr
 	}
-	if a.attempt >= a.maxRetries {
+	if exhausted {
 		return nil
 	}
-	next, _ := a.backoff(a.attempt)
+
+	next, _ := a.backoff(a.index)
 	if retryAfterDelayExceedsBackoff(res, time.Duration(next)) {
 		return nil
 	}
 
 	discardResponse(res)
-	a.attempt++
+	a.index++
 	return retryErr
 }
 

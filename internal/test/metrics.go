@@ -9,6 +9,7 @@ import (
 	httpmetrics "github.com/alexfalkowski/go-service/v3/transport/http/telemetry/metrics"
 	"github.com/alexfalkowski/go-signal/v2"
 	"github.com/alexfalkowski/go-signal/v2/signaltest"
+	"github.com/stretchr/testify/require"
 )
 
 var errInvalid = errors.New("invalid")
@@ -148,10 +149,7 @@ func NewMeterProvider(lc signal.Lifecycle, config *metrics.Config) (metrics.Mete
 func EnableMetricsReader(tb testing.TB) metrics.Reader {
 	tb.Helper()
 
-	ResetTelemetry(tb)
-	tb.Cleanup(func() {
-		ResetTelemetry(tb)
-	})
+	IsolateTelemetry(tb)
 
 	reader := metrics.NewManualReader()
 	metrics.NewMeterProvider(metrics.MeterProviderParams{
@@ -165,6 +163,22 @@ func EnableMetricsReader(tb testing.TB) metrics.Reader {
 	})
 
 	return reader
+}
+
+// MetricNames collects the names of the metrics currently reported by reader.
+func MetricNames(tb testing.TB, reader metrics.Reader) []string {
+	tb.Helper()
+
+	var recorded metrics.ResourceMetrics
+	require.NoError(tb, reader.Collect(tb.Context(), &recorded))
+
+	var names []string
+	for _, scope := range recorded.ScopeMetrics {
+		for _, measurement := range scope.Metrics {
+			names = append(names, measurement.Name)
+		}
+	}
+	return names
 }
 
 func meter(lc signal.Lifecycle, router *http.Router, os *options) (metrics.Meter, error) {

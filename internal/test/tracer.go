@@ -56,12 +56,27 @@ func EnableSpanExporter(tb testing.TB) *SpanExporter {
 func EnableIsolatedSpanExporter(tb testing.TB) *SpanExporter {
 	tb.Helper()
 
-	ResetTelemetry(tb)
-	tb.Cleanup(func() {
-		ResetTelemetry(tb)
-	})
+	IsolateTelemetry(tb)
 
 	return EnableSpanExporter(tb)
+}
+
+// WithSampledRemoteParent returns a context with a sampled remote parent span.
+func WithSampledRemoteParent(ctx context.Context) context.Context {
+	return withRemoteParent(ctx, tracer.FlagsSampled)
+}
+
+// WithUnsampledRemoteParent returns a context with an unsampled remote parent span.
+func WithUnsampledRemoteParent(ctx context.Context) context.Context {
+	return withRemoteParent(ctx, 0)
+}
+
+func withRemoteParent(ctx context.Context, flags tracer.TraceFlags) context.Context {
+	return tracer.ContextWithRemoteSpanContext(ctx, tracer.NewSpanContext(tracer.SpanContextConfig{
+		TraceID:    tracer.TraceID{1},
+		SpanID:     tracer.SpanID{1},
+		TraceFlags: flags,
+	}))
 }
 
 // SpanExporter records exported spans for test assertions.

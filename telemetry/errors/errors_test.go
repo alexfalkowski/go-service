@@ -1,7 +1,6 @@
 package errors_test
 
 import (
-	"log/slog"
 	"testing"
 
 	"github.com/alexfalkowski/go-service/v3/context"
@@ -30,6 +29,8 @@ func TestHandleNilHandler(t *testing.T) {
 }
 
 func TestHandleLogsError(t *testing.T) {
+	capture := test.CaptureDefaultLogger(t)
+
 	file, err := os.CreateTemp(t.TempDir(), "otel-*.log")
 	require.NoError(t, err)
 
@@ -43,14 +44,8 @@ func TestHandleLogsError(t *testing.T) {
 	handler := errors.NewHandler(nil)
 	require.NotNil(t, handler)
 
-	// Replace the process-wide default logger to prove the handler writes to its
-	// own independent sink rather than slog.Default.
-	original := slog.Default()
-	capture := &test.CaptureHandler{}
-	slog.SetDefault(slog.New(capture))
-	t.Cleanup(func() { slog.SetDefault(original) })
-
 	handler.Handle(context.Canceled)
+	require.Empty(t, capture.Snapshot())
 
 	content, err := test.FS.ReadFile(file.Name())
 	require.NoError(t, err)
@@ -60,6 +55,4 @@ func TestHandleLogsError(t *testing.T) {
 	require.Equal(t, "error", record["level"])
 	require.Equal(t, "telemetry: global error", record["msg"])
 	require.Equal(t, context.Canceled.Error(), record["error"])
-
-	require.Empty(t, capture.Records)
 }

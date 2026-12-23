@@ -8,10 +8,13 @@ import (
 	"github.com/alexfalkowski/go-service/v3/database/sql"
 	"github.com/alexfalkowski/go-service/v3/database/sql/driver"
 	"github.com/alexfalkowski/go-service/v3/database/sql/pg"
+	"github.com/alexfalkowski/go-service/v3/env"
 	"github.com/alexfalkowski/go-service/v3/io"
 	"github.com/alexfalkowski/go-service/v3/meta"
+	"github.com/alexfalkowski/go-service/v3/os"
 	"github.com/alexfalkowski/go-service/v3/strings"
 	"github.com/alexfalkowski/go-service/v3/telemetry/attributes"
+	"github.com/alexfalkowski/go-service/v3/telemetry/logger"
 	"github.com/alexfalkowski/go-service/v3/telemetry/metrics"
 	"github.com/alexfalkowski/go-service/v3/telemetry/tracer"
 	"github.com/alexfalkowski/go-signal/v2"
@@ -102,11 +105,35 @@ func RegisterBenchmarkSQLDriver(tb testing.TB, prefix string) string {
 	return RegisterSQLDriver(tb, prefix, BenchmarkSQLDriver{})
 }
 
-// RequireSQLQueryRows requires query to execute successfully and closes the returned rows.
-func RequireSQLQueryRows(tb testing.TB, db *sql.DB, query string) {
+// NewPGWriterWithoutExporters registers PostgreSQL through the logger and SQL
+// modules with only JSON logging enabled. Cleanup closes the pools and resets telemetry.
+func NewPGWriterWithoutExporters(tb testing.TB) *sql.DB {
+	tb.Helper()
+	IsolateTelemetry(tb)
+
+	_, err := signal.NewApp(
+		logger.Module, sql.Module,
+		signal.Constructor(NewJSONLoggerConfig),
+		signal.Constructor(func() (*os.FS, env.ID, env.Name, env.Version, env.Environment, meta.Limit) {
+			return FS, ID, Name, Version, Environment, meta.DefaultLimit
+		}),
+	)
+	require.NoError(tb, err)
+
+	db, err := pg.Connect(FS, NewPGConfig())
+	require.NoError(tb, err)
+	tb.Cleanup(func() { require.NoError(tb, db.Destroy()) })
+
+	writer, err := db.Writer()
+	require.NoError(tb, err)
+	return writer
+}
+
+// RequireSQLQueryRows requires query to execute in ctx and closes the returned rows.
+func RequireSQLQueryRows(tb testing.TB, ctx context.Context, db *sql.DB, query string) {
 	tb.Helper()
 
-	rows, err := db.QueryContext(tb.Context(), query)
+	rows, err := db.QueryContext(ctx, query)
 	require.NoError(tb, err)
 	defer func() {
 		require.NoError(tb, rows.Close())

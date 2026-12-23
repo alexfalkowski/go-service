@@ -423,6 +423,8 @@ See [docs/health.md](docs/health.md) for endpoint behavior, checker wiring, and 
 
 Telemetry config root is `telemetry.Config`, covering resource attributes, metadata size limits, propagation formats, and the logger/metrics/tracer signals.
 
+HTTP and gRPC automatically collect one operation summary when a logger is present. See [Adopting operation logs](docs/telemetry.md#adopting-operation-logs) for client wiring, application fields, background jobs and sampling checks.
+
 See [docs/telemetry.md](docs/telemetry.md) for the config shape, metadata, propagation, logging (JSON/text/tint/OTLP), metrics (Prometheus/OTLP, histogram buckets), tracing, libraries used, and dependencies.
 
 ---
