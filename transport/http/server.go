@@ -4,7 +4,6 @@ import (
 	"cmp"
 
 	"github.com/alexfalkowski/go-service/v3/config/server"
-	"github.com/alexfalkowski/go-service/v3/context"
 	"github.com/alexfalkowski/go-service/v3/env"
 	"github.com/alexfalkowski/go-service/v3/errors"
 	"github.com/alexfalkowski/go-service/v3/id"
@@ -19,9 +18,11 @@ import (
 	"github.com/alexfalkowski/go-service/v3/net/http/status"
 	"github.com/alexfalkowski/go-service/v3/os"
 	"github.com/alexfalkowski/go-service/v3/telemetry"
-	"github.com/alexfalkowski/go-service/v3/time"
 	"github.com/alexfalkowski/go-service/v3/token/access"
 	"github.com/alexfalkowski/go-service/v3/transport/http/body"
+	"github.com/alexfalkowski/go-service/v3/transport/http/internal/middleware"
+	"github.com/alexfalkowski/go-service/v3/transport/http/internal/recovery"
+	"github.com/alexfalkowski/go-service/v3/transport/http/internal/timeout"
 	"github.com/alexfalkowski/go-service/v3/transport/http/limiter"
 	httptelemetry "github.com/alexfalkowski/go-service/v3/transport/http/telemetry"
 	"github.com/alexfalkowski/go-service/v3/transport/http/telemetry/logger"
@@ -116,7 +117,7 @@ type ServerParams struct {
 // (first listed runs first):
 //   - metadata extraction/injection, route-pattern resolution, and response headers ([github.com/alexfalkowski/go-service/v3/net/http/meta])
 //   - the unary request timeout from `params.Config.GetTimeout()` and, when write_timeout is omitted,
-//     a socket write deadline [time.DefaultTimeout] later. Routes marked request- or response-streaming
+//     a socket write deadline [github.com/alexfalkowski/go-service/v3/time.DefaultTimeout] later. Routes marked request- or response-streaming
 //     in `params.RoutePolicy` keep their stream-specific deadlines.
 //   - optional logging ([github.com/alexfalkowski/go-service/v3/transport/http/telemetry/logger]) when `params.Logger` is non-nil
 //   - panic recovery that converts a downstream panic into a safe `500 Internal Server Error` response when the
@@ -163,18 +164,18 @@ func NewServer(params ServerParams) (*Server, error) {
 
 	neg := NewChainedHandlers()
 	neg.Use(httpmeta.NewHandler(params.UserAgent, params.Version, params.ID, params.Mux, params.Limit))
-	_, explicitWriteTimeout := params.Config.Options["write_timeout"]
-	neg.Use(&timeoutHandler{routePolicy: params.RoutePolicy, timeout: params.Config.GetTimeout(), defaultWriteTimeout: !explicitWriteTimeout})
+	_, hasWriteTimeout := params.Config.Options["write_timeout"]
+	neg.Use(timeout.NewHandler(params.RoutePolicy, params.Config.GetTimeout(), hasWriteTimeout))
 
 	if params.Logger != nil {
 		neg.Use(logger.NewHandler(params.RoutePolicy, params.Logger))
 	}
 
-	neg.Use(&recoveryHandler{})
+	neg.Use(&recovery.Handler{})
 
 	// Routes can be registered after server construction. Even without a default
 	// verifier, a route that selects a token kind must reject the request.
-	useRouteHandler(neg, token.NewHandler(params.RoutePolicy, params.Verifiers))
+	middleware.UseRouteHandler(neg, token.NewHandler(params.RoutePolicy, params.Verifiers))
 
 	if params.Limiter != nil {
 		neg.Use(limiter.NewHandler(params.RoutePolicy, params.Limiter))
@@ -182,13 +183,13 @@ func NewServer(params ServerParams) (*Server, error) {
 
 	auth := params.Access != nil || params.Verifiers != nil
 	if auth {
-		useRouteHandler(neg, token.NewAccessHandler(params.RoutePolicy, params.Access))
+		middleware.UseRouteHandler(neg, token.NewAccessHandler(params.RoutePolicy, params.Access))
 	}
 
 	neg.Use(body.NewHandler(params.RoutePolicy, params.Config.GetMaxReceiveSize().Bytes()))
 
 	for _, hd := range params.Handlers {
-		useApplicationHandler(neg, params.RoutePolicy, auth, hd)
+		middleware.UseApplicationHandler(neg, params.RoutePolicy, auth, hd)
 	}
 
 	handler := http.NewMuxErrorHandler(params.Mux, params.Pool, status.HandleMuxError)
@@ -229,69 +230,6 @@ func (s *Server) GetService() *httpserver.Service {
 		return nil
 	}
 	return s.Service
-}
-
-type timeoutHandler struct {
-	routePolicy         *http.RoutePolicy
-	timeout             time.Duration
-	defaultWriteTimeout bool
-}
-
-func (h *timeoutHandler) ServeHTTP(res http.ResponseWriter, req *http.Request, next http.HandlerFunc) {
-	ctx := req.Context()
-	policy := h.routePolicy
-	usePolicy := policy != nil && !httpmeta.IsRouteMiss(ctx)
-	streaming := usePolicy && (policy.IsRequestStreaming(req) || policy.IsResponseStreaming(req))
-	if streaming {
-		next(res, req)
-		return
-	}
-
-	ctx, cancel := context.WithTimeout(ctx, h.timeout)
-	defer cancel()
-
-	if h.defaultWriteTimeout {
-		deadline, _ := ctx.Deadline()
-		_ = http.NewResponseController(res).SetWriteDeadline(deadline.Add(time.DefaultTimeout.Duration()))
-	}
-	next(res, req.WithContext(ctx))
-}
-
-func useRouteHandler(chain *ChainedHandlers, handler ChainedHandler) {
-	chain.UseFunc(func(res http.ResponseWriter, req *http.Request, next http.HandlerFunc) {
-		if httpmeta.IsRouteMiss(req.Context()) {
-			next(res, req)
-		} else {
-			handler.ServeHTTP(res, req, next)
-		}
-	})
-}
-
-func useApplicationHandler(chain *ChainedHandlers, policy *http.RoutePolicy, auth bool, handler ChainedHandler) {
-	chain.UseFunc(func(res http.ResponseWriter, req *http.Request, next http.HandlerFunc) {
-		if !auth && !policy.HasTokenRoutes() {
-			handler.ServeHTTP(res, req, next)
-			return
-		}
-		if httpmeta.IsRouteMiss(req.Context()) {
-			next(res, req)
-			return
-		}
-
-		// The mux matches again after middleware. Capture routing inputs by value
-		// because middleware can mutate the request in place or pass a copy.
-		method, host, path := req.Method, req.Host, req.URL.EscapedPath()
-		// ServeMux also checks the URL host for CONNECT trailing-slash redirects.
-		urlHost := req.URL.Host
-		handler.ServeHTTP(res, req, func(res http.ResponseWriter, req *http.Request) {
-			if req.Method != method || req.Host != host || req.URL.EscapedPath() != path ||
-				(method == http.MethodConnect && req.URL.Host != urlHost) {
-				_ = status.WriteError(req.Context(), res, status.SafeError(http.StatusForbidden, access.ErrAccessDenied))
-				return
-			}
-			next(res, req)
-		})
-	})
 }
 
 func newConfig(fs *os.FS, cfg *Config) (*config.Config, error) {
