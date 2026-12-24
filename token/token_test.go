@@ -16,12 +16,38 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestConfiguredTokenKinds(t *testing.T) {
+	var disabled *token.Config
+	require.Empty(t, disabled.Kinds())
+
+	cfg := test.NewToken("paseto")
+	require.ElementsMatch(t, []token.Kind{token.JWT, token.Paseto}, cfg.Kinds())
+
+	cfg.Opaque = test.NewOpaqueClientToken("env:REPORTS_TOKEN").Opaque
+	require.ElementsMatch(t, []token.Kind{token.JWT, token.Opaque, token.Paseto}, cfg.Kinds())
+}
+
+func TestNewTokenExplicitKindPreservesDefault(t *testing.T) {
+	cfg := test.NewToken("paseto")
+	gen := uuid.NewGenerator()
+	tkn := token.NewToken(cfg, token.JWT, test.FS, gen, test.Name)
+	require.NotNil(t, tkn)
+	require.Equal(t, token.JWT, tkn.Kind())
+
+	raw, err := tkn.Generate("hello", test.UserID.String())
+	require.NoError(t, err)
+	sub, err := jwt.NewToken(cfg.JWT, test.FS, gen).Verify(bytes.String(raw), "hello")
+	require.NoError(t, err)
+	require.Equal(t, test.UserID.String(), sub)
+	require.Equal(t, "paseto", cfg.Kind)
+}
+
 func TestGenerateCreatesSupportedTokenKinds(t *testing.T) {
 	for _, kind := range []string{"jwt", "paseto"} {
 		t.Run(kind, func(t *testing.T) {
 			cfg := test.NewToken(kind)
 			gen := uuid.NewGenerator()
-			tkn := token.NewToken(cfg, test.FS, gen, test.Name)
+			tkn := token.NewToken(cfg, test.RequireTokenKind(t, cfg), test.FS, gen, test.Name)
 
 			_, err := tkn.Generate("hello", test.UserID.String())
 			require.NoError(t, err)
@@ -34,7 +60,7 @@ func TestVerifyReturnsSubjectForMatchingAudience(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			cfg := test.NewToken(kind)
 			gen := uuid.NewGenerator()
-			tkn := token.NewToken(cfg, test.FS, gen, test.Name)
+			tkn := token.NewToken(cfg, test.RequireTokenKind(t, cfg), test.FS, gen, test.Name)
 
 			token, err := tkn.Generate("hello", test.UserID.String())
 			require.NoError(t, err)
@@ -54,7 +80,7 @@ func TestVerifyReturnsSubjectForMatchingAudience(t *testing.T) {
 func TestVerifyDispatchesJWTToConcreteImplementation(t *testing.T) {
 	cfg := test.NewToken("jwt")
 	gen := uuid.NewGenerator()
-	tkn := token.NewToken(cfg, test.FS, gen, test.Name)
+	tkn := token.NewToken(cfg, token.JWT, test.FS, gen, test.Name)
 
 	raw, err := tkn.Generate("hello", test.UserID.String())
 	require.NoError(t, err)
@@ -72,7 +98,7 @@ func TestVerifyDispatchesOpaqueToConcreteImplementation(t *testing.T) {
 
 	cfg := &opaque.Config{Tokens: opaque.Tokens{{ID: "reports", Subject: "reporting", Hash: digest}}}
 	require.NoError(t, test.Validator.Struct(cfg))
-	tkn := token.NewToken(&token.Config{Kind: "opaque", Opaque: cfg}, test.FS, nil, test.Name)
+	tkn := token.NewToken(&token.Config{Kind: "opaque", Opaque: cfg}, token.Opaque, test.FS, nil, test.Name)
 
 	sub, err := tkn.Verify([]byte(bearer), "GET /reports")
 	require.NoError(t, err)
@@ -86,7 +112,7 @@ func TestVerifyDispatchesOpaqueToConcreteImplementation(t *testing.T) {
 func TestGenerateReadsProvisionedOpaqueBearer(t *testing.T) {
 	path := test.FS.Join(t.TempDir(), "bearer")
 	cfg := test.NewOpaqueClientToken("file:" + path)
-	tkn := token.NewToken(cfg, test.FS, nil, "client")
+	tkn := token.NewToken(cfg, token.Opaque, test.FS, nil, "client")
 
 	issued, err := tkn.Generate("GET /reports", "user")
 	require.Error(t, err)
@@ -109,7 +135,7 @@ func TestGenerateReadsProvisionedOpaqueBearer(t *testing.T) {
 
 func TestGenerateRejectsUnavailableOpaqueBearer(t *testing.T) {
 	cfg := test.NewOpaqueClientToken("env:REPORTS_TOKEN")
-	tkn := token.NewToken(cfg, test.FS, nil, "client")
+	tkn := token.NewToken(cfg, token.Opaque, test.FS, nil, "client")
 	t.Setenv("REPORTS_TOKEN", "")
 	require.NoError(t, os.Unsetenv("REPORTS_TOKEN"))
 	issued, err := tkn.Generate("GET /reports", "user")
@@ -134,7 +160,7 @@ func TestGenerateRejectsUnavailableOpaqueBearer(t *testing.T) {
 func TestVerifyDispatchesPasetoToConcreteImplementation(t *testing.T) {
 	cfg := test.NewToken("paseto")
 	gen := uuid.NewGenerator()
-	tkn := token.NewToken(cfg, test.FS, gen, test.Name)
+	tkn := token.NewToken(cfg, token.Paseto, test.FS, gen, test.Name)
 
 	raw, err := tkn.Generate("hello", test.UserID.String())
 	require.NoError(t, err)
@@ -148,7 +174,7 @@ func TestVerifyDispatchesPasetoToConcreteImplementation(t *testing.T) {
 func TestVerifyRejectsPasetoEmptySubject(t *testing.T) {
 	cfg := test.NewToken("paseto")
 	gen := uuid.NewGenerator()
-	tkn := token.NewToken(cfg, test.FS, gen, test.Name)
+	tkn := token.NewToken(cfg, token.Paseto, test.FS, gen, test.Name)
 
 	raw, err := tkn.Generate("hello", strings.Empty)
 	require.NoError(t, err)
@@ -161,7 +187,7 @@ func TestVerifyRejectsPasetoEmptySubject(t *testing.T) {
 func TestVerifyRejectsJWTEmptySubject(t *testing.T) {
 	cfg := test.NewToken("jwt")
 	gen := uuid.NewGenerator()
-	tkn := token.NewToken(cfg, test.FS, gen, test.Name)
+	tkn := token.NewToken(cfg, token.JWT, test.FS, gen, test.Name)
 
 	raw, err := tkn.Generate("hello", strings.Empty)
 	require.NoError(t, err)
@@ -217,28 +243,35 @@ func TestConfigRejectsInvalidValues(t *testing.T) {
 }
 
 func TestNewTokenRejectsUnknownKindConfiguration(t *testing.T) {
-	cfg := test.NewToken("none")
-	tkn := token.NewToken(cfg, test.FS, nil, test.Name)
+	for _, name := range []string{strings.Empty, "default", "inherit", "none", "unknown"} {
+		_, ok := token.ParseKind(name)
+		require.False(t, ok, "unsupported configuration name %q", name)
+	}
 
-	gen, err := tkn.Generate("hello", test.UserID.String())
-	require.Nil(t, gen)
-	require.ErrorIs(t, err, errors.ErrInvalidConfig)
+	cfg := test.NewToken("jwt")
+	for _, kind := range []token.Kind{token.Inherit, token.None, 255} {
+		tkn := token.NewToken(cfg, kind, test.FS, nil, test.Name)
+		require.Nil(t, tkn, "unsupported token kind %d", kind)
 
-	sub, err := tkn.Verify([]byte("test"), "hello")
-	require.Equal(t, strings.Empty, sub)
-	require.ErrorIs(t, err, errors.ErrInvalidConfig)
+		gen, err := tkn.Generate("hello", test.UserID.String())
+		require.Nil(t, gen)
+		require.ErrorIs(t, err, errors.ErrInvalidConfig)
+
+		sub, err := tkn.Verify([]byte("test"), "hello")
+		require.Equal(t, strings.Empty, sub)
+		require.ErrorIs(t, err, errors.ErrInvalidConfig)
+	}
 }
 
 func TestNewTokenReturnsNilForNilConfig(t *testing.T) {
-	tkn := token.NewToken(nil, nil, nil, test.Name)
-	require.Nil(t, tkn)
+	require.Nil(t, token.NewToken(nil, token.JWT, nil, nil, test.Name))
 }
 
 func TestRejectsInvalidKindConfig(t *testing.T) {
 	for _, kind := range []string{"jwt", "opaque", "paseto"} {
 		t.Run(kind, func(t *testing.T) {
 			cfg := &token.Config{Kind: kind}
-			tkn := token.NewToken(cfg, test.FS, nil, test.Name)
+			tkn := token.NewToken(cfg, test.RequireTokenKind(t, cfg), test.FS, nil, test.Name)
 
 			gen, err := tkn.Generate("hello", test.UserID.String())
 			require.Nil(t, gen)
@@ -255,7 +288,7 @@ func TestInvalidDependenciesDoNotPanic(t *testing.T) {
 	for _, kind := range []string{"jwt", "paseto"} {
 		t.Run(kind, func(t *testing.T) {
 			cfg := test.NewToken(kind)
-			tkn := token.NewToken(cfg, test.FS, nil, test.Name)
+			tkn := token.NewToken(cfg, test.RequireTokenKind(t, cfg), test.FS, nil, test.Name)
 
 			gen, err := tkn.Generate("hello", test.UserID.String())
 			require.Nil(t, gen)
@@ -270,7 +303,7 @@ func TestRejectsInvalidMatchClassification(t *testing.T) {
 	for _, kind := range []string{"jwt", "paseto"} {
 		t.Run(kind, func(t *testing.T) {
 			cfg := test.NewToken(kind)
-			tkn := token.NewToken(cfg, test.FS, gen, test.Name)
+			tkn := token.NewToken(cfg, test.RequireTokenKind(t, cfg), test.FS, gen, test.Name)
 
 			sub, err := tkn.Verify([]byte("test"), "hello")
 			require.Equal(t, strings.Empty, sub)
@@ -282,7 +315,7 @@ func TestRejectsInvalidMatchClassification(t *testing.T) {
 func TestVerifyPreservesJWTKeyError(t *testing.T) {
 	cfg := test.NewToken("jwt")
 	cfg.JWT.Keys.Get(cfg.JWT.Key).Public = ""
-	tkn := token.NewToken(cfg, test.FS, uuid.NewGenerator(), test.Name)
+	tkn := token.NewToken(cfg, token.JWT, test.FS, uuid.NewGenerator(), test.Name)
 
 	raw, err := tkn.Generate("hello", test.UserID.String())
 	require.NoError(t, err)
@@ -295,7 +328,7 @@ func TestVerifyPreservesJWTKeyError(t *testing.T) {
 
 func TestVerifyRedactsPasetoTokenError(t *testing.T) {
 	cfg := test.NewToken("paseto")
-	tkn := token.NewToken(cfg, test.FS, uuid.NewGenerator(), test.Name)
+	tkn := token.NewToken(cfg, token.Paseto, test.FS, uuid.NewGenerator(), test.Name)
 
 	sub, err := tkn.Verify([]byte("secret-header.secret-claims.signature"), "hello")
 

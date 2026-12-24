@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/alexfalkowski/go-service/v3/net/http"
+	"github.com/alexfalkowski/go-service/v3/token"
 	"github.com/stretchr/testify/require"
 )
 
@@ -15,7 +16,7 @@ func TestRouterRegistersHandlerAndPolicy(t *testing.T) {
 
 	router.HandleRoute("POST /events/{tenant}", http.HandlerFunc(func(res http.ResponseWriter, _ *http.Request) {
 		res.WriteHeader(http.StatusAccepted)
-	}), http.WithRouteAuth(http.AuthNone))
+	}), http.WithRouteAuth(token.None))
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/events/acme", http.NoBody)
 	res := httptest.NewRecorder()
@@ -34,19 +35,19 @@ func TestRouterAppliesRouteOptions(t *testing.T) {
 		name              string
 		options           []http.RouteOption
 		operation         bool
-		auth              http.AuthKind
+		auth              token.Kind
 		hasTokenRoutes    bool
 		requestStreaming  bool
 		responseStreaming bool
 	}{
 		{name: "operation", options: []http.RouteOption{http.WithRouteOperation()}, operation: true},
-		{name: "unauthenticated", options: []http.RouteOption{http.WithRouteAuth(http.AuthNone)}, auth: http.AuthNone},
-		{name: "opaque token", options: []http.RouteOption{http.WithRouteAuth(http.AuthOpaque)}, auth: http.AuthOpaque, hasTokenRoutes: true},
+		{name: "unauthenticated", options: []http.RouteOption{http.WithRouteAuth(token.None)}, auth: token.None},
+		{name: "opaque token", options: []http.RouteOption{http.WithRouteAuth(token.Opaque)}, auth: token.Opaque, hasTokenRoutes: true},
 		{name: "unknown kind", options: []http.RouteOption{http.WithRouteAuth(255)}, auth: 255, hasTokenRoutes: true},
-		{name: "last kind", options: []http.RouteOption{http.WithRouteAuth(http.AuthJWT), http.WithRouteAuth(http.AuthPaseto)}, auth: http.AuthPaseto, hasTokenRoutes: true},
-		{name: "clear kind", options: []http.RouteOption{http.WithRouteAuth(http.AuthOpaque), http.WithRouteAuth(http.AuthNone)}, auth: http.AuthNone},
-		{name: "clear exemption", options: []http.RouteOption{http.WithRouteAuth(http.AuthNone), http.WithRouteAuth(http.AuthJWT)}, auth: http.AuthJWT, hasTokenRoutes: true},
-		{name: "restore default", options: []http.RouteOption{http.WithRouteAuth(http.AuthJWT), http.WithRouteAuth(http.AuthDefault)}, auth: http.AuthDefault},
+		{name: "last kind", options: []http.RouteOption{http.WithRouteAuth(token.JWT), http.WithRouteAuth(token.Paseto)}, auth: token.Paseto, hasTokenRoutes: true},
+		{name: "clear kind", options: []http.RouteOption{http.WithRouteAuth(token.Opaque), http.WithRouteAuth(token.None)}, auth: token.None},
+		{name: "clear exemption", options: []http.RouteOption{http.WithRouteAuth(token.None), http.WithRouteAuth(token.JWT)}, auth: token.JWT, hasTokenRoutes: true},
+		{name: "restore default", options: []http.RouteOption{http.WithRouteAuth(token.JWT), http.WithRouteAuth(token.Inherit)}, auth: token.Inherit},
 		{name: "zero direction", options: []http.RouteOption{http.WithRouteStream(0)}},
 		{name: "request streaming", options: []http.RouteOption{requestStream}, requestStreaming: true},
 		{name: "response streaming", options: []http.RouteOption{responseStream}, responseStreaming: true},
@@ -56,9 +57,9 @@ func TestRouterAppliesRouteOptions(t *testing.T) {
 		{name: "repeated direction", options: []http.RouteOption{requestStream, requestStream}, requestStreaming: true},
 		{
 			name:              "combined policy and streaming",
-			options:           []http.RouteOption{http.WithRouteOperation(), http.WithRouteAuth(http.AuthNone), responseStream},
+			options:           []http.RouteOption{http.WithRouteOperation(), http.WithRouteAuth(token.None), responseStream},
 			operation:         true,
-			auth:              http.AuthNone,
+			auth:              token.None,
 			responseStreaming: true,
 		},
 	}
@@ -86,7 +87,7 @@ func TestRouterAppliesRouteOptions(t *testing.T) {
 			require.Equal(t, pattern, req.Pattern)
 			require.Equal(t, tt.operation, policy.IsOperation(req))
 			require.Equal(t, tt.auth, policy.AuthKind(req))
-			require.Equal(t, tt.auth == http.AuthNone, policy.IsUnauthenticated(req))
+			require.Equal(t, tt.auth == token.None, policy.IsUnauthenticated(req))
 			require.Equal(t, tt.hasTokenRoutes, policy.HasTokenRoutes())
 			require.Equal(t, tt.requestStreaming, policy.IsRequestStreaming(req))
 			require.Equal(t, tt.responseStreaming, policy.IsResponseStreaming(req))
@@ -97,7 +98,7 @@ func TestRouterAppliesRouteOptions(t *testing.T) {
 
 func TestRouterPrefersAuthenticationOverOperation(t *testing.T) {
 	handler := http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})
-	auth := http.WithRouteAuth(http.AuthOpaque)
+	auth := http.WithRouteAuth(token.Opaque)
 	operation := http.WithRouteOperation()
 	for _, tt := range []struct {
 		name          string
@@ -126,7 +127,7 @@ func TestRouterPrefersAuthenticationOverOperation(t *testing.T) {
 			get := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/reports", http.NoBody)
 			mux.ServeHTTP(httptest.NewRecorder(), get)
 			require.False(t, policy.IsOperation(get))
-			require.Equal(t, http.AuthOpaque, policy.AuthKind(get))
+			require.Equal(t, token.Opaque, policy.AuthKind(get))
 
 			post := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/reports", http.NoBody)
 			mux.ServeHTTP(httptest.NewRecorder(), post)
@@ -190,7 +191,7 @@ func TestRoutePolicyFallsBackForEachRouteProperty(t *testing.T) {
 			name:     "unauthenticated",
 			options:  []http.RouteOption{http.WithRouteStream(http.StreamResponse)},
 			check:    (*http.RoutePolicy).IsUnauthenticated,
-			fallback: http.WithRouteAuth(http.AuthNone),
+			fallback: http.WithRouteAuth(token.None),
 		},
 		{
 			name:     "request streaming",

@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/alexfalkowski/go-service/v3/net/grpc"
+	"github.com/alexfalkowski/go-service/v3/token"
 	"github.com/stretchr/testify/require"
 )
 
@@ -61,11 +62,12 @@ func TestRegistrarRegisterUnauthenticatedService(t *testing.T) {
 	}
 	impl := new(struct{})
 
+	policy.SetAuth("/events.v1.EventsService/Receive", token.Opaque)
 	registrar.RegisterUnauthenticatedService(desc, impl)
 
 	require.Same(t, desc, serviceRegistrar.desc)
 	require.Same(t, impl, serviceRegistrar.impl)
-	require.True(t, policy.IsUnauthenticated("/events.v1.EventsService/Receive"))
+	require.Equal(t, token.Opaque, policy.AuthKind("/events.v1.EventsService/Receive"))
 	require.True(t, policy.IsUnauthenticated("/events.v1.EventsService/Subscribe"))
 	require.False(t, policy.IsOperation("/events.v1.EventsService/Receive"))
 }

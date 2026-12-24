@@ -3,7 +3,6 @@ package http
 import (
 	"github.com/alexfalkowski/go-service/v3/env"
 	"github.com/alexfalkowski/go-service/v3/id"
-	"github.com/alexfalkowski/go-service/v3/net/http"
 	"github.com/alexfalkowski/go-service/v3/os"
 	"github.com/alexfalkowski/go-service/v3/token"
 	httptoken "github.com/alexfalkowski/go-service/v3/transport/http/token"
@@ -35,24 +34,23 @@ func NewTokenMap(params TokenParams) httptoken.TokenMap {
 
 	cfg := params.Config.Token
 	tokens := make(httptoken.TokenMap)
-	if cfg.JWT != nil {
-		tokens["jwt"] = httptoken.NewToken(&token.Config{Kind: "jwt", JWT: cfg.JWT}, params.FS, params.ID, params.Name)
-	}
-	if cfg.Opaque != nil {
-		tokens["opaque"] = httptoken.NewToken(&token.Config{Kind: "opaque", Opaque: cfg.Opaque}, params.FS, params.ID, params.Name)
-	}
-	if cfg.Paseto != nil {
-		tokens["paseto"] = httptoken.NewToken(&token.Config{Kind: "paseto", Paseto: cfg.Paseto}, params.FS, params.ID, params.Name)
+	for _, kind := range cfg.Kinds() {
+		tokens[kind] = httptoken.NewToken(cfg, kind, params.FS, params.ID, params.Name)
 	}
 	return tokens
 }
 
-// NewToken selects the default HTTP token service or returns nil when authentication is disabled.
+// NewToken selects the configured HTTP token service. It returns nil when
+// authentication is disabled or the configured kind is unknown.
 func NewToken(cfg *Config, tokens httptoken.TokenMap) *httptoken.Token {
 	if !cfg.IsEnabled() || !cfg.Token.IsEnabled() {
 		return nil
 	}
-	return tokens[cfg.Token.Kind]
+	kind, ok := token.ParseKind(cfg.Token.Kind)
+	if !ok {
+		return nil
+	}
+	return tokens[kind]
 }
 
 // NewVerifierMap registers the transport default independently of the verifiers for explicit token kinds.
@@ -63,16 +61,12 @@ func NewVerifierMap(tokens httptoken.TokenMap, verifier httptoken.Verifier) http
 
 	verifiers := make(httptoken.VerifierMap)
 	if verifier != nil {
-		verifiers[http.AuthDefault] = verifier
+		verifiers[token.Inherit] = verifier
 	}
-	if t := tokens["jwt"]; t != nil {
-		verifiers[http.AuthJWT] = t
-	}
-	if t := tokens["opaque"]; t != nil {
-		verifiers[http.AuthOpaque] = t
-	}
-	if t := tokens["paseto"]; t != nil {
-		verifiers[http.AuthPaseto] = t
+	for kind, t := range tokens {
+		if kind.IsTokenRequired() && t != nil {
+			verifiers[kind] = t
+		}
 	}
 	return verifiers
 }

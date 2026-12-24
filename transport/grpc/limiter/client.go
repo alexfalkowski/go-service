@@ -41,8 +41,6 @@ type Client struct {
 //   - If `TakeDecision` returns an error, it returns a locally marked [codes.Internal].
 //   - If the request is not allowed, it returns a locally marked [codes.ResourceExhausted].
 //   - Otherwise, it invokes the underlying `invoker`.
-//
-// Callers should only install this interceptor when limiter is non-nil.
 func (c *Client) UnaryInterceptor() grpc.UnaryClientInterceptor {
 	return func(ctx context.Context, fullMethod string, req, resp any, conn *grpc.ClientConn, invoker grpc.UnaryInvoker, opts ...grpc.CallOption) error {
 		decision, err := take(ctx, c.Limiter)
@@ -66,8 +64,6 @@ func (c *Client) UnaryInterceptor() grpc.UnaryClientInterceptor {
 //   - If `TakeDecision` returns an error, it returns a locally marked [codes.Internal].
 //   - If the stream is not allowed, it returns a locally marked [codes.ResourceExhausted].
 //   - Otherwise, it invokes the underlying `streamer`.
-//
-// Callers should only install this interceptor when limiter is non-nil.
 func (c *Client) StreamInterceptor() grpc.StreamClientInterceptor {
 	return func(ctx context.Context, desc *grpc.StreamDesc, conn *grpc.ClientConn, fullMethod string, streamer grpc.Streamer, opts ...grpc.CallOption) (grpc.ClientStream, error) {
 		decision, err := take(ctx, c.Limiter)

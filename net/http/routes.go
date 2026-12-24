@@ -1,35 +1,9 @@
 package http
 
-import "github.com/alexfalkowski/go-service/v3/strings"
-
-// AuthKind selects the authentication policy for an HTTP route.
-type AuthKind uint8
-
-// AuthDefault inherits the transport's configured authentication and access policy.
-const AuthDefault AuthKind = 0
-
-// AuthNone bypasses transport token verification and access control.
-const AuthNone AuthKind = 1
-
-// AuthOpaque requires an opaque bearer token and a Casbin grant.
-const AuthOpaque AuthKind = 2
-
-// AuthJWT requires a JWT bearer token and a Casbin grant.
-const AuthJWT AuthKind = 3
-
-// AuthPaseto requires a PASETO bearer token and a Casbin grant.
-const AuthPaseto AuthKind = 4
-
-// IsTokenRequired reports whether the route explicitly requires a token.
-// Only [AuthDefault] and [AuthNone] return false.
-func (k AuthKind) IsTokenRequired() bool {
-	switch k {
-	case AuthDefault, AuthNone:
-		return false
-	default:
-		return true
-	}
-}
+import (
+	"github.com/alexfalkowski/go-service/v3/strings"
+	"github.com/alexfalkowski/go-service/v3/token"
+)
 
 // StreamDirection is a bitmask of the HTTP bodies streamed by a route.
 // The zero value enables neither direction.
@@ -50,7 +24,7 @@ type RouteOption interface {
 }
 
 type routeOptions struct {
-	auth      AuthKind
+	auth      token.Kind
 	stream    StreamDirection
 	operation bool
 	rpc       bool
@@ -72,7 +46,7 @@ func (f routeOptionFunc) apply(o *routeOptions) {
 //
 // Supported middleware treats an operation route as exempt from transport token verification, access control,
 // and rate limiting. Operation routes skip server request logs, spans, and metrics.
-// Use [WithRouteAuth] with [AuthNone] to retain rate limiting and normal outcome logging.
+// Use [WithRouteAuth] with [token.None] to retain rate limiting and normal outcome logging.
 func WithRouteOperation() RouteOption {
 	return routeOptionFunc(func(options *routeOptions) {
 		options.operation = true
@@ -80,11 +54,11 @@ func WithRouteOperation() RouteOption {
 }
 
 // WithRouteAuth sets the authentication policy for a route. The last value wins.
-// [AuthDefault] restores the transport default. [AuthNone] bypasses token verification
+// [token.Inherit] restores the transport default. [token.None] bypasses token verification
 // and access control, so use it only when another boundary protects the route.
 // A required token takes precedence over [WithRouteOperation] in either order.
 // The standard HTTP transport rejects unsupported kinds with HTTP 401.
-func WithRouteAuth(kind AuthKind) RouteOption {
+func WithRouteAuth(kind token.Kind) RouteOption {
 	return routeOptionFunc(func(options *routeOptions) {
 		options.auth = kind
 	})
@@ -171,22 +145,22 @@ func (r *RoutePolicy) HasTokenRoutes() bool {
 }
 
 // AuthKind returns the authentication policy for the matched route.
-// Routes without an explicit policy inherit [AuthDefault].
-func (r *RoutePolicy) AuthKind(req *Request) AuthKind {
+// Routes without an explicit policy return [token.Inherit].
+func (r *RoutePolicy) AuthKind(req *Request) token.Kind {
 	if !strings.IsEmpty(req.Pattern) {
 		return r.routes[req.Pattern].auth
 	}
 
-	if kind := r.routes[routeRequestPattern(req)].auth; kind != AuthDefault {
+	if kind := r.routes[routeRequestPattern(req)].auth; kind != token.Inherit {
 		return kind
 	}
 
 	return r.routes[req.URL.Path].auth
 }
 
-// IsUnauthenticated reports whether req targets a route registered with [AuthNone].
+// IsUnauthenticated reports whether req targets a route registered with [token.None].
 func (r *RoutePolicy) IsUnauthenticated(req *Request) bool {
-	return r.AuthKind(req) == AuthNone
+	return r.AuthKind(req) == token.None
 }
 
 // IsRequestStreaming reports whether the route streams the request body.

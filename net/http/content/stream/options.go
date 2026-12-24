@@ -10,8 +10,7 @@ import (
 // The zero value disables every knob: no deadline extension, no per-value receive cap, and no drain
 // signal, matching today's behavior when no options are supplied.
 type Options struct {
-	// Drain closes when the server starts draining. A nil channel disables drain handling, preserving
-	// the behavior of manually registered routes that do not supply a server lifecycle signal.
+	// Drain closes when the server starts draining. A nil channel disables drain handling.
 	Drain <-chan struct{}
 
 	// ReadTimeout is the per-message inactivity budget applied to [RequestStream.Recv]'s request read

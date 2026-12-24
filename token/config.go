@@ -21,7 +21,7 @@ import (
 //
 // # Selecting an implementation (Kind)
 //
-// Kind selects the token implementation used by the token facade. Supported kinds are:
+// Kind selects the default token implementation. Supported kinds are:
 //
 //   - "jwt": JSON Web Tokens (see package token/jwt)
 //   - "opaque": service-scoped bearer tokens (see package token/opaque)
@@ -30,23 +30,19 @@ import (
 // The selected implementation's nested configuration must be provided in the
 // corresponding field (JWT/Opaque/Paseto). HTTP routes can select a different
 // kind with [github.com/alexfalkowski/go-service/v3/net/http.WithRouteAuth].
+// gRPC services and methods can select a kind through [github.com/alexfalkowski/go-service/v3/net/grpc/method.Policy].
 // Supply the nested configuration for each selected kind.
 //
-// Config validation rejects unknown Kind values. If validation is bypassed, the
-// token facade treats the configuration as invalid and [Token.Generate]/[Token.Verify]
-// return [github.com/alexfalkowski/go-service/v3/token/errors.ErrInvalidConfig].
+// Config validation rejects unknown Kind values. Use [ParseKind] to resolve
+// the configured default before calling [NewToken].
 type Config struct {
 	// JWT configures the JWT token implementation.
-	//
-	// When Kind == "jwt", this configuration is consumed by token/jwt.
 	JWT *jwt.Config `yaml:"jwt,omitempty" json:"jwt,omitempty" toml:"jwt,omitempty" validate:"required_if=Kind jwt"`
 
 	// Opaque configures a provisioned client bearer or a server registry for tokens issued offline.
 	Opaque *opaque.Config `yaml:"opaque,omitempty" json:"opaque,omitempty" toml:"opaque,omitempty" validate:"required_if=Kind opaque"`
 
 	// Paseto configures the PASETO token implementation.
-	//
-	// When Kind == "paseto", this configuration is consumed by token/paseto.
 	Paseto *paseto.Config `yaml:"paseto,omitempty" json:"paseto,omitempty" toml:"paseto,omitempty" validate:"required_if=Kind paseto"`
 
 	// Kind selects the default token implementation.
@@ -61,4 +57,24 @@ type Config struct {
 // as a simple top-level enable/disable switch for token wiring.
 func (c *Config) IsEnabled() bool {
 	return c != nil
+}
+
+// Kinds returns the token kinds with nested settings, regardless of which
+// kind is the default. A nil config has no kinds.
+func (c *Config) Kinds() []Kind {
+	if c == nil {
+		return nil
+	}
+
+	var kinds []Kind
+	if c.JWT != nil {
+		kinds = append(kinds, JWT)
+	}
+	if c.Opaque != nil {
+		kinds = append(kinds, Opaque)
+	}
+	if c.Paseto != nil {
+		kinds = append(kinds, Paseto)
+	}
+	return kinds
 }

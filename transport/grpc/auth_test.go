@@ -154,7 +154,8 @@ func TestUnaryHandlerAcceptsLowercaseBearerScheme(t *testing.T) {
 func TestUnaryHandlerAcceptsValidAuthentication(t *testing.T) {
 	for _, kind := range []string{"jwt", "paseto"} {
 		t.Run(kind, func(t *testing.T) {
-			tkn := grpctoken.NewToken(test.NewToken(kind), test.FS, uuid.NewGenerator(), test.Name)
+			cfg := test.NewToken(kind)
+			tkn := grpctoken.NewToken(cfg, test.RequireTokenKind(t, cfg), test.FS, uuid.NewGenerator(), test.Name)
 
 			world := test.NewStartedWorld(t, test.WithWorldTelemetry("otlp"), test.WithWorldToken(grpctoken.NewGenerator(tkn), tkn), test.WithWorldGRPC())
 
@@ -176,7 +177,7 @@ func TestUnaryHandlerAcceptsValidAuthentication(t *testing.T) {
 func TestOpaqueClientUsesProvisionedBearer(t *testing.T) {
 	t.Setenv("STREAM_TOKEN", test.OpaqueToken("stream"))
 	cfg := test.NewOpaqueClientToken("env:STREAM_TOKEN")
-	tkn := grpctoken.NewToken(cfg, test.FS, nil, "client")
+	tkn := grpctoken.NewToken(cfg, token.Opaque, test.FS, nil, "client")
 	world := test.NewStartedWorld(t, test.WithWorldGRPC(), test.WithWorldOpaqueTokens(t, grpctoken.NewGenerator(tkn)))
 	conn := test.RequireGRPCConn(t, world)
 	t.Cleanup(func() {
@@ -196,53 +197,147 @@ func TestOpaqueClientUsesProvisionedBearer(t *testing.T) {
 }
 
 func TestOpaqueTokenAuthentication(t *testing.T) {
-	world := test.NewStartedWorld(t, test.WithWorldGRPC(), test.WithWorldOpaqueTokens(t, nil))
-	conn := test.RequireGRPCConn(t, world)
+	t.Run("transport default", func(t *testing.T) {
+		world := test.NewStartedWorld(t, test.WithWorldGRPC(), test.WithWorldOpaqueTokens(t, nil))
+		checkOpaqueAuthentication(t, world)
+	})
+
+	t.Run("explicit requirement overrides operation", func(t *testing.T) {
+		cfg := test.NewInsecureTransportConfig()
+		cfg.GRPC.Token = test.NewToken("jwt")
+		cfg.GRPC.Token.Opaque = test.NewOpaqueConfig(t).Transport.GRPC.Token.Opaque
+		jwt := grpctoken.NewToken(cfg.GRPC.Token, token.JWT, test.FS, uuid.NewGenerator(), test.Name)
+		const grants = `p, reporting, grpc:/greet.v1.GreeterService/SayHello, invoke
+p, reporting, grpc:/greet.v1.GreeterService/SayStreamHello, invoke`
+		world := test.NewWorld(t, test.WithWorldGRPC(), test.WithWorldTransportConfig(cfg),
+			test.WithWorldToken(nil, jwt), test.WithWorldAccessPolicy(t, grants))
+
+		policy := world.GRPCMethodPolicy
+		policy.Operation(v1.GreeterService_SayHello_FullMethodName)
+		policy.SetServiceAuth(&v1.GreeterService_ServiceDesc, token.Opaque)
+		policy.Operation(v1.GreeterService_SayStreamHello_FullMethodName)
+		checkOpaqueAuthentication(t, world.Start())
+	})
+}
+
+func TestMethodTokenKinds(t *testing.T) {
+	const grants = `p, test, grpc:/greet.v1.GreeterService/SayHello, invoke
+p, test, grpc:/greet.v1.GreeterService/SayStreamHello, invoke`
+	const httpOnly = "p, test, http:GET /reports, invoke"
+
+	for _, tt := range []struct {
+		name       string
+		bearer     token.Kind
+		service    token.Kind
+		stream     token.Kind
+		policy     string
+		unaryCode  codes.Code
+		streamCode codes.Code
+	}{
+		{"JWT", token.JWT, token.JWT, token.Paseto, grants, codes.OK, codes.Unauthenticated},
+		{"PASETO", token.Paseto, token.JWT, token.Paseto, grants, codes.Unauthenticated, codes.OK},
+		{"no policy", token.JWT, token.JWT, token.JWT, strings.Empty, codes.PermissionDenied, codes.PermissionDenied},
+		{"HTTP grant only", token.Paseto, token.Paseto, token.Paseto, httpOnly, codes.PermissionDenied, codes.PermissionDenied},
+		{"missing verifier", token.JWT, token.Opaque, token.Opaque, grants, codes.Unauthenticated, codes.Unauthenticated},
+		{"transport default", token.Paseto, token.JWT, token.Inherit, strings.Empty, codes.Unauthenticated, codes.OK},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := test.NewInsecureTransportConfig()
+			cfg.GRPC.Token = test.NewToken("jwt")
+			generator := grpctoken.NewToken(cfg.GRPC.Token, tt.bearer, test.FS, uuid.NewGenerator(), test.Name)
+			opts := []test.WorldOption{
+				test.WithWorldGRPC(),
+				test.WithWorldTransportConfig(cfg),
+				test.WithWorldToken(generator, test.AcceptingVerifier{}),
+			}
+			if !strings.IsEmpty(tt.policy) {
+				opts = append(opts, test.WithWorldAccessPolicy(t, tt.policy))
+			}
+			world := test.NewWorld(t, opts...)
+			world.GRPCMethodPolicy.SetServiceAuth(&v1.GreeterService_ServiceDesc, tt.service)
+			world.GRPCMethodPolicy.SetAuth(v1.GreeterService_SayStreamHello_FullMethodName, tt.stream)
+			conn := test.RequireGRPCConn(t, world.Start())
+			t.Cleanup(func() {
+				require.NoError(t, conn.Close())
+			})
+
+			client := v1.NewGreeterServiceClient(conn)
+			_, err := client.SayHello(t.Context(), &v1.SayHelloRequest{Name: "test"})
+			require.Equal(t, tt.unaryCode, status.Code(err), "unary")
+
+			stream, err := client.SayStreamHello(t.Context())
+			require.NoError(t, err)
+			_, err = test.SendStreamHello(t, stream, "test")
+			require.Equal(t, tt.streamCode, status.Code(err), "stream")
+		})
+	}
+}
+
+func TestMethodTokenRequiresConfiguration(t *testing.T) {
+	world := test.NewWorld(t, test.WithWorldGRPC())
+	world.GRPCMethodPolicy.SetServiceAuth(&v1.GreeterService_ServiceDesc, token.Opaque)
+	conn := test.RequireGRPCConn(t, world.Start())
 	t.Cleanup(func() {
 		require.NoError(t, conn.Close())
 	})
 	client := v1.NewGreeterServiceClient(conn)
 
+	ctx := meta.AppendToOutgoingContext(t.Context(), grpc.AuthorizationKey, "Bearer "+test.OpaqueToken("stream"))
+	_, err := client.SayHello(ctx, &v1.SayHelloRequest{Name: "test"})
+	require.Equal(t, codes.Unauthenticated, status.Code(err), "unary")
+
+	stream, err := client.SayStreamHello(ctx)
+	require.NoError(t, err)
+	_, err = test.SendStreamHello(t, stream, "test")
+	require.Equal(t, codes.Unauthenticated, status.Code(err), "stream")
+}
+
+func TestMethodOverridesPublicService(t *testing.T) {
 	for _, tt := range []struct {
-		name   string
-		bearer string
-		code   codes.Code
+		name  string
+		first bool
 	}{
-		{"valid", test.OpaqueToken("stream"), codes.OK},
-		{"missing", strings.Empty, codes.Unauthenticated},
-		{"invalid", "test_stream_B" + strings.Repeat("A", 42), codes.Unauthenticated},
-		{"expired", test.OpaqueToken("expired"), codes.Unauthenticated},
-		{"denied", test.OpaqueToken("other"), codes.PermissionDenied},
+		{"method first", true},
+		{"service first", false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			ctx := t.Context()
-			if !strings.IsEmpty(tt.bearer) {
-				ctx = meta.AppendToOutgoingContext(ctx, grpc.AuthorizationKey, "Bearer "+tt.bearer)
+			world := test.NewWorld(t, test.WithWorldGRPC(), test.WithWorldTransportConfig(test.NewOpaqueConfig(t).Transport),
+				test.WithWorldAccessPolicy(t, "p, reporting, grpc:/greet.v1.GreeterService/SayHello, invoke"))
+			policy := world.GRPCMethodPolicy
+			if tt.first {
+				policy.SetAuth(v1.GreeterService_SayHello_FullMethodName, token.Opaque)
+				policy.SetServiceAuth(&v1.GreeterService_ServiceDesc, token.None)
+			} else {
+				policy.SetServiceAuth(&v1.GreeterService_ServiceDesc, token.None)
+				policy.SetAuth(v1.GreeterService_SayHello_FullMethodName, token.Opaque)
 			}
+			conn := test.RequireGRPCConn(t, world.Start())
+			t.Cleanup(func() {
+				require.NoError(t, conn.Close())
+			})
 
-			resp, err := client.SayHello(ctx, &v1.SayHelloRequest{Name: "test"})
-			require.Equal(t, tt.code, status.Code(err), "unary")
-			if err == nil {
-				require.Equal(t, "Hello test", resp.GetMessage())
-			} else if tt.code == codes.Unauthenticated {
-				st, _ := status.FromError(err)
-				require.Equal(t, "grpc: unauthenticated", st.Message())
-			}
+			client := v1.NewGreeterServiceClient(conn)
+			_, err := client.SayHello(t.Context(), &v1.SayHelloRequest{Name: "test"})
+			require.Equal(t, codes.Unauthenticated, status.Code(err))
 
-			stream, err := client.SayStreamHello(ctx)
+			ctx := meta.AppendToOutgoingContext(t.Context(), grpc.AuthorizationKey, "Bearer "+test.OpaqueToken("stream"))
+			_, err = client.SayHello(ctx, &v1.SayHelloRequest{Name: "test"})
 			require.NoError(t, err)
-			reply, err := test.SendStreamHello(t, stream, "test")
-			require.Equal(t, tt.code, status.Code(err), "stream")
-			if err == nil {
-				require.Equal(t, "Hello test", reply.GetMessage())
-			}
+
+			stream, err := client.SayStreamHello(t.Context())
+			require.NoError(t, err)
+			_, err = test.SendStreamHello(t, stream, "test")
+			require.NoError(t, err)
 		})
 	}
 }
 
 func TestOpaqueTokenExemptsPublicAndOperationalMethods(t *testing.T) {
-	world := test.NewWorld(t, test.WithWorldGRPCHealth(test.Name.String(), test.StatusURL("200")), test.WithWorldOpaqueTokens(t, nil))
-	world.GRPCMethodPolicy.AllowUnauthenticated(v1.GreeterService_SayHello_FullMethodName)
+	log, capture := test.NewCaptureLogger()
+	world := test.NewWorld(t, test.WithWorldGRPCHealth(test.Name.String(), test.StatusURL("200")),
+		test.WithWorldOpaqueTokens(t, nil), test.WithWorldLogger(log),
+		test.WithWorldServerLimiter(test.NewLimiterConfig("user-agent", "1m", 1)))
+	world.GRPCMethodPolicy.SetAuth(v1.GreeterService_SayHello_FullMethodName, token.None)
 	world.Start()
 
 	conn := test.RequireGRPCConn(t, world)
@@ -250,9 +345,12 @@ func TestOpaqueTokenExemptsPublicAndOperationalMethods(t *testing.T) {
 		require.NoError(t, conn.Close())
 	})
 
-	resp, err := v1.NewGreeterServiceClient(conn).SayHello(t.Context(), &v1.SayHelloRequest{Name: "test"})
+	header := meta.Map{}
+	resp, err := v1.NewGreeterServiceClient(conn).SayHello(t.Context(), &v1.SayHelloRequest{Name: "test"}, grpc.Header(&header))
 	require.NoError(t, err)
 	require.Equal(t, "Hello test", resp.GetMessage())
+	require.NotEmpty(t, header.Get(grpc.RateLimitKey))
+	capture.RequireRecordWithMessage(t, "grpc: "+v1.GreeterService_SayHello_FullMethodName)
 
 	_, err = health.NewClient(conn).List(t.Context(), &health.ListRequest{})
 	require.NoError(t, err)
@@ -285,8 +383,9 @@ func TestUnaryHandlerRejectsDeniedAccess(t *testing.T) {
 }
 
 func TestUnaryHandlerRejectsUnknownTokenKind(t *testing.T) {
-	cfg := test.NewToken("none")
-	tkn := token.NewToken(cfg, test.FS, nil, test.Name)
+	cfg := test.NewToken("jwt")
+	require.Nil(t, grpctoken.NewToken(cfg, 255, test.FS, nil, test.Name))
+	tkn := token.NewToken(cfg, 255, test.FS, nil, test.Name)
 
 	world := test.NewStartedWorld(t, test.WithWorldTelemetry("otlp"), test.WithWorldToken(test.NewGenerator("test", nil), tkn), test.WithWorldGRPC())
 
@@ -402,4 +501,51 @@ func TestTokenErrorAuthStream(t *testing.T) {
 
 	_, err := client.SayStreamHello(t.Context())
 	require.Equal(t, codes.Unauthenticated, status.Code(err))
+}
+
+func checkOpaqueAuthentication(t *testing.T, world *test.World) {
+	t.Helper()
+
+	conn := test.RequireGRPCConn(t, world)
+	t.Cleanup(func() {
+		require.NoError(t, conn.Close())
+	})
+	client := v1.NewGreeterServiceClient(conn)
+
+	for _, tt := range []struct {
+		name   string
+		bearer string
+		code   codes.Code
+	}{
+		{"valid", test.OpaqueToken("stream"), codes.OK},
+		{"missing", strings.Empty, codes.Unauthenticated},
+		{"invalid", "test_stream_B" + strings.Repeat("A", 42), codes.Unauthenticated},
+		{"expired", test.OpaqueToken("expired"), codes.Unauthenticated},
+		{"HTTP registry only", test.OpaqueToken("reports"), codes.Unauthenticated},
+		{"denied", test.OpaqueToken("other"), codes.PermissionDenied},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := t.Context()
+			if !strings.IsEmpty(tt.bearer) {
+				ctx = meta.AppendToOutgoingContext(ctx, grpc.AuthorizationKey, "Bearer "+tt.bearer)
+			}
+
+			resp, err := client.SayHello(ctx, &v1.SayHelloRequest{Name: "test"})
+			require.Equal(t, tt.code, status.Code(err), "unary")
+			if err == nil {
+				require.Equal(t, "Hello test", resp.GetMessage())
+			} else if tt.code == codes.Unauthenticated {
+				st, _ := status.FromError(err)
+				require.Equal(t, "grpc: unauthenticated", st.Message())
+			}
+
+			stream, err := client.SayStreamHello(ctx)
+			require.NoError(t, err)
+			reply, err := test.SendStreamHello(t, stream, "test")
+			require.Equal(t, tt.code, status.Code(err), "stream")
+			if err == nil {
+				require.Equal(t, "Hello test", reply.GetMessage())
+			}
+		})
+	}
 }

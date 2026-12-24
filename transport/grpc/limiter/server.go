@@ -47,8 +47,6 @@ type Server struct {
 //   - It attaches "ratelimit" and "ratelimit-policy" response metadata describing the current decision.
 //   - If the request is not allowed, the interceptor returns [codes.ResourceExhausted].
 //   - Otherwise, it invokes the handler.
-//
-// Callers should only install this interceptor when limiter is non-nil.
 func (s *Server) UnaryInterceptor() grpc.UnaryServerInterceptor {
 	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
 		if s.policy.IsOperation(info.FullMethod) {
@@ -84,8 +82,6 @@ func (s *Server) UnaryInterceptor() grpc.UnaryServerInterceptor {
 //   - It attaches "ratelimit" and "ratelimit-policy" response metadata describing the current decision.
 //   - If the stream is not allowed, the interceptor returns [codes.ResourceExhausted].
 //   - Otherwise, it invokes the handler.
-//
-// Callers should only install this interceptor when limiter is non-nil.
 func (s *Server) StreamInterceptor() grpc.StreamServerInterceptor {
 	return func(srv any, stream grpc.ServerStream, _ *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
 		decision, err := take(stream.Context(), s.Limiter)

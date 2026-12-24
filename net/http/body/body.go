@@ -34,10 +34,8 @@ func Close(body io.ReadCloser) {
 // handlers can read it normally, and closes the original body after handler
 // returns.
 //
-// Closing the original body is arranged only once buffering has been attempted, so the two rejections
-// that return before that — the Content-Length short-circuit and a buffering read error — leave it open.
-// The standard library server closes the request body itself once its handler returns, so this is
-// observable only to a non-stdlib embedder that serves this handler directly.
+// If Content-Length exceeds the limit or reading the body fails, the HTTP
+// server closes the original body when the handler returns.
 func NewHandler(handler http.Handler, limit int64) http.Handler {
 	return http.HandlerFunc(func(res http.ResponseWriter, req *http.Request) {
 		if req.ContentLength > limit {

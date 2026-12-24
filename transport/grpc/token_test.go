@@ -3,8 +3,10 @@ package grpc_test
 import (
 	"testing"
 
+	"github.com/alexfalkowski/go-service/v3/id/uuid"
 	"github.com/alexfalkowski/go-service/v3/internal/test"
 	"github.com/alexfalkowski/go-service/v3/time"
+	"github.com/alexfalkowski/go-service/v3/token"
 	"github.com/alexfalkowski/go-service/v3/transport/grpc"
 	"github.com/alexfalkowski/go-service/v3/transport/limiter"
 	"github.com/alexfalkowski/go-signal/v2/signaltest"
@@ -24,6 +26,18 @@ func TestNewServerLimiterWithoutSharedServerConfig(t *testing.T) {
 }
 
 func TestNewTokenUsesDefaultConfiguration(t *testing.T) {
-	tkn := grpc.NewToken(grpc.TokenParams{Config: test.NewGRPCTransportConfig()})
-	require.Nil(t, tkn)
+	cfg := test.NewGRPCTransportConfig()
+	params := grpc.TokenParams{Config: cfg, FS: test.FS, ID: uuid.NewGenerator(), Name: test.Name}
+	require.Nil(t, grpc.NewToken(params))
+
+	cfg.Token = test.NewToken("paseto")
+	tkn := grpc.NewToken(params)
+	require.NotNil(t, tkn)
+	verifiers := grpc.NewVerifierMap(params, tkn)
+	require.Same(t, tkn, verifiers[token.Paseto])
+	require.NotContains(t, verifiers, token.Inherit)
+	require.Contains(t, verifiers, token.JWT)
+
+	cfg.Token.Kind = "unknown"
+	require.Nil(t, grpc.NewToken(params))
 }

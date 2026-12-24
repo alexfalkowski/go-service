@@ -13,36 +13,31 @@ import (
 	"github.com/alexfalkowski/go-service/v3/token/paseto"
 )
 
-// NewToken constructs a generator and verifier for the configured token kind.
+// NewToken constructs a generator and verifier for the selected token kind.
 //
-// The facade delegates to the implementation selected by cfg.Kind:
+// Pass [JWT], [Opaque] or [Paseto] to use the corresponding settings in cfg.
+// To use the configured default, resolve [Config.Kind] with [ParseKind] first.
+// The service name scopes opaque token verification.
 //
-//   - "jwt": token/jwt
-//   - "opaque": token/opaque
-//   - "paseto": token/paseto
-//
-// Each implementation uses its nested configuration. The service name scopes
-// opaque token verification.
-//
-// A nil cfg is treated as disabled and returns nil. If Kind selects an implementation whose
-// nested config is missing, Generate/Verify return [github.com/alexfalkowski/go-service/v3/token/errors.ErrInvalidConfig] instead of panicking.
-//
-// Unknown kinds are treated as invalid configuration by the facade methods: Generate and Verify
+// NewToken returns nil for a nil config, [Inherit], [None] or an unknown kind.
+// For a known kind with missing nested settings, [Token.Generate] and [Token.Verify]
 // return [github.com/alexfalkowski/go-service/v3/token/errors.ErrInvalidConfig].
-func NewToken(cfg *Config, fs *os.FS, gen id.Generator, name env.Name) *Token {
+func NewToken(cfg *Config, kind Kind, fs *os.FS, gen id.Generator, name env.Name) *Token {
 	if !cfg.IsEnabled() {
 		return nil
 	}
 
-	t := &Token{}
-	switch cfg.Kind {
-	case "jwt":
+	t := &Token{kind: kind}
+	switch kind {
+	case JWT:
 		t.jwt = jwt.NewToken(cfg.JWT, fs, gen)
-	case "opaque":
+	case Opaque:
 		t.opaque = opaque.NewToken(cfg.Opaque, name)
 		t.fs = fs
-	case "paseto":
+	case Paseto:
 		t.paseto = paseto.NewToken(cfg.Paseto, fs, gen)
+	default:
+		return nil
 	}
 	return t
 }
@@ -53,6 +48,12 @@ type Token struct {
 	jwt    *jwt.Token
 	opaque *opaque.Token
 	paseto *paseto.Token
+	kind   Kind
+}
+
+// Kind reports the implementation selected when the token was constructed.
+func (t *Token) Kind() Kind {
+	return t.kind
 }
 
 // Generate returns a token for the configured kind.
@@ -65,13 +66,15 @@ type Token struct {
 //   - "opaque": reads the provisioned bearer on each call, ignoring aud and sub.
 //     Use [opaque.Token.Generate] to issue a bearer and registry digest offline.
 //
-// An absent opaque bearer source or unknown kind returns [github.com/alexfalkowski/go-service/v3/token/errors.ErrInvalidConfig].
+// A nil receiver or missing token settings return [github.com/alexfalkowski/go-service/v3/token/errors.ErrInvalidConfig].
 //
 // The returned bytes should be treated as read-only. Generate may return a
 // zero-allocation byte view over the generated token string. Callers that need
 // to mutate the bytes should clone the returned slice first.
 func (t *Token) Generate(aud, sub string) ([]byte, error) {
 	switch {
+	case t == nil:
+		return nil, token.ErrInvalidConfig
 	case t.jwt != nil:
 		tkn, err := t.jwt.Generate(aud, sub)
 		return strings.Bytes(tkn), err
@@ -93,9 +96,11 @@ func (t *Token) Generate(aud, sub string) ([]byte, error) {
 //     returns the subject ("sub") claim.
 //   - "opaque": returns the registered subject for an active service token.
 //
-// If the configured kind is unknown, Verify returns [github.com/alexfalkowski/go-service/v3/token/errors.ErrInvalidConfig].
+// A nil receiver or missing token settings return [github.com/alexfalkowski/go-service/v3/token/errors.ErrInvalidConfig].
 func (t *Token) Verify(tkn []byte, aud string) (string, error) {
 	switch {
+	case t == nil:
+		return strings.Empty, token.ErrInvalidConfig
 	case t.jwt != nil:
 		sub, err := t.jwt.Verify(bytes.String(tkn), aud)
 		return sub, invalidMatch(err)

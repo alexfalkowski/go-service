@@ -13,6 +13,15 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// RequireTokenKind resolves a fixture's configured token kind or fails the test.
+func RequireTokenKind(tb testing.TB, cfg *token.Config) token.Kind {
+	tb.Helper()
+
+	kind, ok := token.ParseKind(cfg.Kind)
+	require.True(tb, ok, "unknown token kind %q", cfg.Kind)
+	return kind
+}
+
 // NewOpaqueConfig loads the HTTP and gRPC token registries from the shared fixture.
 func NewOpaqueConfig(tb testing.TB) *config.Config {
 	tb.Helper()
@@ -39,7 +48,7 @@ p, reporting, grpc:/greet.v1.GreeterService/SayStreamHello, invoke`)
 			c = cfg.Transport.GRPC.Token
 		}
 		o.generator = generator
-		o.verifier = token.NewToken(c, nil, nil, Name)
+		o.verifier = token.NewToken(c, token.Opaque, nil, nil, Name)
 		policy.apply(o)
 	})
 }

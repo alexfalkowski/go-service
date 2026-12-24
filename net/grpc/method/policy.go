@@ -1,12 +1,16 @@
 package method
 
-import "google.golang.org/grpc"
+import (
+	"github.com/alexfalkowski/go-service/v3/token"
+	"google.golang.org/grpc"
+)
 
 // NewPolicy constructs a method policy.
 func NewPolicy() *Policy {
 	return &Policy{
-		operations:      map[string]struct{}{},
-		unauthenticated: map[string]struct{}{},
+		operations:  map[string]struct{}{},
+		methodAuth:  map[string]token.Kind{},
+		serviceAuth: map[string]token.Kind{},
 	}
 }
 
@@ -15,25 +19,15 @@ func NewPolicy() *Policy {
 // Populate Policy during service registration before the server starts. See
 // the package documentation for the middleware behavior of each classification.
 type Policy struct {
-	operations      map[string]struct{}
-	unauthenticated map[string]struct{}
+	operations  map[string]struct{}
+	methodAuth  map[string]token.Kind
+	serviceAuth map[string]token.Kind
 }
 
-// Operation marks name as an operation method.
-//
-// Operation methods skip server request logs, spans, and metrics. They bypass
-// transport token verification and access control. Unary operations also bypass metadata extraction and limiting,
-// while operation streams retain metadata extraction and stream limiting.
+// Operation marks name as an operation unless an explicit token kind is required.
+// See [Policy.IsOperation] for precedence and the package documentation for exemptions.
 func (p *Policy) Operation(name string) {
 	p.operations[name] = struct{}{}
-}
-
-// AllowUnauthenticated marks name as not requiring transport token authentication.
-//
-// Unauthenticated methods also bypass access control, but retain the normal
-// metadata extraction, logging, and limiting behavior.
-func (p *Policy) AllowUnauthenticated(name string) {
-	p.unauthenticated[name] = struct{}{}
 }
 
 // OperationService marks every unary and stream method in desc as an operation method.
@@ -48,28 +42,41 @@ func (p *Policy) OperationService(desc *grpc.ServiceDesc) {
 	}
 }
 
-// AllowUnauthenticatedService marks every unary and stream method in desc as not requiring transport token authentication.
-//
-// See [Policy.AllowUnauthenticated] for the middleware consequences.
-func (p *Policy) AllowUnauthenticatedService(desc *grpc.ServiceDesc) {
+// SetAuth selects authentication for a full method name, overriding [Policy.SetServiceAuth].
+// The last call wins. Use [token.Inherit] to restore the transport policy.
+func (p *Policy) SetAuth(name string, kind token.Kind) {
+	p.methodAuth[name] = kind
+}
+
+// SetServiceAuth sets the default for every unary and streaming method in desc.
+// The last service setting wins without changing individual method overrides.
+func (p *Policy) SetServiceAuth(desc *grpc.ServiceDesc, kind token.Kind) {
 	for _, method := range desc.Methods {
-		p.AllowUnauthenticated(fullMethodName(desc.ServiceName, method.MethodName))
+		p.serviceAuth[fullMethodName(desc.ServiceName, method.MethodName)] = kind
 	}
 	for _, stream := range desc.Streams {
-		p.AllowUnauthenticated(fullMethodName(desc.ServiceName, stream.StreamName))
+		p.serviceAuth[fullMethodName(desc.ServiceName, stream.StreamName)] = kind
 	}
 }
 
-// IsOperation reports whether name is an operation method.
-func (p *Policy) IsOperation(name string) bool {
-	_, ok := p.operations[name]
-	return ok
+// AuthKind returns the method override, the service setting, or [token.Inherit].
+func (p *Policy) AuthKind(name string) token.Kind {
+	if kind, ok := p.methodAuth[name]; ok {
+		return kind
+	}
+	return p.serviceAuth[name]
 }
 
-// IsUnauthenticated reports whether name does not require transport token authentication.
+// IsOperation reports whether name has operation exemptions. An explicit token
+// requirement takes precedence regardless of registration order.
+func (p *Policy) IsOperation(name string) bool {
+	_, ok := p.operations[name]
+	return ok && !p.AuthKind(name).IsTokenRequired()
+}
+
+// IsUnauthenticated reports whether name selects [token.None].
 func (p *Policy) IsUnauthenticated(name string) bool {
-	_, ok := p.unauthenticated[name]
-	return ok
+	return p.AuthKind(name) == token.None
 }
 
 func fullMethodName(service, method string) string {

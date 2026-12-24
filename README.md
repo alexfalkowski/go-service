@@ -364,7 +364,7 @@ See [docs/telemetry.md](docs/telemetry.md) for the config shape, metadata, propa
 
 ## 🎫 Tokens
 
-Set `transport.http.token.kind` and `transport.grpc.token.kind` independently to `jwt`, `paseto`, or `opaque`. Each transport has its own `token.opaque.tokens` registry. HTTP routes can [select a token kind](docs/tokens.md#selecting-a-token-kind-per-http-route) with `http.WithRouteAuth`.
+Set `transport.http.token.kind` and `transport.grpc.token.kind` independently to `jwt`, `paseto`, or `opaque`. Each transport has its own `token.opaque.tokens` registry. Select a token kind per [HTTP route](docs/tokens.md#selecting-a-token-kind-per-http-route) or [gRPC method](docs/tokens.md#selecting-a-token-kind-per-grpc-method). See the [gRPC migration guide](docs/transport.md#migrating-grpc-authentication) for the replacement policy calls and required opaque registry.
 
 > [!IMPORTANT]
 > Every token-protected HTTP route now requires a Casbin grant. Before upgrading, configure `transport.access` and review grants for all protected HTTP and gRPC methods. The policy is shared.

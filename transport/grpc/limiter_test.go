@@ -13,6 +13,7 @@ import (
 	"github.com/alexfalkowski/go-service/v3/net/grpc/method"
 	"github.com/alexfalkowski/go-service/v3/net/grpc/status"
 	"github.com/alexfalkowski/go-service/v3/time"
+	"github.com/alexfalkowski/go-service/v3/token"
 	grpclimiter "github.com/alexfalkowski/go-service/v3/transport/grpc/limiter"
 	"github.com/alexfalkowski/go-service/v3/transport/limiter"
 	"github.com/alexfalkowski/go-signal/v2/signaltest"
@@ -220,6 +221,32 @@ func TestClientLimiterStreamSendRejected(t *testing.T) {
 	require.True(t, status.IsLocalError(err))
 	require.Equal(t, codes.ResourceExhausted, status.Code(err))
 	require.ErrorIs(t, stream.Context().Err(), context.Canceled)
+}
+
+func TestExplicitMethodLimitsVerifiedSubjectsBeforeAccess(t *testing.T) {
+	world := test.NewWorld(t, test.WithWorldGRPC(), test.WithWorldTransportConfig(test.NewOpaqueConfig(t).Transport),
+		test.WithWorldServerLimiter(test.NewLimiterConfig("user-id", "1m", 1)),
+		test.WithWorldAccessPolicy(t, "p, reporting, grpc:/greet.v1.GreeterService/SayHello, invoke"))
+	world.GRPCMethodPolicy.SetServiceAuth(&v1.GreeterService_ServiceDesc, token.Opaque)
+	conn := test.RequireGRPCConn(t, world.Start())
+	t.Cleanup(func() {
+		require.NoError(t, conn.Close())
+	})
+	client := v1.NewGreeterServiceClient(conn)
+
+	for _, tt := range []struct {
+		id   string
+		code codes.Code
+	}{
+		{"other", codes.PermissionDenied},
+		{"stream", codes.OK},
+		{"other", codes.ResourceExhausted},
+		{"stream", codes.ResourceExhausted},
+	} {
+		ctx := grpcmeta.AppendToOutgoingContext(t.Context(), grpc.AuthorizationKey, "Bearer "+test.OpaqueToken(tt.id))
+		_, err := client.SayHello(ctx, &v1.SayHelloRequest{Name: "test"})
+		require.Equal(t, tt.code, status.Code(err), "token %s", tt.id)
+	}
 }
 
 func TestServerLimiterUsesVerifiedUserIDUnary(t *testing.T) {

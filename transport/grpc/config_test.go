@@ -6,6 +6,7 @@ import (
 	"github.com/alexfalkowski/go-service/v3/config/server"
 	"github.com/alexfalkowski/go-service/v3/internal/test"
 	"github.com/alexfalkowski/go-service/v3/time"
+	"github.com/alexfalkowski/go-service/v3/token/opaque"
 	"github.com/alexfalkowski/go-service/v3/transport/grpc"
 	"github.com/stretchr/testify/require"
 )
@@ -35,4 +36,20 @@ func TestConfigRejectsNegativeUnaryTimeout(t *testing.T) {
 	cfg := &grpc.Config{Config: server.Config{}, Timeout: -time.Second}
 
 	require.Error(t, test.Validator.Struct(cfg))
+}
+
+func TestConfigRequiresRegistryForOpaqueMethods(t *testing.T) {
+	for _, kind := range []string{"jwt", "paseto"} {
+		t.Run(kind, func(t *testing.T) {
+			cfg := test.NewGRPCTransportConfig()
+			cfg.Token = test.NewToken(kind)
+			require.NoError(t, test.Validator.Struct(cfg))
+
+			cfg.Token.Opaque = test.NewOpaqueClientToken("env:REPORTS_TOKEN").Opaque
+			require.Error(t, test.Validator.Struct(cfg))
+
+			cfg.Token.Opaque.Tokens = opaque.Tokens{}
+			require.NoError(t, test.Validator.Struct(cfg))
+		})
+	}
 }

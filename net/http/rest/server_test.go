@@ -14,6 +14,7 @@ import (
 	"github.com/alexfalkowski/go-service/v3/net/http/media"
 	"github.com/alexfalkowski/go-service/v3/net/http/rest"
 	"github.com/alexfalkowski/go-service/v3/strings"
+	"github.com/alexfalkowski/go-service/v3/token"
 	"github.com/alexfalkowski/go-service/v3/transport/http/body"
 	"github.com/stretchr/testify/require"
 )
@@ -27,7 +28,7 @@ func TestGetAcceptsUnaryHandler(t *testing.T) {
 	var handler unary.Handler[test.Response] = func(context.Context) (*test.Response, error) {
 		return &test.Response{Greeting: "Hello Bob"}, nil
 	}
-	server.Get("/hello", handler, http.WithRouteOperation(), http.WithRouteAuth(http.AuthNone))
+	server.Get("/hello", handler, http.WithRouteOperation(), http.WithRouteAuth(token.None))
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/hello", http.NoBody)
 	res := httptest.NewRecorder()
@@ -51,7 +52,7 @@ func TestStreamGetSendsValuesAndMarksRouteStreaming(t *testing.T) {
 		}
 
 		return stream.Send(&test.Response{Greeting: "Hello Alice"})
-	}, http.WithRouteOperation(), http.WithRouteAuth(http.AuthNone))
+	}, http.WithRouteOperation(), http.WithRouteAuth(token.None))
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/hello", http.NoBody)
 	req.Header.Set(http.AcceptKey, media.NDJSON)
@@ -82,7 +83,7 @@ func TestStreamRouteLimitsRequestBody(t *testing.T) {
 	server.StreamRoute("POST /hello", func(context.Context, *rest.Stream[test.Response]) error {
 		called = true
 		return nil
-	}, http.WithRouteOperation(), http.WithRouteAuth(http.AuthNone))
+	}, http.WithRouteOperation(), http.WithRouteAuth(token.None))
 
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "/hello", &test.UnknownLengthReader{Reader: strings.NewReader(strings.Repeat("a", 100))})
 	require.NoError(t, err)

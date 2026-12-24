@@ -51,7 +51,7 @@ type ServerParams struct {
 	// ID generates request IDs when one is not already present.
 	ID id.Generator
 
-	// Verifiers maps route authentication kinds to verifiers, including [http.AuthDefault].
+	// Verifiers maps token kinds to verifiers, including the transport default.
 	Verifiers token.VerifierMap
 
 	// Access authorizes verified identities. A nil controller denies token-protected requests.

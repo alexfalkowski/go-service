@@ -13,6 +13,7 @@ import (
 	"github.com/alexfalkowski/go-service/v3/net/http/media"
 	"github.com/alexfalkowski/go-service/v3/net/http/rpc"
 	"github.com/alexfalkowski/go-service/v3/strings"
+	"github.com/alexfalkowski/go-service/v3/token"
 	"github.com/stretchr/testify/require"
 )
 
@@ -42,7 +43,7 @@ func TestRouteAppliesRouteOptions(t *testing.T) {
 	router := http.NewRouter(mux, policy)
 	server := rpc.NewServer(router, test.UnaryContent, test.StreamContent, stream.Options{})
 
-	server.Route("/hello", test.SuccessSayHello, http.WithRouteOperation(), http.WithRouteAuth(http.AuthNone))
+	server.Route("/hello", test.SuccessSayHello, http.WithRouteOperation(), http.WithRouteAuth(token.None))
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/hello", http.NoBody)
 	require.True(t, policy.IsOperation(req))
@@ -73,7 +74,7 @@ func TestStreamRouteRecvAndSendOverHTTP2(t *testing.T) {
 				return err
 			}
 		}
-	}, http.WithRouteOperation(), http.WithRouteAuth(http.AuthNone))
+	}, http.WithRouteOperation(), http.WithRouteAuth(token.None))
 
 	body := "{\"Name\":\"Bob\"}\n{\"Name\":\"Alice\"}\n"
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/hello", strings.NewReader(body))

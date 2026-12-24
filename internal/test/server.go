@@ -113,10 +113,12 @@ func (s *Server) Register() error {
 	}
 
 	if s.RegisterGRPC {
+		tokens := grpc.TokenParams{Config: s.TransportConfig.GRPC, FS: FS, ID: s.Generator, Name: Name}
 		params := grpc.ServerParams{
 			Shutdowner: sh,
 			Config:     s.TransportConfig.GRPC,
 			Logger:     s.Logger,
+			Verifiers:  grpc.NewVerifierMap(tokens, grpc.NewToken(tokens)),
 			Verifier:   s.Verifier, Access: s.Access, ID: s.Generator,
 			UserAgent: UserAgent, Version: Version,
 			Limiter:      s.GRPCLimiter,

@@ -16,6 +16,7 @@ import (
 	"github.com/alexfalkowski/go-service/v3/net/http/meta"
 	"github.com/alexfalkowski/go-service/v3/net/http/mvc"
 	"github.com/alexfalkowski/go-service/v3/net/http/status"
+	"github.com/alexfalkowski/go-service/v3/token"
 	"github.com/stretchr/testify/require"
 )
 
@@ -989,7 +990,7 @@ func TestGetAppliesRouteOptions(t *testing.T) {
 			return view, &test.Page{}, nil
 		},
 	}
-	require.True(t, server.Get("/hello", action, mvc.WithRouteAuth(http.AuthJWT), mvc.WithRouteAuth(http.AuthNone), mvc.WithRouteCacheControl(cacheControl)))
+	require.True(t, server.Get("/hello", action, mvc.WithRouteAuth(token.JWT), mvc.WithRouteAuth(token.None), mvc.WithRouteCacheControl(cacheControl)))
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/hello", http.NoBody)
 	res := httptest.NewRecorder()
@@ -1012,7 +1013,7 @@ func TestStaticFileAppliesRouteOptions(t *testing.T) {
 		Layout:      test.Layout,
 	})
 
-	require.True(t, server.StaticFile("/robots.txt", "static/robots.txt", mvc.WithStaticAuth(http.AuthJWT), mvc.WithStaticAuth(http.AuthNone)))
+	require.True(t, server.StaticFile("/robots.txt", "static/robots.txt", mvc.WithStaticAuth(token.JWT), mvc.WithStaticAuth(token.None)))
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/robots.txt", http.NoBody)
 	res := httptest.NewRecorder()

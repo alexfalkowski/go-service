@@ -13,6 +13,10 @@
 //   - Operation streams retain metadata extraction and stream limiting, but
 //     skip server request telemetry and bypass token verification and access control.
 //
+// Use [Policy.SetServiceAuth] for a service default and [Policy.SetAuth] for
+// individual overrides. An explicit token requirement takes precedence over
+// operation exemptions in either order, so the normal middleware runs.
+//
 // Operation streams intentionally remain limited because long-lived streams,
 // such as gRPC health Watch, can hold server resources. Populate a [Policy]
 // during service registration; it is not a runtime reconfiguration API.

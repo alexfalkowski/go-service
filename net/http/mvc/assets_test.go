@@ -17,6 +17,7 @@ import (
 	"github.com/alexfalkowski/go-service/v3/net/http/mvc"
 	"github.com/alexfalkowski/go-service/v3/net/http/status"
 	"github.com/alexfalkowski/go-service/v3/strings"
+	"github.com/alexfalkowski/go-service/v3/token"
 	"github.com/stretchr/testify/require"
 )
 
@@ -24,15 +25,15 @@ func TestNewServerAppliesAssetAuthenticationOptions(t *testing.T) {
 	for _, scenario := range []struct {
 		name    string
 		options []mvc.StaticOption
-		kind    http.AuthKind
+		kind    token.Kind
 	}{
 		{name: "default policy"},
-		{name: "restore default", options: []mvc.StaticOption{mvc.WithStaticAuth(http.AuthNone), mvc.WithStaticAuth(http.AuthDefault)}, kind: http.AuthDefault},
-		{name: "unauthenticated", options: []mvc.StaticOption{mvc.WithStaticAuth(http.AuthNone)}, kind: http.AuthNone},
-		{name: "authenticated", options: []mvc.StaticOption{mvc.WithStaticAuth(http.AuthJWT)}, kind: http.AuthJWT},
-		{name: "last kind", options: []mvc.StaticOption{mvc.WithStaticAuth(http.AuthJWT), mvc.WithStaticAuth(http.AuthPaseto)}, kind: http.AuthPaseto},
-		{name: "clear kind", options: []mvc.StaticOption{mvc.WithStaticAuth(http.AuthJWT), mvc.WithStaticAuth(http.AuthNone)}, kind: http.AuthNone},
-		{name: "clear exemption", options: []mvc.StaticOption{mvc.WithStaticAuth(http.AuthNone), mvc.WithStaticAuth(http.AuthOpaque)}, kind: http.AuthOpaque},
+		{name: "restore default", options: []mvc.StaticOption{mvc.WithStaticAuth(token.None), mvc.WithStaticAuth(token.Inherit)}, kind: token.Inherit},
+		{name: "unauthenticated", options: []mvc.StaticOption{mvc.WithStaticAuth(token.None)}, kind: token.None},
+		{name: "authenticated", options: []mvc.StaticOption{mvc.WithStaticAuth(token.JWT)}, kind: token.JWT},
+		{name: "last kind", options: []mvc.StaticOption{mvc.WithStaticAuth(token.JWT), mvc.WithStaticAuth(token.Paseto)}, kind: token.Paseto},
+		{name: "clear kind", options: []mvc.StaticOption{mvc.WithStaticAuth(token.JWT), mvc.WithStaticAuth(token.None)}, kind: token.None},
+		{name: "clear exemption", options: []mvc.StaticOption{mvc.WithStaticAuth(token.None), mvc.WithStaticAuth(token.Opaque)}, kind: token.Opaque},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			assets, err := mvc.NewAssets(test.FileSystem, "/assets", []mvc.Asset{
@@ -69,7 +70,7 @@ func TestStaticAssetsServeFingerprintedCSSAndJavaScript(t *testing.T) {
 		{Name: "print.css", File: "styles/base.css"},
 		{Name: "site.js", EntryPoint: "assets/scripts/site.js"},
 		{Name: "reports.js", EntryPoint: "reports/entry.js"},
-	}, mvc.WithStaticAuth(http.AuthNone), mvc.WithStaticCacheControl(cacheControl))
+	}, mvc.WithStaticAuth(token.None), mvc.WithStaticCacheControl(cacheControl))
 	require.NoError(t, err)
 
 	mux := http.NewServeMux()

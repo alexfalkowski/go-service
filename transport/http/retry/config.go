@@ -29,7 +29,7 @@ type Config struct {
 	// configured failure status codes are retryable; include the defaults here as well when
 	// custom configuration should extend rather than replace the default list.
 	//
-	// Decoded configuration accepts only 4xx and 5xx status codes. Direct public API
-	// construction ignores non-failure status codes so successful responses cannot become retryable.
+	// Configuration validation accepts only 4xx and 5xx status codes.
+	// The retry policy ignores all other status codes.
 	StatusCodes []int `yaml:"status_codes,omitempty" json:"status_codes,omitempty" toml:"status_codes,omitempty" validate:"omitempty,dive,gte=400,lte=599"`
 }

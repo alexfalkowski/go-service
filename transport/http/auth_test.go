@@ -23,7 +23,8 @@ import (
 func TestUnaryHandlerAuthenticatesSupportedToken(t *testing.T) {
 	for _, kind := range []string{"jwt", "paseto"} {
 		t.Run(kind, func(t *testing.T) {
-			tkn := httptoken.NewToken(test.NewToken(kind), test.FS, uuid.NewGenerator(), test.Name)
+			cfg := test.NewToken(kind)
+			tkn := httptoken.NewToken(cfg, test.RequireTokenKind(t, cfg), test.FS, uuid.NewGenerator(), test.Name)
 
 			world := test.NewStartedWorld(t, test.WithWorldTelemetry("otlp"), test.WithWorldHTTP(),
 				test.WithWorldToken(httptoken.NewGenerator(tkn), tkn), test.WithWorldAccessPolicy(t, "p, test, http:POST /hello, invoke"))
@@ -90,7 +91,7 @@ func TestAuthenticationPreservesRouteMisses(t *testing.T) {
 func TestOpaqueClientUsesProvisionedBearer(t *testing.T) {
 	t.Setenv("REPORTS_TOKEN", test.OpaqueToken("reports"))
 	cfg := test.NewOpaqueClientToken("env:REPORTS_TOKEN")
-	tkn := httptoken.NewToken(cfg, test.FS, nil, "client")
+	tkn := httptoken.NewToken(cfg, token.Opaque, test.FS, nil, "client")
 	world := test.NewWorld(t, test.WithWorldHTTP(), test.WithWorldOpaqueTokens(t, httptoken.NewGenerator(tkn)))
 	world.HandleRoute("GET /reports", http.HandlerFunc(func(res http.ResponseWriter, req *http.Request) {
 		_, _ = res.Write([]byte(meta.UserID(req.Context()).Value()))
@@ -121,7 +122,7 @@ func TestOpaqueTokenAuthentication(t *testing.T) {
 	})
 	world.HandleRoute("GET /reports", handler)
 	world.HandleRoute("GET /reports/{id}", handler)
-	world.HandleRoute("GET /public", handler, http.WithRouteAuth(http.AuthNone))
+	world.HandleRoute("GET /public", handler, http.WithRouteAuth(token.None))
 	world.HandleRoute("GET /ops", handler, http.WithRouteOperation())
 	world.Start()
 
@@ -248,7 +249,7 @@ func TestRouteAuthRejectsMiddlewareRewrites(t *testing.T) {
 	cfg := test.NewInsecureTransportConfig()
 	cfg.HTTP.Token = test.NewToken("jwt")
 	cfg.HTTP.Token.Opaque = test.NewOpaqueConfig(t).Transport.HTTP.Token.Opaque
-	jwt := token.NewToken(cfg.HTTP.Token, test.FS, uuid.NewGenerator(), test.Name)
+	jwt := token.NewToken(cfg.HTTP.Token, token.JWT, test.FS, uuid.NewGenerator(), test.Name)
 	rewrite := test.RequestMiddleware(func(req *http.Request) {
 		switch req.URL.Path {
 		case "/reports/path":
@@ -276,12 +277,12 @@ p, reporting, http:GET /signed/{id}, invoke`))
 	handler := http.HandlerFunc(func(res http.ResponseWriter, _ *http.Request) {
 		res.Header().Set("X-Dispatched", "true")
 	})
-	world.HandleRoute("GET /reports/{id}", handler, http.WithRouteAuth(http.AuthOpaque))
-	world.HandleRoute("CONNECT /reports/{id}", handler, http.WithRouteAuth(http.AuthOpaque))
-	world.HandleRoute("POST /reports/{id}", handler, http.WithRouteAuth(http.AuthJWT))
-	world.HandleRoute("GET private.example/reports/{id}", handler, http.WithRouteAuth(http.AuthJWT))
-	world.HandleRoute("GET /{id}", handler, http.WithRouteAuth(http.AuthJWT))
-	world.HandleRoute("GET /public", handler, http.WithRouteAuth(http.AuthNone))
+	world.HandleRoute("GET /reports/{id}", handler, http.WithRouteAuth(token.Opaque))
+	world.HandleRoute("CONNECT /reports/{id}", handler, http.WithRouteAuth(token.Opaque))
+	world.HandleRoute("POST /reports/{id}", handler, http.WithRouteAuth(token.JWT))
+	world.HandleRoute("GET private.example/reports/{id}", handler, http.WithRouteAuth(token.JWT))
+	world.HandleRoute("GET /{id}", handler, http.WithRouteAuth(token.JWT))
+	world.HandleRoute("GET /public", handler, http.WithRouteAuth(token.None))
 	world.HandleRoute("GET /signed", handler)
 	world.HandleRoute("GET /signed/{id}", handler)
 	world.Start()
@@ -321,15 +322,15 @@ func TestMiddlewareRewritesWithoutDefaultAuthentication(t *testing.T) {
 	})
 	for _, tt := range []struct {
 		name   string
-		kind   http.AuthKind
+		kind   token.Kind
 		status int
 	}{
-		{"no authentication", http.AuthDefault, http.StatusNoContent},
-		{"explicit token route", http.AuthOpaque, http.StatusForbidden},
+		{"no authentication", token.Inherit, http.StatusNoContent},
+		{"explicit token route", token.Opaque, http.StatusForbidden},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			world := test.NewWorld(t, test.WithWorldHTTP(rewrite))
-			world.RestServer.Get("/public", test.RestContent, http.WithRouteAuth(http.AuthNone))
+			world.RestServer.Get("/public", test.RestContent, http.WithRouteAuth(token.None))
 			world.HandleRoute("GET /hello", http.HandlerFunc(func(res http.ResponseWriter, _ *http.Request) {
 				res.WriteHeader(http.StatusNoContent)
 			}), http.WithRouteAuth(tt.kind))
@@ -344,25 +345,25 @@ func TestMiddlewareRewritesWithoutDefaultAuthentication(t *testing.T) {
 
 func TestRouteTokenRequiresConfiguration(t *testing.T) {
 	cfg := test.NewOpaqueConfig(t).Transport.HTTP.Token
-	opaque := token.NewToken(cfg, test.FS, nil, test.Name)
+	opaque := token.NewToken(cfg, token.Opaque, test.FS, nil, test.Name)
 	for _, tt := range []struct {
 		name     string
-		kind     http.AuthKind
+		kind     token.Kind
 		config   *token.Config
 		verifier token.Verifier
 		status   int
 	}{
-		{"no authentication", http.AuthOpaque, nil, nil, http.StatusUnauthorized},
+		{"no authentication", token.Opaque, nil, nil, http.StatusUnauthorized},
 		{"unknown kind without verifier", 255, nil, nil, http.StatusUnauthorized},
 		{"unknown kind", 255, cfg, opaque, http.StatusUnauthorized},
-		{"default without access policy", http.AuthDefault, cfg, opaque, http.StatusForbidden},
-		{"custom default without token config", http.AuthDefault, nil, test.AcceptingVerifier{}, http.StatusForbidden},
-		{"custom default rejects configured token", http.AuthDefault, cfg, test.NewVerifier("other"), http.StatusUnauthorized},
-		{"default verifier only", http.AuthOpaque, nil, test.AcceptingVerifier{}, http.StatusUnauthorized},
-		{"no opaque registry", http.AuthOpaque, test.NewToken("jwt"), test.AcceptingVerifier{}, http.StatusUnauthorized},
-		{"explicit kind with custom default", http.AuthOpaque, cfg, test.NewVerifier("other"), http.StatusForbidden},
-		{"no access policy", http.AuthOpaque, cfg, opaque, http.StatusForbidden},
-		{"no default or access policy", http.AuthOpaque, cfg, nil, http.StatusForbidden},
+		{"default without access policy", token.Inherit, cfg, opaque, http.StatusForbidden},
+		{"custom default without token config", token.Inherit, nil, test.AcceptingVerifier{}, http.StatusForbidden},
+		{"custom default rejects configured token", token.Inherit, cfg, test.NewVerifier("other"), http.StatusUnauthorized},
+		{"default verifier only", token.Opaque, nil, test.AcceptingVerifier{}, http.StatusUnauthorized},
+		{"no opaque registry", token.Opaque, test.NewToken("jwt"), test.AcceptingVerifier{}, http.StatusUnauthorized},
+		{"explicit kind with custom default", token.Opaque, cfg, test.NewVerifier("other"), http.StatusForbidden},
+		{"no access policy", token.Opaque, cfg, opaque, http.StatusForbidden},
+		{"no default or access policy", token.Opaque, cfg, nil, http.StatusForbidden},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			transport := test.NewInsecureTransportConfig()
@@ -391,17 +392,17 @@ func TestRouteTokenRequiresConfiguration(t *testing.T) {
 func TestSignedRouteTokenRequiresGrant(t *testing.T) {
 	for _, tc := range []struct {
 		name string
-		kind http.AuthKind
+		kind token.Kind
 	}{
-		{"jwt", http.AuthJWT},
-		{"paseto", http.AuthPaseto},
+		{"jwt", token.JWT},
+		{"paseto", token.Paseto},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := test.NewInsecureTransportConfig()
 			cfg.HTTP.Token = test.NewToken("opaque")
 			cfg.HTTP.Token.Opaque = test.NewOpaqueConfig(t).Transport.HTTP.Token.Opaque
-			verifier := token.NewToken(cfg.HTTP.Token, test.FS, uuid.NewGenerator(), test.Name)
-			issuer := token.NewToken(test.NewToken(tc.name), test.FS, uuid.NewGenerator(), test.Name)
+			verifier := token.NewToken(cfg.HTTP.Token, token.Opaque, test.FS, uuid.NewGenerator(), test.Name)
+			issuer := token.NewToken(cfg.HTTP.Token, tc.kind, test.FS, uuid.NewGenerator(), test.Name)
 			world := test.NewWorld(t, test.WithWorldHTTP(), test.WithWorldTransportConfig(cfg), test.WithWorldToken(nil, verifier),
 				test.WithWorldAccessPolicy(t, "p, reporting, http:GET /reports/{id}, invoke"))
 			world.RestServer.Get("/reports/{id}", test.RestContent, http.WithRouteAuth(tc.kind))
@@ -433,7 +434,7 @@ func TestDefaultTokenRequiresAccessPolicy(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			cfg := test.NewToken(kind)
 			cfg.Opaque = test.NewOpaqueConfig(t).Transport.HTTP.Token.Opaque
-			tkn := token.NewToken(cfg, test.FS, uuid.NewGenerator(), test.Name)
+			tkn := token.NewToken(cfg, test.RequireTokenKind(t, cfg), test.FS, uuid.NewGenerator(), test.Name)
 			bearer := test.OpaqueToken("reports")
 			if kind != "opaque" {
 				raw, err := tkn.Generate("GET /reports", "reporting")
@@ -456,8 +457,9 @@ func TestDefaultTokenRequiresAccessPolicy(t *testing.T) {
 }
 
 func TestUnaryHandlerRejectsUnknownTokenKind(t *testing.T) {
-	cfg := test.NewToken("none")
-	tkn := token.NewToken(cfg, test.FS, nil, test.Name)
+	cfg := test.NewToken("jwt")
+	require.Nil(t, httptoken.NewToken(cfg, 255, test.FS, nil, test.Name))
+	tkn := token.NewToken(cfg, 255, test.FS, nil, test.Name)
 
 	world := test.NewStartedWorld(t, test.WithWorldTelemetry("otlp"), test.WithWorldToken(test.NewGenerator("test", nil), tkn), test.WithWorldHTTP())
 
@@ -531,7 +533,7 @@ func TestAuthDoesNotBypassApplicationMetricsPath(t *testing.T) {
 
 func TestRejectsInvalidAuthUnary(t *testing.T) {
 	log, capture := test.NewCaptureLogger()
-	verifier := token.NewToken(test.NewToken("paseto"), test.FS, uuid.NewGenerator(), test.Name)
+	verifier := token.NewToken(test.NewToken("paseto"), token.Paseto, test.FS, uuid.NewGenerator(), test.Name)
 	generator := test.NewGenerator("secret-header.secret-claims.signature", nil)
 	world := test.NewStartedWorld(t, test.WithWorldLogger(log), test.WithWorldToken(generator, verifier), test.WithWorldHTTP())
 
@@ -689,7 +691,7 @@ func newTokenRouteWorld(t *testing.T) (*test.World, *httptoken.Token) {
 	cfg := test.NewSecureTransportConfig()
 	cfg.HTTP.Token = test.NewToken("jwt")
 	cfg.HTTP.Token.Opaque = test.NewOpaqueConfig(t).Transport.HTTP.Token.Opaque
-	jwt := httptoken.NewToken(cfg.HTTP.Token, test.FS, uuid.NewGenerator(), test.Name)
+	jwt := httptoken.NewToken(cfg.HTTP.Token, token.JWT, test.FS, uuid.NewGenerator(), test.Name)
 	policy := `p, reader, http:GET /reports/{id}, invoke
 p, reader, http:POST /greet.v1.GreeterService/SayHello, invoke
 p, reader, http:GET /dashboard, invoke
@@ -704,19 +706,19 @@ g, reporting, reader`
 		user := meta.UserID(ctx).Value()
 		return &user, nil
 	}
-	world.RestServer.Get("/reports/{id}", identity, http.WithRouteAuth(http.AuthOpaque))
-	world.RestServer.Get("/private", identity, http.WithRouteAuth(http.AuthOpaque), http.WithRouteOperation())
-	world.RestServer.Get("/signed", identity, http.WithRouteAuth(http.AuthNone), http.WithRouteAuth(http.AuthDefault))
-	world.RestServer.Get("/events", identity, http.WithRouteAuth(http.AuthOpaque), http.WithRouteAuth(http.AuthNone))
+	world.RestServer.Get("/reports/{id}", identity, http.WithRouteAuth(token.Opaque))
+	world.RestServer.Get("/private", identity, http.WithRouteAuth(token.Opaque), http.WithRouteOperation())
+	world.RestServer.Get("/signed", identity, http.WithRouteAuth(token.None), http.WithRouteAuth(token.Inherit))
+	world.RestServer.Get("/events", identity, http.WithRouteAuth(token.Opaque), http.WithRouteAuth(token.None))
 	world.RestServer.Post("/reports/ops", test.NoContent, http.WithRouteOperation())
-	world.RPCServer.Route("/greet.v1.GreeterService/SayHello", test.SuccessSayHello, http.WithRouteAuth(http.AuthOpaque))
-	world.MVCServer.StaticPathValue("/assets/{file}", "file", "static", mvc.WithStaticAuth(http.AuthNone), mvc.WithStaticAuth(http.AuthOpaque))
+	world.RPCServer.Route("/greet.v1.GreeterService/SayHello", test.SuccessSayHello, http.WithRouteAuth(token.Opaque))
+	world.MVCServer.StaticPathValue("/assets/{file}", "file", "static", mvc.WithStaticAuth(token.None), mvc.WithStaticAuth(token.Opaque))
 	page := world.MVCServer.NewFullView("views/hello.tmpl")
 	world.MVCServer.Get("/dashboard", mvc.Action[test.Page]{
 		Handle: func(context.Context) (*mvc.View, *test.Page, error) {
 			return page, &test.Model, nil
 		},
-	}, mvc.WithRouteAuth(http.AuthNone), mvc.WithRouteAuth(http.AuthOpaque))
+	}, mvc.WithRouteAuth(token.None), mvc.WithRouteAuth(token.Opaque))
 	world.RegisterEvents(t.Context())
 	return world.Start(), jwt
 }
@@ -728,7 +730,8 @@ func newMixedAuthWorld(t *testing.T, kind string) *test.World {
 	if kind == "opaque" {
 		auth = test.WithWorldOpaqueTokens(t, nil)
 	} else {
-		auth = test.WithWorldToken(nil, token.NewToken(test.NewToken(kind), test.FS, uuid.NewGenerator(), test.Name))
+		cfg := test.NewToken(kind)
+		auth = test.WithWorldToken(nil, token.NewToken(cfg, test.RequireTokenKind(t, cfg), test.FS, uuid.NewGenerator(), test.Name))
 	}
 
 	world := test.NewWorld(t, test.WithWorldHTTP(test.RequestMiddleware(clearPattern), &test.HeaderHandler{}), auth,
@@ -741,7 +744,7 @@ func newMixedAuthWorld(t *testing.T, kind string) *test.World {
 		Handle: func(context.Context) (*mvc.View, *test.Page, error) {
 			return page, &test.Model, nil
 		},
-	}, mvc.WithRouteAuth(http.AuthNone))
+	}, mvc.WithRouteAuth(token.None))
 
 	view := world.MVCServer.NewFullView("views/error.tmpl")
 	world.MVCServer.Error(http.StatusNotFound, func(context.Context) (*mvc.View, *mvc.Error[any]) {
