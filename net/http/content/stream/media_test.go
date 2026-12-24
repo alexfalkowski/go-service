@@ -9,6 +9,7 @@ import (
 	"github.com/alexfalkowski/go-service/v3/net/http"
 	contentstream "github.com/alexfalkowski/go-service/v3/net/http/content/stream"
 	"github.com/alexfalkowski/go-service/v3/net/http/media"
+	"github.com/alexfalkowski/go-service/v3/strings"
 	"github.com/stretchr/testify/require"
 )
 
@@ -158,11 +159,11 @@ func TestNewFromAcceptResolvesWildcardOrExactMatchAnywhereInList(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			req := httptest.NewRequestWithContext(t.Context(), "GET", "/hello", nil)
-			if tt.accept != "" {
+			if !strings.IsEmpty(tt.accept) {
 				req.Header.Set(http.AcceptKey, tt.accept)
 			}
 
-			if tt.contentType != "" {
+			if !strings.IsEmpty(tt.contentType) {
 				req.Header.Set(http.ContentTypeKey, tt.contentType)
 			}
 

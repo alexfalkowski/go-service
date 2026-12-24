@@ -21,9 +21,7 @@ debug:
     ca: file:test/certs/rootCA.pem
 ```
 
-Debug TLS uses the same server-side TLS contract as transports: `cert` and `key`
-are required whenever TLS material is configured, and `ca` adds client-certificate
-verification for mTLS.
+Debug TLS uses the same server-side TLS contract as transports: `cert` and `key` are required whenever TLS material is configured, and `ca` adds client-certificate verification for mTLS.
 
 All debug endpoints are namespaced by service name: `/<name>/debug/...`.
 

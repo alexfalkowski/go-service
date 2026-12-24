@@ -58,7 +58,6 @@
 // strips or overwrites client-supplied forwarding metadata before traffic
 // reaches the service.
 //
-// Start with [NewServer] for server-side extraction and [NewClient] for
-// client-side injection. Use [ExtractIncoming] and [ExtractOutgoing] when you
-// need mutable copies of metadata maps.
+// The gRPC transport extracts metadata for incoming calls. Pass the request context to downstream calls to propagate it.
+// Use [ExtractIncoming] and [ExtractOutgoing] when you need mutable copies of metadata maps.
 package meta

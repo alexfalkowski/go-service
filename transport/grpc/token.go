@@ -30,10 +30,5 @@ func NewToken(params TokenParams) *token.Token {
 	if !params.Config.IsEnabled() {
 		return nil
 	}
-	return token.NewToken(token.TokenParams{
-		Config: params.Config.Token,
-		FS:     params.FS,
-		ID:     params.ID,
-		Name:   params.Name,
-	})
+	return token.NewToken(params.Config.Token, params.FS, params.ID, params.Name)
 }

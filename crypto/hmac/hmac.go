@@ -9,13 +9,11 @@ import (
 	"github.com/alexfalkowski/go-service/v3/strings"
 )
 
-const (
-	// Size is the HMAC-SHA-512 signature size in bytes.
-	Size = sha512.Size
+// Size is the HMAC-SHA-512 signature size in bytes.
+const Size = sha512.Size
 
-	// MinKeySize is the minimum key length in bytes accepted by [NewSigner].
-	MinKeySize = 32
-)
+// MinKeySize is the minimum key length in bytes accepted by [NewSigner].
+const MinKeySize = 32
 
 // NewSigner constructs an HMAC-SHA-512 Signer when configuration is enabled.
 //

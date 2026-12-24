@@ -1,8 +1,7 @@
 // Package content encodes HTTP requests and decodes responses for REST and RPC callers.
 //
-// [NewContent] combines the unary and streaming registries with a shared buffer pool.
-// Pass the same [Content] and *[github.com/alexfalkowski/go-service/v3/net/http.Client]
-// to REST and RPC clients to reuse the connection pool, middleware and instrumentation.
+// Request a *[Content] in your downstream client constructor. Both standard application bundles provide it.
+// Share it and the same *[github.com/alexfalkowski/go-service/v3/net/http.Client] across REST and RPC clients that use the same connection pool and middleware.
 // Configure timeouts, redirects and cookies on the HTTP client before sharing it.
 //
 // [Content.Unary] uses the client's timeout. [Content.Stream] and [Content.RequestStream]

@@ -77,7 +77,7 @@ func TestRoundTripperGeneratesTokenForMethodPath(t *testing.T) {
 
 func TestHandlerVerifiesTokenForMethodPath(t *testing.T) {
 	verifier := &audienceVerifier{token: "fresh-token"}
-	handler := token.NewHandler(http.NewRoutePolicy(), verifier)
+	handler := token.NewHandler(http.NewRoutePolicy(), token.VerifierMap{http.AuthDefault: verifier})
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodPatch, "/users/123", http.NoBody)
 	require.NoError(t, err)
 	req = req.WithContext(meta.WithAttributes(req.Context(), meta.WithAuthorization(meta.String("fresh-token"))))
@@ -97,7 +97,7 @@ func TestAccessHandler(t *testing.T) {
 			handler := token.NewAccessHandler(policy, tt.controller)
 			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, tt.path, http.NoBody)
 			require.NoError(t, err)
-			if tt.user != strings.Empty {
+			if !strings.IsEmpty(tt.user) {
 				req = req.WithContext(meta.WithAttributes(req.Context(), meta.WithUserID(meta.String(tt.user))))
 			}
 			res := httptest.NewRecorder()

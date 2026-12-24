@@ -19,6 +19,7 @@ import (
 	"github.com/alexfalkowski/go-service/v3/net/http/status"
 	"github.com/alexfalkowski/go-service/v3/net/server"
 	"github.com/alexfalkowski/go-service/v3/runtime"
+	"github.com/alexfalkowski/go-service/v3/strings"
 	"github.com/alexfalkowski/go-service/v3/telemetry/tracer"
 	"github.com/alexfalkowski/go-service/v3/time"
 	"github.com/stretchr/testify/require"
@@ -600,11 +601,11 @@ func TestNewHandlerResolvesWildcardOrBrowserStyleAccept(t *testing.T) {
 			})
 
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/hello", http.NoBody)
-			if tt.accept != "" {
+			if !strings.IsEmpty(tt.accept) {
 				req.Header.Set(http.AcceptKey, tt.accept)
 			}
 
-			if tt.contentType != "" {
+			if !strings.IsEmpty(tt.contentType) {
 				req.Header.Set(http.ContentTypeKey, tt.contentType)
 			}
 

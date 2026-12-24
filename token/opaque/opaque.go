@@ -8,6 +8,7 @@ import (
 	"github.com/alexfalkowski/go-service/v3/crypto/rand"
 	"github.com/alexfalkowski/go-service/v3/encoding/base64"
 	"github.com/alexfalkowski/go-service/v3/env"
+	"github.com/alexfalkowski/go-service/v3/os"
 	"github.com/alexfalkowski/go-service/v3/strings"
 	"github.com/alexfalkowski/go-service/v3/time"
 	token "github.com/alexfalkowski/go-service/v3/token/errors"
@@ -25,10 +26,15 @@ func NewToken(cfg *Config, name env.Name) *Token {
 	return &Token{cfg: cfg, prefix: strings.Concat(name.String(), "_")}
 }
 
-// Token issues opaque credentials offline and verifies them against a registry.
+// Token issues opaque credentials offline, reads provisioned bearers and verifies them against a registry.
 type Token struct {
 	cfg    *Config
 	prefix string
+}
+
+// Bearer reads the provisioned client credential on each call.
+func (t *Token) Bearer(fs *os.FS) ([]byte, error) {
+	return t.cfg.GetBearer(fs)
 }
 
 // Generate issues a bearer token and its hex-encoded SHA-256 registry digest.

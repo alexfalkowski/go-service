@@ -19,7 +19,10 @@ import (
 	"golang.org/x/text/language"
 )
 
-const errorReasonHeader, successLocationHeader = "X-Error-Reason", "X-Success-Location"
+const (
+	errorReasonHeader     = "X-Error-Reason"
+	successLocationHeader = "X-Success-Location"
+)
 
 func TestRouteLocalizesViews(t *testing.T) {
 	t.Parallel()

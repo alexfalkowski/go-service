@@ -18,27 +18,12 @@ import (
 	middleware "github.com/grpc-ecosystem/go-grpc-middleware/v2"
 )
 
-// TokenParams defines the dependencies for [NewToken].
-type TokenParams struct {
-	// ID generates identifiers for signed tokens.
-	ID id.Generator
-
-	// Config selects the token kind and its settings.
-	Config *token.Config
-
-	// FS resolves signing keys, verification keys, and opaque bearer sources.
-	FS *os.FS
-
-	// Name scopes opaque tokens to the service.
-	Name env.Name
-}
-
 // NewToken constructs a token service or returns nil when authentication is disabled.
-func NewToken(params TokenParams) *Token {
-	if !params.Config.IsEnabled() {
+func NewToken(cfg *token.Config, fs *os.FS, gen id.Generator, name env.Name) *Token {
+	if !cfg.IsEnabled() {
 		return nil
 	}
-	return &Token{Token: token.NewToken(params.Config, params.FS, params.ID, params.Name)}
+	return &Token{Token: token.NewToken(cfg, fs, gen, name)}
 }
 
 // Token wraps *[github.com/alexfalkowski/go-service/v3/token.Token] for gRPC transport integration.

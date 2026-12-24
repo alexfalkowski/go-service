@@ -1,27 +1,10 @@
-// Package tracer wires OpenTelemetry tracing into a go-service application.
+// Package tracer provides OpenTelemetry tracing for go-service applications.
 //
-// # What it does
+// Set telemetry.tracer.kind to otlp to export traces. An omitted tracer configuration or an empty kind leaves tracing disabled.
+// The standard bundles install the process-wide provider. [IsEnabled] reports whether tracing is active.
 //
-// When configured with kind "otlp", Register configures and installs a process-wide
-// OpenTelemetry TracerProvider (via otel.SetTracerProvider) backed by an OTLP
-// exporter.
-//
-// The provider is configured with a Resource describing the running service instance,
-// including standard service identity attributes (host ID, service name, service version,
-// and deployment environment name) plus any configured resource attributes. Fixed
-// service identity attributes take precedence on duplicate keys.
-//
-// # Enablement model
-//
-// Tracing is enabled by kind: a nil *[Config] or an empty [Config.Kind] indicates tracing
-// is not configured. When disabled, Register installs this package's noop provider.
-// IsEnabled reports whether the current global provider is not that noop provider.
-//
-// # Global provider installation
-//
-// Register installs the configured TracerProvider as the global provider for the process.
-// Instrumentation that relies on the global provider (directly or indirectly) will create
-// spans using this provider.
+// The provider attaches the host ID, service name, version and deployment environment to the resource.
+// These identity attributes take precedence over custom resource attributes with the same keys.
 //
 // # Manual spans
 //

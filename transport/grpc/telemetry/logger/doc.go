@@ -9,7 +9,5 @@
 // Logged attributes include system ("grpc"), service/method (derived from the full method name),
 // duration, and gRPC status code. Log level is derived from the status code (see CodeToLevel).
 //
-// Use [NewServer] to construct server-side logging interceptors ([Server.UnaryInterceptor] /
-// [Server.StreamInterceptor]) and [NewClient] to construct client-side logging interceptors
-// ([Client.UnaryInterceptor] / [Client.StreamInterceptor]).
+// Pass the injected logger to [github.com/alexfalkowski/go-service/v3/transport/grpc.WithClientLogger] and forward the request context.
 package logger

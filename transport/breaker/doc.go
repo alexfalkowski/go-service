@@ -1,17 +1,8 @@
-// Package breaker provides circuit breaker helpers and defaults used by go-service.
+// Package breaker configures circuit breakers for outbound HTTP requests and unary gRPC calls.
 //
-// This package wraps and re-exports types from [github.com/sony/gobreaker] under a stable module
-// path, and centralizes shared defaults (see DefaultSettings) used by transport integrations.
+// Choose consecutive_failures to open the breaker after an unbroken run of failures.
+// To open it based on the failure rate over an interval, set failure_ratio and min_requests. When both policies are present, failure_ratio takes precedence.
 //
-// Typical usage is to start from DefaultSettings, then customize:
-//   - [github.com/sony/gobreaker.Settings.Name] to a stable per-upstream/per-method key, and
-//   - [github.com/sony/gobreaker.Settings.IsSuccessful] / [github.com/sony/gobreaker.Settings.ReadyToTrip] to control what counts as a failure and when to trip.
-//
-// go-service transport packages (for example the HTTP RoundTripper wrapper and the gRPC unary
-// client interceptor) compose these settings to build per-destination circuit breakers.
-//
-// Config.Settings builds ReadyToTrip from either ConsecutiveFailures (an unbroken run of
-// failures) or FailureRatio plus MinRequests (a sustained failure rate over the rolling
-// interval, evaluated only once MinRequests requests have been observed). FailureRatio
-// takes precedence over ConsecutiveFailures when both are set.
+// Set timeout to control how long the breaker stays open and max_requests to limit concurrent half-open probes.
+// HTTP tracks failures separately for each method and host. gRPC tracks them by full method name.
 package breaker

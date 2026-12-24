@@ -21,7 +21,7 @@ import (
 type Config struct {
 	// Access configures shared authorization policy for all enabled transport server stacks.
 	//
-	// When nil, transport access control is disabled. When configured, the same controller is injected into
+	// When nil, token-protected HTTP routes deny access. When configured, the same controller is injected into
 	// HTTP and gRPC server middleware/interceptors, and policies distinguish protocols through
 	// meta.TransportServiceMethod values such as "http:GET /users/{id}" or
 	// "grpc:/package.Service/Method".

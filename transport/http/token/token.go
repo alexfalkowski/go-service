@@ -14,27 +14,12 @@ import (
 	"github.com/alexfalkowski/go-service/v3/token/access"
 )
 
-// TokenParams defines the dependencies for [NewToken].
-type TokenParams struct {
-	// ID generates identifiers for signed tokens.
-	ID id.Generator
-
-	// Config selects the token kind and its settings.
-	Config *token.Config
-
-	// FS resolves signing keys, verification keys, and opaque bearer sources.
-	FS *os.FS
-
-	// Name scopes opaque tokens to the service.
-	Name env.Name
-}
-
 // NewToken constructs a token service or returns nil when authentication is disabled.
-func NewToken(params TokenParams) *Token {
-	if !params.Config.IsEnabled() {
+func NewToken(cfg *token.Config, fs *os.FS, gen id.Generator, name env.Name) *Token {
+	if !cfg.IsEnabled() {
 		return nil
 	}
-	return &Token{Token: token.NewToken(params.Config, params.FS, params.ID, params.Name)}
+	return &Token{Token: token.NewToken(cfg, fs, gen, name)}
 }
 
 // Token wraps *[github.com/alexfalkowski/go-service/v3/token.Token] for HTTP transport integration.
@@ -45,10 +30,12 @@ type Token struct {
 	*token.Token
 }
 
+// TokenMap holds one HTTP token service per configured kind.
+type TokenMap map[string]*Token
+
 // NewVerifier returns a [Verifier] backed by token.
 //
-// If token is nil, it returns nil. This pattern allows DI graphs to inject a verifier only when token auth
-// is enabled/configured, and to leave verification middleware disabled otherwise.
+// If token is nil, it returns nil, disabling default verification.
 func NewVerifier(token *Token) Verifier {
 	if token != nil {
 		return token
@@ -56,22 +43,23 @@ func NewVerifier(token *Token) Verifier {
 	return nil
 }
 
-// Verifier is an alias for [token.Verifier].
-//
-// Verifiers validate Authorization tokens and typically return a "subject" string (the authenticated
-// principal) on success.
+// Verifier is the HTTP transport's [token.Verifier].
 type Verifier token.Verifier
 
-// NewHandler constructs server-side token verification middleware.
-//
-// Callers should only install this handler when verifier is non-nil.
-func NewHandler(routePolicy *http.RoutePolicy, verifier Verifier) *Handler {
-	return &Handler{routePolicy: routePolicy, verifier: verifier}
+// VerifierMap associates each route authentication kind with its verifier.
+// Use [http.AuthDefault] for the transport default. Configure the map before serving requests.
+type VerifierMap map[http.AuthKind]Verifier
+
+// NewHandler selects a verifier by the matched route's authentication kind.
+// Routes that inherit the transport policy skip verification when [http.AuthDefault] is absent.
+// Routes that require an explicit token kind return 401 when its verifier is absent.
+func NewHandler(routePolicy *http.RoutePolicy, verifiers VerifierMap) *Handler {
+	return &Handler{routePolicy: routePolicy, verifiers: verifiers}
 }
 
 // Handler verifies Authorization headers and injects the verified subject into request metadata.
 type Handler struct {
-	verifier    Verifier
+	verifiers   VerifierMap
 	routePolicy *http.RoutePolicy
 }
 
@@ -82,23 +70,21 @@ type Handler struct {
 // The handler expects an Authorization value to be available in the request context (typically injected by
 // [github.com/alexfalkowski/go-service/v3/net/http/meta.Handler]). It passes the request method and path
 // to the verifier as the audience. JWT and PASETO verify this audience. Opaque tokens are scoped to
-// the service. Use access control to restrict which routes an opaque token's subject may invoke.
+// the service. The standard server checks access for every verified subject.
 //
 // Behavior:
 //   - If verification fails, it returns HTTP 401 with a WWW-Authenticate: Bearer challenge and does not call next.
 //   - If verification succeeds, it stores the verified subject as the user id in the request context and calls next.
-//
-// Callers should only install this handler when verifier is non-nil.
 func (h *Handler) ServeHTTP(res http.ResponseWriter, req *http.Request, next http.HandlerFunc) {
-	if h.routePolicy.IsOperation(req) || h.routePolicy.IsUnauthenticated(req) {
+	kind := h.routePolicy.AuthKind(req)
+	verifier := h.verifiers[kind]
+	if kind == http.AuthNone || (kind == http.AuthDefault && (verifier == nil || h.routePolicy.IsOperation(req))) {
 		next(res, req)
 		return
 	}
 
 	ctx := req.Context()
-	auth := meta.Authorization(ctx).Value()
-
-	sub, err := h.verifier.Verify(strings.Bytes(auth), audience(req))
+	sub, err := verify(req, verifier)
 	if err != nil {
 		res.Header().Set(http.WWWAuthenticateKey, header.BearerAuthorization)
 		_ = status.WriteError(req.Context(), res, status.UnauthorizedError(err))
@@ -111,7 +97,7 @@ func (h *Handler) ServeHTTP(res http.ResponseWriter, req *http.Request, next htt
 
 // NewAccessHandler constructs server-side access-control middleware.
 //
-// Callers should only install this handler when controller is non-nil.
+// A nil controller denies all verified requests except registered exemptions.
 func NewAccessHandler(routePolicy *http.RoutePolicy, controller access.Controller) *AccessHandler {
 	return &AccessHandler{routePolicy: routePolicy, controller: controller}
 }
@@ -140,10 +126,14 @@ func (h *AccessHandler) ServeHTTP(res http.ResponseWriter, req *http.Request, ne
 		return
 	}
 
-	ok, err := h.controller.HasAccess(ctx)
-	if err != nil {
-		_ = status.WriteError(req.Context(), res, status.InternalServerError(err))
-		return
+	var ok bool
+	if h.controller != nil {
+		var err error
+		ok, err = h.controller.HasAccess(ctx)
+		if err != nil {
+			_ = status.WriteError(req.Context(), res, status.InternalServerError(err))
+			return
+		}
 	}
 	if !ok {
 		_ = status.WriteError(req.Context(), res, status.SafeError(http.StatusForbidden, access.ErrAccessDenied))
@@ -222,6 +212,15 @@ func (r *RoundTripper) roundTrip(req *http.Request) (*http.Response, error, bool
 
 	res, err := r.RoundTripper.RoundTrip(clonedReq)
 	return res, err, false
+}
+
+func verify(req *http.Request, verifier Verifier) (string, error) {
+	if verifier == nil || len(req.Header.Values(http.AuthorizationKey)) > 1 {
+		return strings.Empty, header.ErrInvalidAuthorization
+	}
+
+	auth := strings.Bytes(meta.Authorization(req.Context()).Value())
+	return verifier.Verify(auth, audience(req))
 }
 
 func audience(req *http.Request) string {

@@ -1,7 +1,7 @@
-// Package limiter provides gRPC rate limiter interceptors and wiring for go-service.
+// Package limiter applies rate limits to gRPC requests.
 //
-// This package integrates rate limiting into gRPC servers (server-side interceptors) and gRPC clients
-// (client-side interceptors).
+// Configure transport.grpc.limiter for incoming requests.
+// Use [github.com/alexfalkowski/go-service/v3/transport/grpc.WithClientLimiter] in your downstream client constructor for outgoing requests.
 //
 // Security note: treat the built-in limiter as a last-resort local protection
 // layer, not as the primary production abuse-control mechanism. Prefer an
@@ -20,6 +20,4 @@
 // Client-side denials are locally marked so retry middleware returns them
 // terminally. Server-side denials remain ordinary remote ResourceExhausted
 // statuses and may be retried by configured clients.
-//
-// Start with [NewServer] for server-side limiting or [NewClient] for client-side limiting.
 package limiter

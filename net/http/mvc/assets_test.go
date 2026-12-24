@@ -22,13 +22,17 @@ import (
 
 func TestNewServerAppliesAssetAuthenticationOptions(t *testing.T) {
 	for _, scenario := range []struct {
-		name            string
-		options         []mvc.StaticOption
-		unauthenticated bool
+		name    string
+		options []mvc.StaticOption
+		kind    http.AuthKind
 	}{
 		{name: "default policy"},
-		{name: "unauthenticated", options: []mvc.StaticOption{mvc.WithStaticUnauthenticated()}, unauthenticated: true},
-		{name: "restore authentication", options: []mvc.StaticOption{mvc.WithStaticUnauthenticated(), mvc.WithStaticAuthenticated()}},
+		{name: "restore default", options: []mvc.StaticOption{mvc.WithStaticAuth(http.AuthNone), mvc.WithStaticAuth(http.AuthDefault)}, kind: http.AuthDefault},
+		{name: "unauthenticated", options: []mvc.StaticOption{mvc.WithStaticAuth(http.AuthNone)}, kind: http.AuthNone},
+		{name: "authenticated", options: []mvc.StaticOption{mvc.WithStaticAuth(http.AuthJWT)}, kind: http.AuthJWT},
+		{name: "last kind", options: []mvc.StaticOption{mvc.WithStaticAuth(http.AuthJWT), mvc.WithStaticAuth(http.AuthPaseto)}, kind: http.AuthPaseto},
+		{name: "clear kind", options: []mvc.StaticOption{mvc.WithStaticAuth(http.AuthJWT), mvc.WithStaticAuth(http.AuthNone)}, kind: http.AuthNone},
+		{name: "clear exemption", options: []mvc.StaticOption{mvc.WithStaticAuth(http.AuthNone), mvc.WithStaticAuth(http.AuthOpaque)}, kind: http.AuthOpaque},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			assets, err := mvc.NewAssets(test.FileSystem, "/assets", []mvc.Asset{
@@ -49,7 +53,7 @@ func TestNewServerAppliesAssetAuthenticationOptions(t *testing.T) {
 
 			req, res := serveGet(t.Context(), mux, "/assets/robots.txt")
 			require.Equal(t, http.StatusOK, res.Code)
-			require.Equal(t, scenario.unauthenticated, policy.IsUnauthenticated(req))
+			require.Equal(t, scenario.kind, policy.AuthKind(req))
 			require.Empty(t, res.Header().Get("Cache-Control"))
 		})
 	}
@@ -65,7 +69,7 @@ func TestStaticAssetsServeFingerprintedCSSAndJavaScript(t *testing.T) {
 		{Name: "print.css", File: "styles/base.css"},
 		{Name: "site.js", EntryPoint: "assets/scripts/site.js"},
 		{Name: "reports.js", EntryPoint: "reports/entry.js"},
-	}, mvc.WithStaticUnauthenticated(), mvc.WithStaticCacheControl(cacheControl))
+	}, mvc.WithStaticAuth(http.AuthNone), mvc.WithStaticCacheControl(cacheControl))
 	require.NoError(t, err)
 
 	mux := http.NewServeMux()

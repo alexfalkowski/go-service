@@ -5,76 +5,74 @@ import (
 	"github.com/alexfalkowski/go-service/v3/strings"
 )
 
-const (
-	// RequestIDKey is the attribute key used for request IDs.
-	//
-	// This key is commonly used to correlate logs and traces for a single request across services.
-	RequestIDKey = "request_id"
+// RequestIDKey is the attribute key used for request IDs.
+//
+// This key is commonly used to correlate logs and traces for a single request across services.
+const RequestIDKey = "request_id"
 
-	// SystemKey is the attribute key used for the system name.
-	//
-	// This is typically used to identify the upstream system or subsystem producing/handling a request.
-	SystemKey = "system"
+// SystemKey is the attribute key used for the system name.
+//
+// This is typically used to identify the upstream system or subsystem producing/handling a request.
+const SystemKey = "system"
 
-	// ServiceKey is the attribute key used for the service name.
-	//
-	// This is commonly set from env.Name and used for attribution.
-	ServiceKey = "service"
+// ServiceKey is the attribute key used for the service name.
+//
+// This is commonly set from env.Name and used for attribution.
+const ServiceKey = "service"
 
-	// MethodKey is the attribute key used for method names.
-	//
-	// For example: an HTTP method name, an RPC method name, or a logical operation name.
-	MethodKey = "method"
+// MethodKey is the attribute key used for method names.
+//
+// For example: an HTTP method name, an RPC method name, or a logical operation name.
+const MethodKey = "method"
 
-	// TransportKey is the attribute key used for transport names.
-	//
-	// For example: "http" or "grpc".
-	TransportKey = "transport"
+// TransportKey is the attribute key used for transport names.
+//
+// For example: "http" or "grpc".
+const TransportKey = "transport"
 
-	// ServiceMethodKey is the attribute key used for transport service-method names.
-	//
-	// For example: an HTTP route path or a gRPC full method name.
-	ServiceMethodKey = "service_method"
+// ServiceMethodKey is the attribute key used for transport service-method names.
+//
+// For example: an HTTP route path or a gRPC full method name.
+const ServiceMethodKey = "service_method"
 
-	// CodeKey is the attribute key used for status codes.
-	//
-	// For example: an HTTP status code or a gRPC status code.
-	CodeKey = "code"
+// CodeKey is the attribute key used for status codes.
+//
+// For example: an HTTP status code or a gRPC status code.
+const CodeKey = "code"
 
-	// DurationKey is the attribute key used for durations.
-	//
-	// The associated value is typically rendered as a human-readable duration string.
-	DurationKey = "duration"
+// DurationKey is the attribute key used for durations.
+//
+// The associated value is typically rendered as a human-readable duration string.
+const DurationKey = "duration"
 
-	// UserAgentKey is the attribute key used for user agents.
-	//
-	// This value commonly originates from the HTTP User-Agent header.
-	UserAgentKey = "user_agent"
+// UserAgentKey is the attribute key used for user agents.
+//
+// This value commonly originates from the HTTP User-Agent header.
+const UserAgentKey = "user_agent"
 
-	// UserIDKey is the attribute key used for user IDs.
-	//
-	// This may represent an end user, an API key identity, or a service identity depending on context.
-	UserIDKey = "user_id"
+// UserIDKey is the attribute key used for user IDs.
+//
+// This may represent an end user, an API key identity, or a service identity depending on context.
+const UserIDKey = "user_id"
 
-	// IPAddrKey is the attribute key used for IP addresses.
-	//
-	// This value is commonly derived from connection metadata or trusted forwarding headers.
-	IPAddrKey = "ip_addr"
+// IPAddrKey is the attribute key used for IP addresses.
+//
+// This value is commonly derived from connection metadata or trusted forwarding headers.
+const IPAddrKey = "ip_addr"
 
-	// IPAddrKindKey is the attribute key used to describe how IPAddrKey was derived.
-	//
-	// This may be used to distinguish between direct peer IPs and values derived from proxy headers.
-	IPAddrKindKey = "ip_addr_kind"
+// IPAddrKindKey is the attribute key used to describe how IPAddrKey was derived.
+//
+// This may be used to distinguish between direct peer IPs and values derived from proxy headers.
+const IPAddrKindKey = "ip_addr_kind"
 
-	// AuthorizationKey is the attribute key used for authorization values.
-	//
-	// Security note: authorization values often contain secrets. Prefer storing them as [Redacted] or [Ignored]
-	// values if there is any chance they will be exported to logs or headers.
-	AuthorizationKey = "authorization"
+// AuthorizationKey is the attribute key used for authorization values.
+//
+// Security note: authorization values often contain secrets. Prefer storing them as [Redacted] or [Ignored]
+// values if there is any chance they will be exported to logs or headers.
+const AuthorizationKey = "authorization"
 
-	// GeolocationKey is the attribute key used for geolocation values.
-	GeolocationKey = "geo_location"
-)
+// GeolocationKey is the attribute key used for geolocation values.
+const GeolocationKey = "geo_location"
 
 // WithRequestID creates a request ID pair for [WithAttributes].
 //

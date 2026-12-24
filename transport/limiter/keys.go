@@ -12,12 +12,14 @@ import (
 	"github.com/alexfalkowski/go-sync"
 )
 
-// maxKeySize keeps normal limiter keys readable while preventing oversized
-// request metadata from being retained verbatim as in-memory bucket names.
-const maxKeySize = 256
+const (
+	// maxKeySize keeps normal limiter keys readable while preventing oversized
+	// request metadata from being retained verbatim as in-memory bucket names.
+	maxKeySize = 256
 
-// overflowStoreKey is outside the storeKey namespace, which only emits empty:, raw:, and hash: prefixes.
-const overflowStoreKey = "internal:max-keys-overflow"
+	// overflowStoreKey is outside the storeKey namespace, which only emits empty:, raw:, and hash: prefixes.
+	overflowStoreKey = "internal:max-keys-overflow"
+)
 
 // NewKeyMap returns the default KeyMap used by the limiter.
 //

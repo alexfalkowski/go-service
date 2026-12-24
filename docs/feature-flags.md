@@ -2,7 +2,9 @@
 
 [← Back to README](../README.md)
 
-The `feature.Config` embeds client-side config (`config/client.Config`), so it supports:
+Choose an OpenFeature provider for your service. Register its constructor in your application module with `signal.Constructor`. The constructor receives `*feature.Config` and returns an `openfeature.FeatureProvider`. The framework registers the provider with OpenFeature and manages its lifecycle.
+
+Configure your provider under `feature`. The available client settings are listed below.
 
 - `endpoint`
 - `timeout`
@@ -36,7 +38,4 @@ feature:
 ```
 
 > [!NOTE]
->
-> - `feature.Config` embeds client config; `IsEnabled` is true only when both the feature config and embedded client config are present. An empty `feature:` block is treated as disabled by feature config helpers.
-> - This repository does not construct a built-in OpenFeature provider from this config.
-> - Services that need a remote or custom provider should use `feature.Config` in their own provider constructor and provide the resulting `openfeature.FeatureProvider` in DI; `feature.Module` registers that supplied provider with the OpenFeature SDK lifecycle.
+> An empty `feature:` block leaves feature configuration disabled. The settings apply to the provider your application supplies.

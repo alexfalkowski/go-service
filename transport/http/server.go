@@ -38,8 +38,8 @@ import (
 // Optional fields:
 //   - `Logger`: enables server-side request logging middleware when non-nil.
 //   - `Limiter`: enables server-side rate limiting middleware when non-nil.
-//   - `Verifier`: enables server-side token verification middleware when non-nil.
-//   - `Access`: enables server-side access control middleware when non-nil.
+//   - `Verifiers`: supplies the default verifier and verifiers for explicit token kinds.
+//   - `Access`: authorizes verified identities. A nil controller denies token-protected requests.
 //   - `Handlers`: allows callers to inject additional chained middleware (and is optional in DI).
 type ServerParams struct {
 	signal.In
@@ -50,10 +50,10 @@ type ServerParams struct {
 	// ID generates request IDs when one is not already present.
 	ID id.Generator
 
-	// Verifier enables server-side token verification middleware when non-nil.
-	Verifier token.Verifier
+	// Verifiers maps route authentication kinds to verifiers, including [http.AuthDefault].
+	Verifiers token.VerifierMap
 
-	// Access enables server-side access control middleware when non-nil.
+	// Access authorizes verified identities. A nil controller denies token-protected requests.
 	Access access.Controller
 
 	// Mux is the HTTP request multiplexer that holds registered routes/handlers.
@@ -88,7 +88,9 @@ type ServerParams struct {
 
 	// Handlers are additional chained handlers to insert into the middleware chain.
 	//
-	// These handlers are applied in the order provided.
+	// These handlers run in order after access control. When authentication or
+	// access control is enabled, changing the method, request host or escaped
+	// path returns 403. CONNECT requests must also retain their URL host.
 	Handlers []ChainedHandler `optional:"true"`
 
 	// Limit bounds metadata values attached to server spans.
@@ -119,9 +121,9 @@ type ServerParams struct {
 //   - optional logging ([github.com/alexfalkowski/go-service/v3/transport/http/telemetry/logger]) when `params.Logger` is non-nil
 //   - panic recovery that converts a downstream panic into a safe `500 Internal Server Error` response when the
 //     response has not already been committed
-//   - optional token verification ([github.com/alexfalkowski/go-service/v3/transport/http/token]) when `params.Verifier` is non-nil
+//   - token verification using the matched route's authentication kind in `params.Verifiers`
 //   - optional rate limiting ([github.com/alexfalkowski/go-service/v3/transport/http/limiter]) when `params.Limiter` is non-nil
-//   - optional access control ([github.com/alexfalkowski/go-service/v3/transport/http/token]) when `params.Access` is non-nil
+//   - access control for every token-protected route, denying access when no policy is configured
 //   - inbound request body size limiting ([github.com/alexfalkowski/go-service/v3/transport/http/body]);
 //     bidirectional streaming routes (see `params.RoutePolicy`) are never buffered by this middleware and
 //     cap each decoded request value independently at the content layer instead (see
@@ -170,22 +172,23 @@ func NewServer(params ServerParams) (*Server, error) {
 
 	neg.Use(&recoveryHandler{})
 
-	if params.Verifier != nil {
-		useRouteHandler(neg, params, token.NewHandler(params.RoutePolicy, params.Verifier))
-	}
+	// Routes can be registered after server construction. Even without a default
+	// verifier, a route that selects a token kind must reject the request.
+	useRouteHandler(neg, token.NewHandler(params.RoutePolicy, params.Verifiers))
 
 	if params.Limiter != nil {
 		neg.Use(limiter.NewHandler(params.RoutePolicy, params.Limiter))
 	}
 
-	if params.Access != nil {
-		useRouteHandler(neg, params, token.NewAccessHandler(params.RoutePolicy, params.Access))
+	auth := params.Access != nil || params.Verifiers != nil
+	if auth {
+		useRouteHandler(neg, token.NewAccessHandler(params.RoutePolicy, params.Access))
 	}
 
 	neg.Use(body.NewHandler(params.RoutePolicy, params.Config.GetMaxReceiveSize().Bytes()))
 
 	for _, hd := range params.Handlers {
-		useRouteHandler(neg, params, hd)
+		useApplicationHandler(neg, params.RoutePolicy, auth, hd)
 	}
 
 	handler := http.NewMuxErrorHandler(params.Mux, params.Pool, status.HandleMuxError)
@@ -254,19 +257,40 @@ func (h *timeoutHandler) ServeHTTP(res http.ResponseWriter, req *http.Request, n
 	next(res, req.WithContext(ctx))
 }
 
-func useRouteHandler(chain *ChainedHandlers, params ServerParams, handler ChainedHandler) {
-	if params.Verifier == nil && params.Access == nil {
-		chain.Use(handler)
-		return
-	}
-
-	// Use the original mux decision even if application middleware clears the pattern.
+func useRouteHandler(chain *ChainedHandlers, handler ChainedHandler) {
 	chain.UseFunc(func(res http.ResponseWriter, req *http.Request, next http.HandlerFunc) {
 		if httpmeta.IsRouteMiss(req.Context()) {
 			next(res, req)
 		} else {
 			handler.ServeHTTP(res, req, next)
 		}
+	})
+}
+
+func useApplicationHandler(chain *ChainedHandlers, policy *http.RoutePolicy, auth bool, handler ChainedHandler) {
+	chain.UseFunc(func(res http.ResponseWriter, req *http.Request, next http.HandlerFunc) {
+		if !auth && !policy.HasTokenRoutes() {
+			handler.ServeHTTP(res, req, next)
+			return
+		}
+		if httpmeta.IsRouteMiss(req.Context()) {
+			next(res, req)
+			return
+		}
+
+		// The mux matches again after middleware. Capture routing inputs by value
+		// because middleware can mutate the request in place or pass a copy.
+		method, host, path := req.Method, req.Host, req.URL.EscapedPath()
+		// ServeMux also checks the URL host for CONNECT trailing-slash redirects.
+		urlHost := req.URL.Host
+		handler.ServeHTTP(res, req, func(res http.ResponseWriter, req *http.Request) {
+			if req.Method != method || req.Host != host || req.URL.EscapedPath() != path ||
+				(method == http.MethodConnect && req.URL.Host != urlHost) {
+				_ = status.WriteError(req.Context(), res, status.SafeError(http.StatusForbidden, access.ErrAccessDenied))
+				return
+			}
+			next(res, req)
+		})
 	})
 }
 

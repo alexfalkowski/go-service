@@ -87,15 +87,17 @@ func (s *Server) Register() error {
 	servers := []*server.Service{}
 
 	if s.RegisterHTTP {
+		tokens := http.NewTokenMap(http.TokenParams{Config: s.TransportConfig.HTTP, FS: FS, ID: s.Generator, Name: Name})
 		params := http.ServerParams{
 			Shutdowner: sh, Mux: s.Mux,
-			MVC:      s.MVC,
-			Pool:     Pool,
-			Config:   s.TransportConfig.HTTP,
-			Logger:   s.Logger,
-			Limiter:  s.HTTPLimiter,
-			Handlers: s.HTTPHandlers,
-			Verifier: s.Verifier, Access: s.Access, ID: s.Generator,
+			MVC:       s.MVC,
+			Pool:      Pool,
+			Config:    s.TransportConfig.HTTP,
+			Logger:    s.Logger,
+			Limiter:   s.HTTPLimiter,
+			Handlers:  s.HTTPHandlers,
+			Verifiers: http.NewVerifierMap(tokens, s.Verifier),
+			Access:    s.Access, ID: s.Generator,
 			UserAgent: UserAgent, Version: Version,
 			RoutePolicy: s.RoutePolicy, RequestFilter: s.RequestFilter,
 		}

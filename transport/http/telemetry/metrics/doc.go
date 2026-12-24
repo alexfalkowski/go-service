@@ -1,7 +1,4 @@
-// Package metrics provides HTTP metrics endpoint wiring for go-service.
+// Package metrics exposes the Prometheus scrape endpoint for HTTP services.
 //
-// This package exposes a Prometheus HTTP handler under the service's HTTP mux when metrics are enabled
-// and the configured kind is Prometheus.
-//
-// Start with [Register].
+// Set telemetry.metrics.kind to prometheus and enable the HTTP server. Point the scraper at /<name>/metrics using your service name.
 package metrics

@@ -6,9 +6,7 @@
 //
 // # Keys and kinds
 //
-// Rate limits are keyed by a string derived from the request context. The default key derivation functions
-// are provided by [NewKeyMap], mapping a configured kind to a function that extracts a value from context
-// metadata:
+// Set transport.http.limiter.kind or transport.grpc.limiter.kind to choose which requests share a quota.
 //
 //   - "user-id": [meta.UserID]
 //   - "transport-service-method": [meta.TransportServiceMethod]
@@ -67,8 +65,5 @@
 // layers can enforce limits consistently across replicas and before requests
 // spend application CPU.
 //
-// When constructed via [NewLimiter], all stores are closed on application shutdown via a go-signal
-// lifecycle hook.
-//
-// Start with [Config], [KeyMap]/[NewKeyMap], and [NewLimiter].
+// The application closes the limiter stores at shutdown.
 package limiter

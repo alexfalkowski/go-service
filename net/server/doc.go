@@ -1,23 +1,8 @@
-// Package server provides transport-agnostic server lifecycle helpers used by go-service.
+// Package server manages the lifecycle of the servers in a go-service application.
 //
-// This package defines small primitives that higher-level transport packages (for example HTTP and gRPC)
-// can use to run servers consistently and integrate with process shutdown logic.
+// With [github.com/alexfalkowski/go-service/v3/module.Server], configure the transports your service needs and register your handlers before startup.
+// Each [Service] starts its [Server] asynchronously. An unexpected serve error requests application shutdown with os.ExitCodeServeFailure.
 //
-// # Concepts
-//
-// The main abstractions are:
-//
-//   - [Server]: a minimal interface describing a runnable server that can be gracefully shut down.
-//
-//   - [Service]: a small lifecycle manager that starts a [Server] asynchronously,
-//     logs start/stop events, and triggers application shutdown with
-//     os.ExitCodeServeFailure when the underlying Server.Serve returns an error.
-//
-// # Typical usage
-//
-// Transport-specific packages construct a concrete implementation of [Server] (wrapping a [net/http.Server]
-// or grpc.Server), then wrap it in a [Service] and call [Service.Start] during application startup.
-// On shutdown, the application stops the underlying server by calling [Service.Stop] with a context.
-//
-// Start with [Server], [Service], and [Register].
+// During shutdown, the application marks the service as draining before stopping listeners.
+// Bound long-running work so handlers can finish before the shutdown deadline. In particular, gRPC graceful shutdown waits for streams without canceling their contexts.
 package server

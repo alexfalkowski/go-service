@@ -28,7 +28,9 @@ import (
 //   - "paseto": PASETO v4 public tokens (see package token/paseto)
 //
 // The selected implementation's nested configuration must be provided in the
-// corresponding field (JWT/Opaque/Paseto).
+// corresponding field (JWT/Opaque/Paseto). HTTP routes can select a different
+// kind with [github.com/alexfalkowski/go-service/v3/net/http.WithRouteAuth].
+// Supply the nested configuration for each selected kind.
 //
 // Config validation rejects unknown Kind values. If validation is bypassed, the
 // token facade treats the configuration as invalid and [Token.Generate]/[Token.Verify]
@@ -47,7 +49,7 @@ type Config struct {
 	// When Kind == "paseto", this configuration is consumed by token/paseto.
 	Paseto *paseto.Config `yaml:"paseto,omitempty" json:"paseto,omitempty" toml:"paseto,omitempty" validate:"required_if=Kind paseto"`
 
-	// Kind selects the token implementation to use.
+	// Kind selects the default token implementation.
 	//
 	// Supported values: "jwt", "opaque", "paseto".
 	Kind string `yaml:"kind,omitempty" json:"kind,omitempty" toml:"kind,omitempty" validate:"required,oneof=jwt opaque paseto"`

@@ -1,15 +1,8 @@
-// Package token provides gRPC token interceptors and wiring for go-service.
+// Package token authenticates gRPC calls and supplies bearer tokens for outbound RPCs.
 //
-// This package integrates token-based authentication into gRPC servers (verification interceptors)
-// and gRPC clients (outgoing Authorization metadata injection).
+// Configure transport.grpc.token for incoming calls. The gRPC server verifies the token on each protected unary RPC and when a protected stream opens.
+// When transport.access is configured, the server checks the subject's grant for the full method before calling your handler.
 //
-// Shared transport access-control config constructs an injectable controller. The built-in gRPC token
-// verification interceptors authenticate tokens and store the verified subject in metadata. The built-in
-// access interceptors enforce configured authorization policy using that subject and the transport
-// service-method.
-//
-// Use [NewServer] to construct server-side verification ([Server.UnaryInterceptor] /
-// [Server.StreamInterceptor]) and authorization ([Server.UnaryAccessInterceptor] /
-// [Server.StreamAccessInterceptor]) interceptors. Use [NewClient] to construct client-side injection
-// interceptors ([Client.UnaryInterceptor] / [Client.StreamInterceptor]).
+// Read the verified subject with [github.com/alexfalkowski/go-service/v3/meta.UserID] in your handler.
+// For an outbound client, use [github.com/alexfalkowski/go-service/v3/transport/grpc.WithClientTokenGenerator] with the destination's generator.
 package token

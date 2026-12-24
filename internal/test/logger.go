@@ -14,6 +14,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+var _ error = RedactedError(strings.Empty)
+
 // RedactedError exposes its diagnostic only outside structured logs.
 type RedactedError string
 

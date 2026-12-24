@@ -75,7 +75,7 @@ func (s *Server) Route[Model any](pattern string, action Action[Model], opts ...
 		s.writeAction(ctx, res, view, model, err, action.OnFailure)
 	}
 
-	s.router.HandleRoute(pattern, http.HandlerFunc(handler), options.httpOptions()...)
+	s.router.HandleRoute(pattern, http.HandlerFunc(handler), http.WithRouteAuth(options.auth))
 	return true
 }
 

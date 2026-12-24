@@ -27,7 +27,7 @@ func TestGetAcceptsUnaryHandler(t *testing.T) {
 	var handler unary.Handler[test.Response] = func(context.Context) (*test.Response, error) {
 		return &test.Response{Greeting: "Hello Bob"}, nil
 	}
-	server.Get("/hello", handler, http.WithRouteOperation(), http.WithRouteUnauthenticated())
+	server.Get("/hello", handler, http.WithRouteOperation(), http.WithRouteAuth(http.AuthNone))
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/hello", http.NoBody)
 	res := httptest.NewRecorder()
@@ -51,7 +51,7 @@ func TestStreamGetSendsValuesAndMarksRouteStreaming(t *testing.T) {
 		}
 
 		return stream.Send(&test.Response{Greeting: "Hello Alice"})
-	}, http.WithRouteOperation(), http.WithRouteUnauthenticated())
+	}, http.WithRouteOperation(), http.WithRouteAuth(http.AuthNone))
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/hello", http.NoBody)
 	req.Header.Set(http.AcceptKey, media.NDJSON)
@@ -82,7 +82,7 @@ func TestStreamRouteLimitsRequestBody(t *testing.T) {
 	server.StreamRoute("POST /hello", func(context.Context, *rest.Stream[test.Response]) error {
 		called = true
 		return nil
-	}, http.WithRouteOperation(), http.WithRouteUnauthenticated())
+	}, http.WithRouteOperation(), http.WithRouteAuth(http.AuthNone))
 
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "/hello", &test.UnknownLengthReader{Reader: strings.NewReader(strings.Repeat("a", 100))})
 	require.NoError(t, err)

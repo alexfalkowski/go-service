@@ -14,13 +14,11 @@ func init() {
 	ErrFS = &os.FS{VFS: f}
 }
 
-var (
-	// FS is the shared filesystem used by test helpers.
-	FS = os.NewFS()
+// FS is the shared filesystem used by test helpers.
+var FS = os.NewFS()
 
-	// ErrFS is a filesystem test double whose operations fail with ErrFailed.
-	ErrFS *os.FS
-)
+// ErrFS is a filesystem test double whose operations fail with ErrFailed.
+var ErrFS *os.FS
 
 func fail(_ avfs.VFSBase, _ avfs.FnVFS, _ *failfs.FailParam) error {
 	return ErrFailed

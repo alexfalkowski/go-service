@@ -3,16 +3,18 @@ package mvc
 import "github.com/alexfalkowski/go-service/v3/net/http"
 
 // RouteOption configures MVC route registration.
+// The last authentication option wins.
 type RouteOption interface {
 	apply(opts *routeOptions)
 }
 
 type routeOptions struct {
-	cacheControl    string
-	unauthenticated bool
+	cacheControl string
+	auth         http.AuthKind
 }
 
 // StaticOption configures static file response behavior.
+// The last authentication option wins.
 type StaticOption interface {
 	apply(opts *staticOptions)
 }
@@ -33,10 +35,11 @@ func (f staticOptionFunc) apply(o *staticOptions) {
 	f(o)
 }
 
-// WithRouteUnauthenticated marks an MVC route as not requiring transport token authentication.
-func WithRouteUnauthenticated() RouteOption {
+// WithRouteAuth sets the authentication policy for an MVC route.
+// See [http.WithRouteAuth] for the supported policies.
+func WithRouteAuth(kind http.AuthKind) RouteOption {
 	return routeOptionFunc(func(options *routeOptions) {
-		options.unauthenticated = true
+		options.auth = kind
 	})
 }
 
@@ -48,18 +51,11 @@ func WithRouteCacheControl(value string) RouteOption {
 	})
 }
 
-// WithStaticUnauthenticated exempts a static route from transport token authentication and access checks.
-func WithStaticUnauthenticated() StaticOption {
+// WithStaticAuth sets the authentication policy for each static route.
+// See [http.WithRouteAuth] for the supported policies.
+func WithStaticAuth(kind http.AuthKind) StaticOption {
 	return staticOptionFunc(func(options *staticOptions) {
-		options.unauthenticated = true
-	})
-}
-
-// WithStaticAuthenticated applies the transport's configured token authentication and access policy to a static route.
-// It overrides an earlier [WithStaticUnauthenticated] option.
-func WithStaticAuthenticated() StaticOption {
-	return staticOptionFunc(func(options *staticOptions) {
-		options.unauthenticated = false
+		options.auth = kind
 	})
 }
 
@@ -68,14 +64,6 @@ func WithStaticCacheControl(value string) StaticOption {
 	return staticOptionFunc(func(options *staticOptions) {
 		options.cacheControl = value
 	})
-}
-
-func (options *routeOptions) httpOptions() []http.RouteOption {
-	if options.unauthenticated {
-		return []http.RouteOption{http.WithRouteUnauthenticated()}
-	}
-
-	return nil
 }
 
 func options(opts ...StaticOption) *staticOptions {

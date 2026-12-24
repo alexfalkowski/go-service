@@ -8,6 +8,7 @@ import (
 	"github.com/alexfalkowski/go-service/v3/net/http"
 	"github.com/alexfalkowski/go-service/v3/net/http/body"
 	"github.com/alexfalkowski/go-service/v3/net/http/status"
+	"github.com/alexfalkowski/go-service/v3/strings"
 	"github.com/alexfalkowski/go-service/v3/time"
 	webhooks "github.com/standard-webhooks/standard-webhooks/libraries/go"
 )
@@ -95,7 +96,7 @@ func (h *Webhook) Sign(req *http.Request) error {
 	}
 
 	id := WebhookID(req.Context())
-	if id == "" {
+	if strings.IsEmpty(id) {
 		id = h.generator.Generate()
 	}
 

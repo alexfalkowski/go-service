@@ -7,19 +7,15 @@
 
 # 🧰 Go Service
 
-`github.com/alexfalkowski/go-service/v3` is an opinionated framework/library for building Go services with consistent wiring for configuration, DI, transports, telemetry, crypto, etc.
-
-This repo is primarily a **library of packages** (no top-level `cmd/` binary). Services built on top typically define their own `main` package elsewhere and import this module.
-
-Long-running services are expected to start from [`go-service-template`](https://github.com/alexfalkowski/go-service-template), while short-lived client commands start from [`go-client-template`](https://github.com/alexfalkowski/go-client-template). Both compose the high-level module bundles from this repository. These are the primary supported paths. Lower-level package-by-package composition is still available, but it is an advanced mode and may require extra manual registration.
+Use Go Service to build HTTP and gRPC services, command-line clients and batch jobs. Your application supplies the handlers, business logic and configuration. The framework manages startup, shutdown and shared dependencies.
 
 ---
 
 ## 🚀 Install
 
-For a new long-running service, start from `go-service-template` so the application `main`, server command wiring, configuration fixtures, and standard module composition are generated together. For a short-lived control, migration, or batch command, start from `go-client-template`; it demonstrates `cli.Application.AddClient`, `module.Client`, and lifecycle `OnStart` command work.
+Start a long-running service with [`go-service-template`](https://github.com/alexfalkowski/go-service-template) and a short-lived command or batch job with [`go-client-template`](https://github.com/alexfalkowski/go-client-template). Both templates include a `main` package and command setup.
 
-For direct package use in an existing module, add the library dependency with the versioned module path:
+To add Go Service to an existing module, run the following command.
 
 ```sh
 go get github.com/alexfalkowski/go-service/v3
@@ -31,36 +27,30 @@ Use the Go version declared in `go.mod` or newer when installing or building thi
 
 ## 🧩 Dependency Injection (go-signal)
 
-The framework uses [go-signal v2](https://github.com/alexfalkowski/go-signal) directly for dependency injection and application lifecycle management, with Dig resolving dependencies. Import `github.com/alexfalkowski/go-signal/v2` as `signal` to compose subsystem modules. Server commands use `App.Serve`; client commands use `App.Run`.
+Go Service uses [go-signal v2](https://github.com/alexfalkowski/go-signal) for dependency injection and application lifecycle management. Import `github.com/alexfalkowski/go-signal/v2` as `signal`. Use `signal.Constructor` for dependencies your application provides and `signal.Register` for startup tasks such as [registering routes](docs/tokens.md#selecting-a-token-kind-per-http-route).
 
 ### Migrating from v2 to v3
 
-This is a breaking major release. Change service imports from
-`github.com/alexfalkowski/go-service/v2` to
-`github.com/alexfalkowski/go-service/v3` and update the dependency to v3.
-The DI and lifecycle changes below require source changes; v2 consumers must
-migrate explicitly to use v3.
+This is a breaking major release. Change service imports from `github.com/alexfalkowski/go-service/v2` to `github.com/alexfalkowski/go-service/v3` and update the dependency to v3. The DI and lifecycle changes below require source changes; v2 consumers must migrate explicitly to use v3.
 
 - The `github.com/alexfalkowski/go-service/v2/di` package has been removed. Import `github.com/alexfalkowski/go-signal/v2` and replace `di.Module`, `di.Constructor`, `di.Register`, `di.Decorate`, `di.In`, and `di.Out` with their `signal` equivalents. Replace `di.Option` and direct Fx options with `signal.Option` and go-signal options. The existing `cli.Option` alias remains available.
-- Replace `di.New(opts...)` with `signal.NewApp(opts...)`, which returns `(*signal.App, error)`. Handle construction errors directly, then use `app.Serve(ctx)` for servers or `app.Run(ctx)` for short-lived commands. These methods own startup, rollback, and cleanup; the former `Err`, `Start`, `Stop`, and `Wait` methods are no longer available. Create a fresh application for each execution. `cli.Application` does this for every command run.
-- Request shutdown with `shutdowner.Shutdown(code)`, which returns no value. Remove `di.ExitCode` and `di.ShutdownOption`; inspect `*signal.ExitError` with `errors.As` when using applications directly. `cli.Application.RunCode` preserves non-zero requested codes, including when joined with startup or cleanup errors. Replace `di.RootCause` with `signal.RootCause` when reporting construction errors.
+- Replace direct `di.New` startup with `cli.Application` for each command. Server commands run until shutdown and client commands exit after their startup work completes. The CLI manages startup, rollback and cleanup.
+- Request shutdown with `shutdowner.Shutdown(code)`, which returns no value. Remove `di.ExitCode` and `di.ShutdownOption`. `cli.Application.RunCode` preserves non-zero requested codes, including when joined with startup or cleanup errors. Replace `di.RootCause` with `signal.RootCause` when reporting construction errors.
 - Remove `di.Recover()` and `di.NoLogger`. Construction and hook panics are recovered automatically, and go-signal does not install an application logger.
 - Use `signal.StartTimeout` and `signal.StopTimeout` with standard `time.Duration` values. Both default to 15 seconds and reject non-positive values during construction. Cleanup gets a fresh deadline after cancellation or startup failure. Hooks must honor cancellation; a hook that outlives startup's deadline is cleaned up after it completes.
 - Replace `fxtest.NewLifecycle` with `signaltest.NewLifecycle` from `github.com/alexfalkowski/go-signal/v2/signaltest`.
 
 ### Module bundles
 
-The module package exposes three top-level bundles:
+Choose a bundle for your command and add your own service modules alongside it.
 
-- `module.Library` for shared foundations (env, compress, encoding, crypto, time, sync buffer-pool wiring, id)
-- `module.Server` for server processes (Library + config, transports, telemetry, debug, health, etc.)
-- `module.Client` for short-lived/batch/client processes (Library + config, telemetry, sql, hooks, etc.)
-
-These bundles are the intended default for services generated from `go-service-template`. They handle the internal registration expected by the framework so most services do not need to wire lower-level transport or lifecycle helpers manually.
+- `module.Server` runs HTTP and gRPC services and provides health checks, telemetry, configuration, cache and database access.
+- `module.Client` supports short-lived commands and batch jobs with configuration, telemetry, cache, database access and HTTP codecs.
+- Both include `module.Library`, which supplies common dependencies such as ID generators, encoders and compression codecs.
 
 ### Minimal CLI bootstrap example
 
-This repository is a library, so your binary is usually in another module. A typical `main` uses `cli.Application` and composes module bundles:
+The server template sets up the CLI in `main`. This example starts a service with a default configuration file and lets the operator override it with `-config` or `-c`.
 
 ```go
 package main
@@ -82,8 +72,7 @@ func main() {
 }
 ```
 
-The `file:./config.yaml` default above expects a non-empty config file. A minimal
-server config can start with the environment plus one enabled transport:
+The `file:./config.yaml` default above expects a non-empty config file. A minimal server config can start with the environment plus one enabled transport:
 
 ```yaml
 environment: development
@@ -93,41 +82,23 @@ transport:
     timeout: 10s
 ```
 
-Use `app.RunCode(context.Background())` from `main` when exiting the process. It
-returns `os.ExitCodeSuccess` on success, returns a requested non-zero shutdown
-exit code such as `os.ExitCodeServeFailure`, and returns `os.ExitCodeFailure`
-for other errors. Use `app.Run(context.Background())` in tests or embedding code
-that needs to inspect the returned error.
+Use `app.RunCode(context.Background())` from `main` when exiting the process. It returns `os.ExitCodeSuccess` on success, returns a requested non-zero shutdown exit code such as `os.ExitCodeServeFailure`, and returns `os.ExitCodeFailure` for other errors. Use `app.Run(context.Background())` in tests or embedding code that needs to inspect the returned error.
 
 ---
 
 ## 🖥️ CLI
 
-Services commonly expose two command shapes:
-
-- **Server**: long-running daemon process
-- **Client**: short-lived control/admin process
-
-The framework uses [acmd](https://github.com/cristalhq/acmd). Your service’s `main` typically wires go-signal modules + commands.
-
-> This repo intentionally does not ship a ready-to-run `main` — it provides the building blocks. In normal usage server applications consume them through `go-service-template` plus `module.Server`, while short-lived commands use `go-client-template` plus `module.Client`, rather than wiring every subsystem manually.
+Use `commander.AddServer` with `module.Server` for a long-running process. Use `commander.AddClient` with `module.Client` for a migration, administrative command or batch job. Register the command's work in an `OnStart` hook and return any error to the CLI.
 
 ---
 
 ## 🗂️ Repository layout
 
-The repo is intentionally split between high-level service composition and lower-level reusable helpers:
-
-- `module/` exposes the opinionated go-signal bundles (`Library`, `Server`, `Client`)
-- `config/` defines the standard top-level config shape plus projections used by module wiring
-- feature packages such as `cache/`, `crypto/`, `database/sql/`, `feature/`, `telemetry/`, `time/`, and `id/` provide config, constructors, and go-signal modules for a subsystem
-- `net/...` contains lower-level protocol helpers and reusable primitives (`net/http`, `net/grpc`, metadata/header helpers, gRPC health protocol aliases, and `net/server`)
-- `transport/...` contains the higher-level service transport layer: composed HTTP/gRPC stacks, policy middleware, operational endpoints, and transport-specific modules
-- `internal/test/` contains the shared test world and fixtures used across packages
-
-As a rule of thumb: if you want protocol primitives or shared helpers, start in `net/...`; if you want service wiring and middleware policy, start in `transport/...`. Shared metadata, header, and lifecycle helpers live under `net/...`, including `net/http/meta`, `net/grpc/meta`, `net/header`, and `net/server.Register`.
-
-For most service authors, the right starting point is still the high-level module bundles rather than these lower-level packages directly.
+- `cli/` and `module/` provide application commands and module bundles.
+- `config/` defines the standard configuration and validates the settings your service loads.
+- `net/http/rest`, `net/http/rpc` and `net/http/mvc` provide the servers you use to register routes and views.
+- `transport/` provides HTTP and gRPC clients and server configuration, including authentication, retries and limits.
+- `cache/`, `database/sql/`, `feature/` and `telemetry/` provide dependencies your application can request through DI.
 
 ---
 
@@ -146,11 +117,9 @@ The config decoder supports:
 
 Config input is routed by flags called `-config` and `-c`:
 
-- `file:<path>`
-  Read config from a file at `<path>`; parser is selected from the file extension (`.json`, `.hjson`, `.yaml`, `.toml`).
+- `file:<path>` Read config from a file at `<path>`; parser is selected from the file extension (`.json`, `.hjson`, `.yaml`, `.toml`).
 
-- `env:<ENV_VAR>`
-  Read config from env var `<ENV_VAR>`. The env var value must be formatted as:
+- `env:<ENV_VAR>` Read config from env var `<ENV_VAR>`. The env var value must be formatted as:
 
   `"<extension>:<base64-content>"`
 
@@ -190,18 +159,9 @@ Config input is routed by flags called `-config` and `-c`:
 
 ### Typed decoding and validation
 
-At runtime, services typically decode into a struct (often embedding `config.Config`) and validate it using `go-playground/validator`.
+The standard bundles decode and validate your configuration at startup. They reject empty configurations, including zero values of types that contain maps or slices.
 
-The library provides a helper `config.NewConfig[T]` which:
-
-- decodes into `*T`
-- rejects an “empty” decoded value (guards against starting with a zero-value config)
-- validates the decoded config
-
-Empty detection uses zero-value semantics and supports config types containing maps, slices, or other
-non-comparable fields.
-
-Example:
+To add your own settings, embed `*config.Config` in a service configuration type. For example, this module requires a worker queue and makes `*WorkerConfig` available to your worker constructor.
 
 ```go
 type WorkerConfig struct {
@@ -211,10 +171,6 @@ type WorkerConfig struct {
 type AppConfig struct {
     Worker         *WorkerConfig `yaml:"worker" json:"worker" toml:"worker" validate:"required"`
     *config.Config `yaml:",inline" json:",inline" toml:",inline" validate:"required"`
-}
-
-func loadConfig(decoder config.Decoder, validator *config.Validator) (*AppConfig, error) {
-    return config.NewConfig[AppConfig](decoder, validator)
 }
 
 func sharedConfig(cfg *AppConfig) *config.Config {
@@ -232,11 +188,7 @@ var AppConfigModule = signal.Module(
 )
 ```
 
-Compose `AppConfigModule` alongside `module.Server` or `module.Client`. The
-decorator projects the embedded shared `*config.Config` into the standard graph,
-so the service-specific config is decoded once while existing transport, SQL,
-and telemetry projections continue to work. Add constructors like
-`workerConfig` for service-owned sub-configs.
+Add `AppConfigModule` alongside `module.Server` or `module.Client`. Your worker can request `*WorkerConfig` while the framework uses the embedded configuration for transports, SQL and telemetry. The service reads the configuration once.
 
 ### The standard top-level config shape
 
@@ -256,9 +208,7 @@ Many fields accept a _source string_ rather than only a literal:
 - `file:/path/to/thing` → read from filesystem after path cleaning; returned bytes are trimmed of leading and trailing whitespace
 - otherwise → treat as literal string
 
-This is used for secrets and key material (TLS keys, HMAC keys, webhook secrets, SQL DSNs, etc).
-`env:` values and literal values are returned exactly as provided; they are not
-trimmed.
+This is used for secrets and key material (TLS keys, HMAC keys, webhook secrets, SQL DSNs, etc). `env:` values and literal values are returned exactly as provided; they are not trimmed.
 
 Example:
 
@@ -291,32 +241,21 @@ Compression kinds used by subsystems that support compression:
 - `zstd`
 - `snappy`
 
-For files or other byte streams, import `compress/stream` and select a codec
-with `stream.Map.Get(kind)`. `module.Library` provides the streaming registry
-through DI, and `stream.NewMap()` constructs one directly. `Get` returns `nil`
-for an unavailable kind. Use `compress.Map` for byte-slice codecs.
+For files or other byte streams, request a `*stream.Map` from `compress/stream` in your constructor. Call `Get(kind)` on the injected registry to select a codec. It returns `nil` for an unavailable kind. For byte slices, request a `*compress.Map`.
 
-Call `Compress(ctx, dst, src)` or `Decompress(ctx, dst, src)` on the streaming
-codec to copy with bounded memory. Both calls leave `src` and `dst` open.
-Cancellation is checked during copying, and interrupting blocked I/O depends on
-the reader or writer. An error can leave partial output in `dst`.
+Call `Compress(ctx, dst, src)` or `Decompress(ctx, dst, src)` on the streaming codec to copy with bounded memory. Both calls leave `src` and `dst` open. Cancellation is checked during copying, and interrupting blocked I/O depends on the reader or writer. An error can leave partial output in `dst`.
 
-Both APIs use standard Zstandard frames. The streaming decoder reads self-contained
-`.zst` frames with windows up to 256 MB (256,000,000 bytes). See the [Zstandard frame specification](https://www.rfc-editor.org/rfc/rfc8878.html).
+Both APIs use standard Zstandard frames. The streaming decoder reads self-contained `.zst` frames with windows up to 256 MB (256,000,000 bytes). See the [Zstandard frame specification](https://www.rfc-editor.org/rfc/rfc8878.html).
 
-Snappy uses its framing format for streams and its block format for byte
-slices. The `none` codec copies bytes unchanged.
+Snappy uses its framing format for streams and its block format for byte slices. The `none` codec copies bytes unchanged.
 
-If you used `s2`, switch to `snappy` or `zstd`. Use an S2-compatible reader to
-convert any stored S2 blocks or streams you need to keep. Changing the cache
-compressor starts a fresh key namespace. See [cache configuration](docs/cache.md).
+If you used `s2`, switch to `snappy` or `zstd`. Use an S2-compatible reader to convert any stored S2 blocks or streams you need to keep. Changing the cache compressor starts a fresh key namespace. See [cache configuration](docs/cache.md).
 
 ---
 
 ## 🧾 Encoders
 
-Encoding kinds used by subsystems that support encoding. `encoding.Map` registers each encoder under
-exactly one canonical kind (no aliases):
+Encoding kinds used by subsystems that support encoding. `encoding.Map` registers each encoder under exactly one canonical kind (no aliases):
 
 - `json`
 - `hjson`
@@ -332,21 +271,15 @@ exactly one canonical kind (no aliases):
 > [!NOTE]
 >
 > - `bytes` is the passthrough encoder for `io.ReaderFrom`/`io.WriterTo` payloads.
-> - HTTP media-type aliases such as `pb`, `proto`, `protobin`, `pbbin`, `pbtxt`, `prototxt`,
->   `pbjson`, `octet-stream`, `plain`, and `yml` are resolved to the canonical kinds above by
->   `net/http/content/unary` before they ever reach this registry. See [HTTP content types](docs/transport.md#http-content-types).
-> - `encoding/stream.Map` is a separate registry for streaming (multi-value) encoding — `json`, `msgpack`,
->   `gob`, `yaml` — used by [HTTP streaming (NDJSON)](docs/transport.md#http-streaming-ndjson), not by this single-value
->   registry.
-> - Not every kind in this registry is interchangeable for HTTP request-body decoding: `msgpack` and
->   `gob` remain valid response codecs but are rejected as a request `Content-Type`. See
->   [HTTP content types](docs/transport.md#http-content-types).
+> - HTTP media-type aliases such as `pb`, `proto`, `protobin`, `pbbin`, `pbtxt`, `prototxt`, `pbjson`, `octet-stream`, `plain`, and `yml` are resolved to the canonical kinds above by `net/http/content/unary` before they ever reach this registry. See [HTTP content types](docs/transport.md#http-content-types).
+> - `encoding/stream.Map` is a separate registry for streaming (multi-value) encoding — `json`, `msgpack`, `gob`, `yaml` — used by [HTTP streaming (NDJSON)](docs/transport.md#http-streaming-ndjson), not by this single-value registry.
+> - Not every kind in this registry is interchangeable for HTTP request-body decoding: `msgpack` and `gob` remain valid response codecs but are rejected as a request `Content-Type`. See [HTTP content types](docs/transport.md#http-content-types).
 
 ---
 
 ## 💾 Cache
 
-Cache configuration is defined in `cache/config.Config`. Built-in driver kinds are `redis` and `ttlcache`.
+Set `cache.kind` to `redis` or `ttlcache`. Use `cache.Get` and `cache.Persist` with the request context. Omit the cache block to disable caching.
 
 See [docs/cache.md](docs/cache.md) for the config shape, driver semantics, size/entry limits, key-namespace implications of `compressor`/`encoder`, and `Cache.Flush` behavior.
 
@@ -354,9 +287,9 @@ See [docs/cache.md](docs/cache.md) for the config shape, driver semantics, size/
 
 ## 🚩 Feature flags (OpenFeature)
 
-`feature.Config` embeds client-side config (`config/client.Config`) for endpoint, timeout, retry, breaker, limiter, TLS, token, and options. This repository does not construct a built-in OpenFeature provider from this config — supply your own `openfeature.FeatureProvider` and `feature.Module` registers it with the SDK lifecycle.
+Supply an `openfeature.FeatureProvider` in your application module and configure it under `feature`. Request `*openfeature.Client` in the components that evaluate flags. The framework registers the provider at startup and shuts it down with the application.
 
-See [docs/feature-flags.md](docs/feature-flags.md) for a full config example and provider-wiring notes.
+See [docs/feature-flags.md](docs/feature-flags.md) for provider configuration and registration.
 
 ---
 
@@ -370,7 +303,7 @@ See [docs/webhooks.md](docs/webhooks.md) for the config shape, signing/verificat
 
 ## 🆔 ID generation
 
-Supported ID kinds:
+Request `id.Generator` in your constructor and call `Generate()` to create an ID. Choose the format with `id.kind`.
 
 - `uuid`
 - `ksuid`
@@ -397,13 +330,13 @@ Server commands created through `cli.Application.AddServer` include `runtime.Mod
 - [automemlimit](https://github.com/KimMachineGun/automemlimit)
 
 > [!NOTE]
-> This registration is best-effort and does not fail startup if a memory limit cannot be applied. When automemlimit detects an unlimited cgroup and `GOMEMLIMIT` is not already configured, it sets Go's runtime memory limit to `math.MaxInt64`, replacing any programmatic limit applied before startup. Direct go-signal compositions and client-style commands should include `runtime.Module` explicitly when they want this behavior.
+> This registration is best-effort and does not fail startup if a memory limit cannot be applied. When automemlimit detects an unlimited cgroup and `GOMEMLIMIT` is not already configured, it sets Go's runtime memory limit to `math.MaxInt64`, replacing any programmatic limit applied before startup. For a client command, include `runtime.Module` if you want this behavior.
 
 ---
 
 ## 🐘 SQL (Postgres)
 
-SQL root config is `database/sql.Config`, with Postgres under `sql.pg`. `module.Server` and `module.Client` both wire PostgreSQL support via `database/sql/pg.Module`; a nil `sql` or `sql.pg` block disables it.
+Configure PostgreSQL under `sql.pg` for both services and client commands. Your constructors can request `*sql.DBs` from go-service’s `database/sql` package. Omit `sql.pg` to disable PostgreSQL.
 
 See [docs/sql.md](docs/sql.md) for the config shape, reader/writer pool settings, DSN resolution, ping/health-check guidance, and dependencies.
 
@@ -431,7 +364,10 @@ See [docs/telemetry.md](docs/telemetry.md) for the config shape, metadata, propa
 
 ## 🎫 Tokens
 
-Set `transport.http.token.kind` and `transport.grpc.token.kind` independently to `jwt`, `paseto`, or `opaque`. Each transport has its own `token.opaque.tokens` registry. Both servers use the optional Casbin policy under `transport.access`.
+Set `transport.http.token.kind` and `transport.grpc.token.kind` independently to `jwt`, `paseto`, or `opaque`. Each transport has its own `token.opaque.tokens` registry. HTTP routes can [select a token kind](docs/tokens.md#selecting-a-token-kind-per-http-route) with `http.WithRouteAuth`.
+
+> [!IMPORTANT]
+> Every token-protected HTTP route now requires a Casbin grant. Before upgrading, configure `transport.access` and review grants for all protected HTTP and gRPC methods. The policy is shared.
 
 See [docs/tokens.md](docs/tokens.md) for configuration examples, offline opaque token issuance, key rotation, and access control.
 
@@ -461,12 +397,7 @@ Supported kinds:
 - `ntp`
 - `nts`
 
-Omit the `time` block to disable network time. If the block is present, `kind`
-must be `ntp` or `nts`; empty or unknown kinds fail startup with the time
-provider not found error. `endpoint` identifies the server or pool used when the
-network time provider performs I/O. `timeout` bounds network operations for the
-selected provider; a zero value uses the upstream client's default timeout, and
-negative values are invalid.
+Omit the `time` block to disable network time. If the block is present, `kind` must be `ntp` or `nts`; empty or unknown kinds fail startup with the time provider not found error. `endpoint` identifies the server or pool used when the network time provider performs I/O. `timeout` bounds network operations for the selected provider; a zero value uses the upstream client's default timeout, and negative values are invalid.
 
 ---
 
@@ -474,15 +405,13 @@ negative values are invalid.
 
 `i18n` provides application-owned translation catalogs with named variables, plural forms, and fallback messages. Catalogs are independent of HTTP and can be shared by MVC views, workers, and CLI commands.
 
-See [docs/i18n.md](docs/i18n.md) for catalog formats, standalone use, language selection, go-signal wiring, and MVC integration.
+See [docs/i18n.md](docs/i18n.md) for message files, catalog registration, language selection and MVC integration.
 
 ---
 
 ## 🌐 Transport
 
-The transport layer provides higher-level wiring and middleware policy for communication in/out of the service: composed HTTP/gRPC server and client stacks, retries, breakers, token middleware, and health wiring. `net/...` holds the lower-level protocol primitives those stacks build on.
-
-Supported stacks include gRPC, HTTP REST/RPC abstractions with content negotiation, HTTP MVC helpers, and CloudEvents (`transport/http/events`).
+Enable HTTP or gRPC under `transport` in your service configuration. Use the injected REST, RPC and MVC servers to register HTTP routes. You can also receive signed CloudEvents.
 
 See [docs/transport.md](docs/transport.md) for server configuration and TLS, HTTP content types and streaming (NDJSON), route policy, route-miss and MVC error handling, forwarded-IP/reflection posture, and client-side circuit breakers and retries.
 

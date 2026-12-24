@@ -4,5 +4,5 @@
 // ULID values are operational identifiers with time-sortable characteristics;
 // they are not secret material or bearer tokens.
 //
-// Use [NewGenerator] to generate ULID strings and [Parse] to decode them into a [ULID].
+// Set id.kind to ulid and request [github.com/alexfalkowski/go-service/v3/id.Generator] in your constructor. Use [Parse] to decode a stored ID.
 package ulid

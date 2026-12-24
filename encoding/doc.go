@@ -34,17 +34,11 @@
 // [github.com/alexfalkowski/go-service/v3/encoding/codec.Encoder.Decode] to encode or decode such a
 // message instead of returning an error. It may be combined with WithDiscardUnknown.
 //
-// # Wiring
+// # Built-in encoders
 //
-// NewMap constructs a *[Map] that registers default encoders under common kinds used throughout
-// go-service, including:
+// The standard service and client modules provide a *[Map] with these encoders:
 //   - JSON, HJSON, YAML, TOML, MessagePack
 //   - protobuf binary/text/JSON variants
 //   - gob
 //   - "bytes" passthrough for [io.ReaderFrom]/[io.WriterTo] payloads
-//
-// Module provides the default *[Map] for go-signal applications.
-//
-// Start with [Map], [NewMap], [Module], and
-// [github.com/alexfalkowski/go-service/v3/encoding/codec.Encoder].
 package encoding

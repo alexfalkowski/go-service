@@ -1,19 +1,8 @@
-// Package health provides health server wiring for go-service.
+// Package health lets a service choose which checks determine its health, liveness and readiness.
 //
-// This package integrates the go-health server with the application lifecycle by constructing a
-// `*server.Server` (from [github.com/alexfalkowski/go-health/v2/server]) and starting/stopping it using
-// go-signal lifecycle hooks.
+// [github.com/alexfalkowski/go-service/v3/module.Server] provides a shared [github.com/alexfalkowski/go-health/v2/server.Server] and manages its lifecycle.
+// In your service module, register checks under the service name and select the checks each probe observes.
+// Use [Registrations] for a list of checks and [github.com/alexfalkowski/go-service/v3/health/checker] for database and cache checks.
 //
-// # Registrations and checks
-//
-// The go-health server exposes health endpoints based on registrations and checkers managed by the
-// go-health package. This package provides the [Registrations] alias to make it easier to pass around
-// lists of health check registrations in go-service wiring.
-//
-// This package owns the shared go-health server lifecycle only. Transport-specific packages, such as
-// [github.com/alexfalkowski/go-service/v3/transport/http/health] and
-// [github.com/alexfalkowski/go-service/v3/transport/grpc/health], expose HTTP and gRPC health endpoints.
-// Health check implementations and constructors live under [github.com/alexfalkowski/go-service/v3/health/checker].
-//
-// Start with [Module] and [NewServer].
+// HTTP probes use the observer names healthz, livez and readyz. The standard gRPC health service uses grpc.
 package health

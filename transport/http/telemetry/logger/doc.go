@@ -7,5 +7,5 @@
 // Each server request owns a summary. Nested client calls contribute to it
 // and a client call without a parent owns its summary. Excluded requests skip ordinary request logging.
 //
-// Start with [NewHandler] for server-side logging and [NewRoundTripper] for client-side logging.
+// Pass the injected logger to [github.com/alexfalkowski/go-service/v3/transport/http.WithClientLogger] and forward the request context.
 package logger

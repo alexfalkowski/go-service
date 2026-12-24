@@ -24,6 +24,5 @@
 // using optional pointer sub-configs (nil meaning "disabled"). These bundles wire constructors and
 // registrations; whether a subsystem is active depends on the configuration supplied to the graph.
 //
-// Start with [Library], [Server], and [Client]. Drop down to lower-level package composition only when
-// you intentionally need custom wiring beyond what the standard bundles provide.
+// Add your application's own modules alongside [Server] or [Client] when you register the CLI command.
 package module

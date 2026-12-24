@@ -83,11 +83,8 @@ func (s *Server) Route[Req any, Res any](pattern string, handler unary.RequestHa
 // method therefore requires the server, and any intermediary in front of it, to support HTTP/2 or h2c.
 //
 // Registration:
-// The resulting handler is registered on the configured router, and the route is marked streaming on
-// the router's route policy (see
-// [github.com/alexfalkowski/go-service/v3/net/http.WithRouteStreaming]) so inbound request body
-// limiting is applied lazily instead of buffering the whole body.
-// Options are additive to the route's bidirectional streaming policy.
+// The router adds [http.StreamBoth] through [http.WithRouteStream] to preserve bidirectional
+// streaming with any supplied options. The server applies inbound size limits lazily.
 //
 // Inbound size limiting:
 // The configured maximum receive size bounds each value decoded by the resulting stream's Recv, not the
@@ -96,6 +93,6 @@ func (s *Server) StreamRoute[Req any, Res any](pattern string, handler stream.Re
 	s.router.HandleRoute(
 		strings.Join(strings.Space, http.MethodPost, pattern),
 		stream.NewRequestHandler(s.streamContent, s.opts, handler),
-		append(opts, http.WithRouteStreaming(), http.WithRouteRPC())...,
+		append(opts, http.WithRouteStream(http.StreamBoth), http.WithRouteRPC())...,
 	)
 }

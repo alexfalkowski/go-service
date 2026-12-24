@@ -1,10 +1,6 @@
-// Package health provides HTTP health transport wiring for go-service.
+// Package health exposes the HTTP health probes for a go-service application.
 //
-// This package integrates health checks with the HTTP transport stack, typically by registering health endpoints
-// on an HTTP server.
-//
-// Start with [Module] and [Register].
-//
-// [Register] registers service-prefixed /healthz, /livez, and /readyz handlers on the configured mux.
-// [Module] wires that route registration into the HTTP transport graph.
+// With HTTP enabled, [github.com/alexfalkowski/go-service/v3/module.Server] serves /<name>/healthz, /<name>/livez and /<name>/readyz.
+// Register your dependency checks and choose which checks each probe observes. A missing or failing observer returns 503.
+// The readiness endpoint also returns 503 during shutdown.
 package health
