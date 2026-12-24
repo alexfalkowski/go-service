@@ -1,8 +1,6 @@
 // Package mvc provides a small MVC-style HTML rendering layer for go-service HTTP servers.
 //
-// This package provides helpers to register [Action] values that render HTML templates.
-// [Server] (constructed via [NewServer], typically via dependency injection) holds the HTTP router,
-// template function map, filesystem, and layout used by those helpers.
+// Provide an [io.FS] and a *[Layout] in your application module. Request a *[Server] in your registration function to create views and register [Action] handlers.
 //
 // Definition requirements:
 //
@@ -57,8 +55,8 @@
 //
 // # Static assets
 //
-// Provide [Assets] through [ServerParams.Assets]. [NewServer] mounts the assets at startup when MVC is
-// defined. The assetURL template function resolves the name of a declared asset to its versioned URL.
+// Provide *[Assets] in your application module. MVC mounts the assets at startup when the filesystem and layout are available.
+// The assetURL template function resolves the name of a declared asset to its versioned URL.
 // Use <style>{{inlineCSS "error.css"}}</style> to embed a trusted .css file or manifest by asset name.
 // Both helpers use the same startup snapshot. Unknown names fail rendering, as do attempts to inline
 // non-CSS assets, JavaScript entry points, or content containing a case-insensitive "</style" sequence.

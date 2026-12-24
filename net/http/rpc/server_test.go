@@ -42,7 +42,7 @@ func TestRouteAppliesRouteOptions(t *testing.T) {
 	router := http.NewRouter(mux, policy)
 	server := rpc.NewServer(router, test.UnaryContent, test.StreamContent, stream.Options{})
 
-	server.Route("/hello", test.SuccessSayHello, http.WithRouteOperation(), http.WithRouteUnauthenticated())
+	server.Route("/hello", test.SuccessSayHello, http.WithRouteOperation(), http.WithRouteAuth(http.AuthNone))
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/hello", http.NoBody)
 	require.True(t, policy.IsOperation(req))
@@ -73,7 +73,7 @@ func TestStreamRouteRecvAndSendOverHTTP2(t *testing.T) {
 				return err
 			}
 		}
-	}, http.WithRouteOperation(), http.WithRouteUnauthenticated())
+	}, http.WithRouteOperation(), http.WithRouteAuth(http.AuthNone))
 
 	body := "{\"Name\":\"Bob\"}\n{\"Name\":\"Alice\"}\n"
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/hello", strings.NewReader(body))

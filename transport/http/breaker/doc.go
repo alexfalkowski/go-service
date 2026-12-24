@@ -22,5 +22,5 @@
 // original `*http.Response` to the caller with a nil error. This allows application logic to continue to
 // handle HTTP responses normally, while the circuit breaker learns about upstream health.
 //
-// Start with [NewRoundTripper].
+// Apply the breaker policy to a downstream client with [github.com/alexfalkowski/go-service/v3/transport/http.WithClientBreaker].
 package breaker

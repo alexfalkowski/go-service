@@ -1,25 +1,13 @@
 // Package rest provides REST-style HTTP handler registration and client helpers for go-service.
 //
-// This package is built on top of [github.com/alexfalkowski/go-service/v3/net/http/content/unary].
-//
 // # Server-side routing
 //
-// [Server] (constructed via [NewServer], typically via dependency injection) registers handlers on its
-// configured router using method-qualified patterns of the form:
+// Request a *[Server] in your route registration function. For example, server.Get("/reports/{id}", getReport) registers GET /reports/{id}.
+// Use [Server.Get] for reads and [Server.Post] for requests with a body.
 //
-//	"<METHOD> <pattern>"
-//
-// For example, calling server.Get("/health", handler) registers the route pattern "GET /health".
-//
-// Unary handlers are constructed using [github.com/alexfalkowski/go-service/v3/net/http/content/unary.NewHandler]
-// and [github.com/alexfalkowski/go-service/v3/net/http/content/unary.NewRequestHandler], which:
-//   - decode request bodies (where applicable) from Content-Type, falling back to JSON when
-//     Content-Type is absent, and rejecting it with 415 when it is unparseable, unregistered, or
-//     intentionally undecodable, and
-//   - encode responses using the first Accept media type, falling back to Content-Type when
-//     Accept is absent.
-//
-// Errors are written using net/http/status helpers.
+// The server decodes request bodies according to Content-Type, defaulting to JSON when the header is absent.
+// Malformed or unsupported request types return HTTP 415. The first Accept media type selects the response format, falling back to Content-Type when Accept is absent.
+// The server writes handler errors using [github.com/alexfalkowski/go-service/v3/net/http/status].
 //
 // [Server.StreamGet] handlers send responses through a [Stream]. [Server.StreamPost],
 // [Server.StreamPut] and [Server.StreamPatch] handlers use a [RequestStream] to

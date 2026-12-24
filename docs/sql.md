@@ -2,36 +2,13 @@
 
 [← Back to README](../README.md)
 
-SQL root config is `database/sql.Config`, with Postgres under `sql.pg`.
+Configure PostgreSQL under `sql.pg`. Both `module.Server` and `module.Client` open the configured pools and close them on shutdown. Omit `sql.pg` to disable PostgreSQL. When disabled, the injected `*sql.DBs` is nil.
 
-Postgres config embeds common pool + DSN config (`database/sql/config.Config`), including writer/reader pools. Each role pool owns its `dsns` and `settings`. Enabled SQL pool settings must set positive `max_open_conns` and `max_idle_conns`; `max_idle_conns` must not exceed `max_open_conns`.
+Supply at least one reader or writer DSN. Each pool has its own `dsns` and `settings`. Set positive values for `max_open_conns` and `max_idle_conns`, with `max_idle_conns` at most `max_open_conns`. Use [source strings](../README.md#-source-strings-secrets-dsns-paths) for credentials. If you are upgrading an existing configuration, rename `url` to `source` in each DSN entry.
 
-`module.Server` and `module.Client` both include `sql.Module`, which currently wires PostgreSQL support via `database/sql/pg.Module`.
+Request `*sql.DBs` from `github.com/alexfalkowski/go-service/v3/database/sql` in your repository constructor. Use `Reader()` or `Writer()` to select a pool and handle the returned error. Opening a pool does not check connectivity. To verify readiness, register a [database health check](health.md) or call `Ping`, `PingReader` or `PingWriter` with a deadline.
 
-Enablement is presence-based: a nil `sql` block or a nil `sql.pg` block disables SQL wiring. When enabled, the pgx stdlib driver is registered under the name `pg`, and reader/writer DSNs are resolved using the source-string rules described in [Source strings](../README.md#-source-strings-secrets-dsns-paths). Enabled PostgreSQL config must provide at least one non-empty `reader.dsns[].source` or `writer.dsns[].source`. The PostgreSQL module instruments the driver when logging, tracing or metrics are enabled. Pass the operation context to `QueryContext`, `ExecContext` and `BeginTx` to include SQL activity in the [operation summary](telemetry.md#operation-logs). Pool statistics require metrics. The pools close on lifecycle stop.
-
-When migrating an existing configuration, rename `url` to `source` in each DSN
-entry. In Go, use `DSN.Source` and `DSN.Resolve`.
-
-SQL spans include statement text in `db.query.text` for diagnostics. Literal
-values written directly in a statement can appear in exported traces. Callers
-that configure SQL instrumentation directly can set `SpanOptions.DisableQuery`
-through `database/sql/telemetry.WithSpanOptions` to omit that attribute.
-Replace calls to `sqltelemetry.WrapDriver` with `sqltelemetry.InstrumentDriver` using the same arguments.
-The standard modules initialize logging before registering SQL drivers.
-If you register a driver yourself, initialize the logger first so that
-`sql.Register` or `driver.Register` includes SQL calls in operation summaries.
-When registering a driver returned by `InstrumentDriver`, `driver.Register`
-preserves those settings and returns an error if given additional options.
-With an instrumented `pg` driver, `database/sql/telemetry.Open` reuses the
-registration settings and returns an error if given additional options. Use
-the underlying `pgx/v5` driver name to configure telemetry for one pool.
-
-SQL wiring creates `database/sql` pool handles and applies pool settings, but it
-does not ping PostgreSQL during construction. Call `DBs.Ping`, `DBs.PingWriter`,
-or `DBs.PingReader` with an SLO-appropriate
-deadline, or register `health/checker.NewDBChecker`, when startup or readiness
-should verify database reachability.
+Pass the request context to `QueryContext`, `ExecContext` and `BeginTx` to include database calls in the [operation summary](telemetry.md#operation-logs). Enable metrics to collect pool statistics. Traces can include the SQL statement in `db.query.text`. Use query parameters to keep sensitive values out of the statement text.
 
 Example (with source strings for DSNs):
 

@@ -53,6 +53,4 @@
 // request decoding even though both remain valid
 // media types and valid response codecs (see [Content.NewFromMedia] and the go-service HTTP client,
 // which decodes responses through the same registries without this restriction).
-//
-// Start with [NewContent], [Content.NewFromRequest], and [Content.NewFromMedia].
 package unary

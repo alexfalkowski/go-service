@@ -13,22 +13,25 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// WithWorldOpaqueTokens loads the transport's registry and access policy and sets the client generator.
-func WithWorldOpaqueTokens(tb testing.TB, generator token.Generator) WorldOption {
+// NewOpaqueConfig loads the HTTP and gRPC token registries from the shared fixture.
+func NewOpaqueConfig(tb testing.TB) *config.Config {
 	tb.Helper()
 
 	set := flag.NewFlagSet("test")
 	set.AddConfig(FilePath("configs/opaque.config.yaml"))
 	cfg, err := config.NewConfig[config.Config](NewDecoder(set), Validator)
 	require.NoError(tb, err)
+	return cfg
+}
 
-	controller, err := access.NewController(&access.Config{
-		Model: FilePath("configs/rbac.conf"),
-		Policy: `p, reporting, http:GET /reports, invoke
+// WithWorldOpaqueTokens loads the transport's registry and access policy and sets the client generator.
+func WithWorldOpaqueTokens(tb testing.TB, generator token.Generator) WorldOption {
+	tb.Helper()
+
+	cfg := NewOpaqueConfig(tb)
+	policy := WithWorldAccessPolicy(tb, `p, reporting, http:GET /reports, invoke
 p, reporting, grpc:/greet.v1.GreeterService/SayHello, invoke
-p, reporting, grpc:/greet.v1.GreeterService/SayStreamHello, invoke`,
-	}, FS)
-	require.NoError(tb, err)
+p, reporting, grpc:/greet.v1.GreeterService/SayStreamHello, invoke`)
 
 	return worldOptionFunc(func(o *options) {
 		c := cfg.Transport.HTTP.Token
@@ -37,8 +40,20 @@ p, reporting, grpc:/greet.v1.GreeterService/SayStreamHello, invoke`,
 		}
 		o.generator = generator
 		o.verifier = token.NewToken(c, nil, nil, Name)
-		o.access = controller
+		policy.apply(o)
 	})
+}
+
+// WithWorldAccessPolicy uses the shared RBAC model with the supplied Casbin policy.
+func WithWorldAccessPolicy(tb testing.TB, policy string) WorldOption {
+	tb.Helper()
+
+	controller, err := access.NewController(&access.Config{
+		Model:  FilePath("configs/rbac.conf"),
+		Policy: policy,
+	}, FS)
+	require.NoError(tb, err)
+	return WithWorldAccessController(controller)
 }
 
 // OpaqueToken returns the bearer matching the fixture's all-zero test secret.

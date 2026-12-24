@@ -4,5 +4,5 @@
 // standard library's uuid package. UUID values produced here are operational identifiers,
 // not secret material or bearer tokens.
 //
-// Use [NewGenerator] to generate UUIDv7 strings and [Parse] to decode UUID text into a [UUID].
+// Set id.kind to uuid and request [github.com/alexfalkowski/go-service/v3/id.Generator] in your constructor. Use [Parse] to decode a stored ID.
 package uuid

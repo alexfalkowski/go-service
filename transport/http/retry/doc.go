@@ -15,8 +15,7 @@
 // returned without another attempt. The comparison uses the backoff for that attempt, including growth from the
 // configured strategy. Invalid, absent, elapsed, or shorter Retry-After values do not suppress a retry.
 //
-// Default policy: if no policy is passed to NewRoundTripper, only side-effect-safe requests are eligible for
-// retry. This includes safe HTTP methods and requests carrying a Request-Id. In go-service, Request-Id
-// identifies the logical request and is stable across retry attempts, so services that retry writes should
-// deduplicate by Request-Id. Callers that need different retry eligibility can pass an explicit policy.
+// Enable retries with [github.com/alexfalkowski/go-service/v3/transport/http.WithClientRetry] in your downstream client constructor.
+// By default, only GET, HEAD, OPTIONS and requests carrying a Request-Id are eligible. Deduplicate writes by Request-Id because all attempts share it.
+// Pass [SafeMethods] to limit retries to safe methods.
 package retry

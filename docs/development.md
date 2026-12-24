@@ -59,9 +59,7 @@ Tests are run with `-mod vendor`, so after dependency changes run `make dep` bef
 
 ## Local integration dependencies
 
-`make start` uses the shared Docker-based environment from the sibling
-`../docker` repo. It requires Docker and may require GitHub SSH access if that
-sibling repo must be fetched.
+`make start` uses the shared Docker-based environment from the sibling `../docker` repo. It requires Docker and may require GitHub SSH access if that sibling repo must be fetched.
 
 Start required services:
 
@@ -140,10 +138,7 @@ make func-coverage
 
 ## Code generation (Buf)
 
-Root generation targets are for the `internal/test` protobuf fixtures. After
-changing those fixtures, regenerate them. To match the CI stale-output check,
-run `make generate-stale` from a clean worktree, or after staging the intended
-fixture and generated-file changes:
+Root generation targets are for the `internal/test` protobuf fixtures. After changing those fixtures, regenerate them. To match the CI stale-output check, run `make generate-stale` from a clean worktree, or after staging the intended fixture and generated-file changes:
 
 ```sh
 make generate

@@ -4,5 +4,5 @@
 // NanoID values produced here are operational identifiers, not secret material
 // or bearer tokens.
 //
-// Start with the package-level constructors.
+// Set id.kind to nanoid and request [github.com/alexfalkowski/go-service/v3/id.Generator] in your constructor.
 package nanoid

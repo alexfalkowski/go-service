@@ -2,17 +2,58 @@ package http
 
 import "github.com/alexfalkowski/go-service/v3/strings"
 
+// AuthKind selects the authentication policy for an HTTP route.
+type AuthKind uint8
+
+// AuthDefault inherits the transport's configured authentication and access policy.
+const AuthDefault AuthKind = 0
+
+// AuthNone bypasses transport token verification and access control.
+const AuthNone AuthKind = 1
+
+// AuthOpaque requires an opaque bearer token and a Casbin grant.
+const AuthOpaque AuthKind = 2
+
+// AuthJWT requires a JWT bearer token and a Casbin grant.
+const AuthJWT AuthKind = 3
+
+// AuthPaseto requires a PASETO bearer token and a Casbin grant.
+const AuthPaseto AuthKind = 4
+
+// IsTokenRequired reports whether the route explicitly requires a token.
+// Only [AuthDefault] and [AuthNone] return false.
+func (k AuthKind) IsTokenRequired() bool {
+	switch k {
+	case AuthDefault, AuthNone:
+		return false
+	default:
+		return true
+	}
+}
+
+// StreamDirection is a bitmask of the HTTP bodies streamed by a route.
+// The zero value enables neither direction.
+type StreamDirection uint8
+
+// StreamRequest marks the request body for incremental reading.
+const StreamRequest StreamDirection = 1
+
+// StreamResponse marks the response body for incremental writing.
+const StreamResponse StreamDirection = 2
+
+// StreamBoth marks both the request and response bodies for streaming.
+const StreamBoth = StreamRequest | StreamResponse
+
 // RouteOption configures an HTTP route.
 type RouteOption interface {
 	apply(opts *routeOptions)
 }
 
 type routeOptions struct {
-	operation         bool
-	rpc               bool
-	unauthenticated   bool
-	requestStreaming  bool
-	responseStreaming bool
+	auth      AuthKind
+	stream    StreamDirection
+	operation bool
+	rpc       bool
 }
 
 type routeOptionFunc func(*routeOptions)
@@ -25,25 +66,27 @@ func (f routeOptionFunc) apply(o *routeOptions) {
 // as the health and metrics routes registered by transport/http/health and transport/http/telemetry/metrics.
 //
 // Operation matching is path-only so method mismatches can reach the mux and receive normal method handling.
-// Registration therefore marks the pattern's path for every method: registering "GET /admin" as an operation
-// also marks a "POST /admin" registered by a separate HandleRoute call without this option.
+// Registering "GET /admin" as an operation also marks "POST /admin" unless that route explicitly
+// requires authentication. If the same registration requires authentication, the router ignores
+// [WithRouteOperation] regardless of option order and leaves other methods unchanged.
 //
 // Supported middleware treats an operation route as exempt from transport token verification, access control,
 // and rate limiting. Operation routes skip server request logs, spans, and metrics.
-// WithRouteUnauthenticated instead bypasses transport token verification and access control while retaining
-// rate limiting and normal outcome logging; use it only when another boundary protects the route.
+// Use [WithRouteAuth] with [AuthNone] to retain rate limiting and normal outcome logging.
 func WithRouteOperation() RouteOption {
 	return routeOptionFunc(func(options *routeOptions) {
 		options.operation = true
 	})
 }
 
-// WithRouteUnauthenticated marks a route to bypass transport token verification and access control.
-//
-// It retains rate limiting and normal outcome logging, so use it only when another boundary protects the route.
-func WithRouteUnauthenticated() RouteOption {
+// WithRouteAuth sets the authentication policy for a route. The last value wins.
+// [AuthDefault] restores the transport default. [AuthNone] bypasses token verification
+// and access control, so use it only when another boundary protects the route.
+// A required token takes precedence over [WithRouteOperation] in either order.
+// The standard HTTP transport rejects unsupported kinds with HTTP 401.
+func WithRouteAuth(kind AuthKind) RouteOption {
 	return routeOptionFunc(func(options *routeOptions) {
-		options.unauthenticated = true
+		options.auth = kind
 	})
 }
 
@@ -54,25 +97,12 @@ func WithRouteRPC() RouteOption {
 	})
 }
 
-// WithRouteRequestStreaming marks a route whose request body is streamed incrementally rather than buffered whole.
-func WithRouteRequestStreaming() RouteOption {
+// WithRouteStream adds a streaming direction to the route.
+// Combining [StreamRequest] and [StreamResponse] in either order is equivalent to [StreamBoth].
+// REST and RPC streaming helpers add their own directions automatically.
+func WithRouteStream(direction StreamDirection) RouteOption {
 	return routeOptionFunc(func(options *routeOptions) {
-		options.requestStreaming = true
-	})
-}
-
-// WithRouteResponseStreaming marks a route whose response body is streamed incrementally rather than buffered whole.
-func WithRouteResponseStreaming() RouteOption {
-	return routeOptionFunc(func(options *routeOptions) {
-		options.responseStreaming = true
-	})
-}
-
-// WithRouteStreaming marks a route whose request and response bodies are streamed incrementally rather than buffered whole.
-func WithRouteStreaming() RouteOption {
-	return routeOptionFunc(func(options *routeOptions) {
-		options.requestStreaming = true
-		options.responseStreaming = true
+		options.stream |= direction
 	})
 }
 
@@ -89,7 +119,7 @@ func options(opts ...RouteOption) *routeOptions {
 func NewRoutePolicy() *RoutePolicy {
 	return &RoutePolicy{
 		operations: map[string]struct{}{},
-		routes:     map[string]routePolicy{},
+		routes:     map[string]routeOptions{},
 	}
 }
 
@@ -99,20 +129,14 @@ func NewRoutePolicy() *RoutePolicy {
 // inferring intent from path substrings. RoutePolicy is intended to be populated during startup before serving
 // requests.
 type RoutePolicy struct {
-	operations map[string]struct{}
-	routes     map[string]routePolicy
-}
-
-type routePolicy struct {
-	rpc               bool
-	unauthenticated   bool
-	requestStreaming  bool
-	responseStreaming bool
+	operations     map[string]struct{}
+	routes         map[string]routeOptions
+	hasTokenRoutes bool
 }
 
 // IsRPC reports whether req matches a route registered with [WithRouteRPC].
 func (r *RoutePolicy) IsRPC(req *Request) bool {
-	if req.Pattern != "" {
+	if !strings.IsEmpty(req.Pattern) {
 		return r.routes[req.Pattern].rpc
 	}
 
@@ -122,6 +146,10 @@ func (r *RoutePolicy) IsRPC(req *Request) bool {
 // IsOperation reports whether req targets a registered operation path.
 func (r *RoutePolicy) IsOperation(req *Request) bool {
 	if !strings.IsEmpty(req.Pattern) {
+		// An operation on another method can overlap a protected route.
+		if r.routes[req.Pattern].auth.IsTokenRequired() {
+			return false
+		}
 		if _, ok := r.operations[routePatternPath(req.Pattern)]; ok {
 			return true
 		}
@@ -136,43 +164,47 @@ func (r *RoutePolicy) IsOperation(req *Request) bool {
 	return ok
 }
 
-// IsUnauthenticated reports whether req targets a route that does not require transport token authentication.
+// HasTokenRoutes reports whether any route explicitly requires token verification,
+// even when the server has no default verifier.
+func (r *RoutePolicy) HasTokenRoutes() bool {
+	return r.hasTokenRoutes
+}
+
+// AuthKind returns the authentication policy for the matched route.
+// Routes without an explicit policy inherit [AuthDefault].
+func (r *RoutePolicy) AuthKind(req *Request) AuthKind {
+	if !strings.IsEmpty(req.Pattern) {
+		return r.routes[req.Pattern].auth
+	}
+
+	if kind := r.routes[routeRequestPattern(req)].auth; kind != AuthDefault {
+		return kind
+	}
+
+	return r.routes[req.URL.Path].auth
+}
+
+// IsUnauthenticated reports whether req targets a route registered with [AuthNone].
 func (r *RoutePolicy) IsUnauthenticated(req *Request) bool {
-	if !strings.IsEmpty(req.Pattern) {
-		return r.routes[req.Pattern].unauthenticated
-	}
-
-	if r.routes[routeRequestPattern(req)].unauthenticated {
-		return true
-	}
-
-	return r.routes[req.URL.Path].unauthenticated
+	return r.AuthKind(req) == AuthNone
 }
 
-// IsRequestStreaming reports whether req targets a route whose request body is streamed incrementally rather than buffered whole.
+// IsRequestStreaming reports whether the route streams the request body.
 func (r *RoutePolicy) IsRequestStreaming(req *Request) bool {
-	if !strings.IsEmpty(req.Pattern) {
-		return r.routes[req.Pattern].requestStreaming
-	}
-
-	if r.routes[routeRequestPattern(req)].requestStreaming {
-		return true
-	}
-
-	return r.routes[req.URL.Path].requestStreaming
+	return r.streamDirection(req)&StreamRequest != 0
 }
 
-// IsResponseStreaming reports whether req targets a route whose response body is streamed incrementally rather than buffered whole.
+// IsResponseStreaming reports whether the route streams the response body.
 func (r *RoutePolicy) IsResponseStreaming(req *Request) bool {
+	return r.streamDirection(req)&StreamResponse != 0
+}
+
+func (r *RoutePolicy) streamDirection(req *Request) StreamDirection {
 	if !strings.IsEmpty(req.Pattern) {
-		return r.routes[req.Pattern].responseStreaming
+		return r.routes[req.Pattern].stream
 	}
 
-	if r.routes[routeRequestPattern(req)].responseStreaming {
-		return true
-	}
-
-	return r.routes[req.URL.Path].responseStreaming
+	return r.routes[routeRequestPattern(req)].stream | r.routes[req.URL.Path].stream
 }
 
 // NewRouter constructs a Router backed by mux and routePolicy.
@@ -190,19 +222,15 @@ type Router struct {
 func (r *Router) HandleRoute(pattern string, handler Handler, opts ...RouteOption) {
 	options := options(opts...)
 
-	if options.operation {
+	r.mux.Handle(pattern, handler)
+	if options.auth.IsTokenRequired() {
+		r.routePolicy.hasTokenRoutes = true
+	} else if options.operation {
 		r.routePolicy.operations[routePatternPath(pattern)] = struct{}{}
 	}
-	if options.rpc || options.unauthenticated || options.requestStreaming || options.responseStreaming {
-		r.routePolicy.routes[pattern] = routePolicy{
-			rpc:               options.rpc,
-			unauthenticated:   options.unauthenticated,
-			requestStreaming:  options.requestStreaming,
-			responseStreaming: options.responseStreaming,
-		}
+	if len(opts) > 0 {
+		r.routePolicy.routes[pattern] = *options
 	}
-
-	r.mux.Handle(pattern, handler)
 }
 
 func routePatternPath(pattern string) string {

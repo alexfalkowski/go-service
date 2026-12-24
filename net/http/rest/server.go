@@ -176,17 +176,14 @@ func (s *Server) StreamPatch[Req any, Res any](pattern string, handler stream.Re
 // method therefore requires the server, and any intermediary in front of it, to support HTTP/2 or h2c.
 //
 // Registration:
-// The resulting handler is registered on the configured router, and the route is marked streaming on
-// the router's route policy (see
-// [github.com/alexfalkowski/go-service/v3/net/http.WithRouteStreaming]) so inbound request body
-// limiting is applied lazily instead of buffering the whole body.
-// Options are additive to the route's bidirectional streaming policy.
+// The router adds [http.StreamBoth] through [http.WithRouteStream] to preserve bidirectional
+// streaming with any supplied options. The server applies inbound size limits lazily.
 //
 // Inbound size limiting:
 // The configured maximum receive size bounds each value decoded by the resulting stream's Recv, not the
 // request body as a whole — see [stream.NewRequestHandler].
 func (s *Server) StreamRouteRequest[Req any, Res any](pattern string, handler stream.RequestHandler[Req, Res], opts ...http.RouteOption) {
-	s.router.HandleRoute(pattern, stream.NewRequestHandler(s.streamContent, s.opts, handler), append(opts, http.WithRouteStreaming())...)
+	s.router.HandleRoute(pattern, stream.NewRequestHandler(s.streamContent, s.opts, handler), append(opts, http.WithRouteStream(http.StreamBoth))...)
 }
 
 // StreamRoute registers a handler under pattern for a send-only streaming response: the response
@@ -206,11 +203,8 @@ func (s *Server) StreamRouteRequest[Req any, Res any](pattern string, handler st
 // negotiated-headers, handler-skipped behavior.
 //
 // Registration:
-// The resulting handler is registered on the configured router, and the route is marked streaming on
-// the router's route policy (see
-// [github.com/alexfalkowski/go-service/v3/net/http.WithRouteResponseStreaming]). Its request body
-// retains the usual cumulative request-body limit because it is not streamed.
-// Options are additive to the route's response streaming policy.
+// The router adds [http.StreamResponse] through [http.WithRouteStream]. The request body
+// retains the usual cumulative size limit unless the caller also selects [http.StreamRequest].
 func (s *Server) StreamRoute[Res any](pattern string, handler stream.Handler[Res], opts ...http.RouteOption) {
-	s.router.HandleRoute(pattern, stream.NewHandler(s.streamContent, s.opts, handler), append(opts, http.WithRouteResponseStreaming())...)
+	s.router.HandleRoute(pattern, stream.NewHandler(s.streamContent, s.opts, handler), append(opts, http.WithRouteStream(http.StreamResponse))...)
 }

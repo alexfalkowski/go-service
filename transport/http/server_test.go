@@ -150,7 +150,7 @@ func TestServerDoesNotCancelStreamingRequestContextAtConfiguredTimeout(t *testin
 		case <-time.After(50 * time.Millisecond):
 			errch <- nil
 		}
-	}), http.WithRouteStreaming())
+	}), http.WithRouteStream(http.StreamBoth))
 	world.Start()
 
 	_, _ = world.GetNoBody(t.Context(), world.PathServerURL("http", "stream"), http.Header{})
@@ -189,7 +189,7 @@ func TestRouteMissKeepsUnaryLimits(t *testing.T) {
 		test.WithWorldToken(nil, test.NewVerifier("test")))
 	world.HandleRoute("POST /service/watch", http.HandlerFunc(func(res http.ResponseWriter, _ *http.Request) {
 		res.WriteHeader(http.StatusNoContent)
-	}), http.WithRouteStreaming())
+	}), http.WithRouteStream(http.StreamBoth))
 	view := world.MVCServer.NewFullView("views/error.tmpl")
 	world.MVCServer.Error(http.StatusNotFound, func(ctx context.Context) (*mvc.View, *mvc.Error[any]) {
 		if _, ok := ctx.Deadline(); !ok {

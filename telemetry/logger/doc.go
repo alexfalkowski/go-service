@@ -1,19 +1,7 @@
-// Package logger provides structured logging helpers and wiring for go-service.
+// Package logger provides structured logging and operation summaries for go-service applications.
 //
-// This package constructs a [log/slog] logger according to [Config], installs it as the
-// process-wide default (via [slog.SetDefault]), and provides a thin wrapper (*[Logger])
-// that standardizes how context metadata and errors are attached to log records.
-//
-// # Overview
-//
-// The primary entry point is [NewLogger], which is intended to be wired with go-signal
-// using [LoggerParams]. When enabled, NewLogger:
-//
-//   - builds the configured slog logger,
-//   - installs it as the default logger for the process, and
-//   - returns a *[Logger] wrapper that provides convenience methods.
-//
-// When logging is disabled (Config is nil), NewLogger returns (nil, nil).
+// Configure telemetry.logger and request a *[Logger] in your constructor. The framework also sets the process-wide [log/slog] default.
+// If you omit telemetry.logger, the injected logger is nil.
 //
 // # Operation logs
 //

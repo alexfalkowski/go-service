@@ -38,5 +38,5 @@ func (s *Server) StaticPathValue(pattern, value, prefix string, opts ...StaticOp
 }
 
 func (s *Server) registerStatic(pattern string, handler http.HandlerFunc, options *staticOptions) {
-	s.router.HandleRoute(strings.Join(strings.Space, http.MethodGet, pattern), handler, options.httpOptions()...)
+	s.router.HandleRoute(strings.Join(strings.Space, http.MethodGet, pattern), handler, http.WithRouteAuth(options.auth))
 }

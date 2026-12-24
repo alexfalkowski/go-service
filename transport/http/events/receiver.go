@@ -63,7 +63,7 @@ func (r *Receiver) Register(ctx context.Context, path string, receiver ReceiverF
 		return err
 	}
 
-	r.router.HandleRoute(strings.Join(strings.Space, http.MethodPost, path), verified, http.WithRouteUnauthenticated())
+	r.router.HandleRoute(strings.Join(strings.Space, http.MethodPost, path), verified, http.WithRouteAuth(http.AuthNone))
 
 	return nil
 }

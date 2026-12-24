@@ -6,11 +6,11 @@ import (
 	"github.com/alexfalkowski/go-service/v3/net/http"
 )
 
-const requestResponseKey = context.Key("request-response")
-
-const routeMissKey = context.Key("route-miss")
-
-const limiterKey = context.Key("limiter")
+const (
+	requestResponseKey = context.Key("request-response")
+	routeMissKey       = context.Key("route-miss")
+	limiterKey         = context.Key("limiter")
+)
 
 // Map is an alias for [meta.Map].
 type Map = meta.Map

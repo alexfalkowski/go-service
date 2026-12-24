@@ -10,8 +10,6 @@
 // parsed certificates, protocol-version constants, or helpers such as
 // [X509KeyPair].
 //
-// Use [github.com/alexfalkowski/go-service/v3/crypto/tls/config] when working with go-service TLS configuration
-// values that resolve certificate and key "source strings". Runtime TLS configs
-// are materialized by the role-specific constructors [github.com/alexfalkowski/go-service/v3/config/client.NewConfig]
-// and [github.com/alexfalkowski/go-service/v3/config/server.NewConfig].
+// For HTTP and gRPC services, configure certificates under transport.http.tls or transport.grpc.tls.
+// See [github.com/alexfalkowski/go-service/v3/crypto/tls/config] for the certificate, private key and CA settings.
 package tls

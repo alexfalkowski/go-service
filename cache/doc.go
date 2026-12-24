@@ -1,17 +1,9 @@
 // Package cache provides cache abstractions, configuration, and drivers for go-service.
 //
-// The primary entrypoint is [NewCache], which constructs a *[Cache] from configuration.
+// Set cache.kind to redis or ttlcache. Request a *[Cache] in your constructor or use [Get], [Persist] and [GetOrPersist] with the request context.
 //
-// # Disabled / nil behavior
-//
-// Caching is intentionally optional. When cache configuration is disabled/unset, constructors return nil
-// and callers are expected to tolerate a nil cache instance.
-//
-// In addition to the instance API on *[Cache], this package exposes package-level generic helpers
-// ([Get], [Persist], and [GetOrPersist]). Those helpers are nil-safe after [Register] has been called (via DI
-// wiring in [Module]). When caching is disabled, [Persist] is a no-op, [Get] returns nil, false, nil, and
-// [GetOrPersist] returns a nil value without calling its loader. In the standard service composition this
-// registration is performed for you by the module graph.
+// Omit the cache block to disable caching. The injected *[Cache] is then nil, [Persist] does nothing and [Get] returns nil, false, nil.
+// [GetOrPersist] returns a nil value without calling the loader. Handle this case if your service also runs without a cache.
 //
 // # Value encoding
 //

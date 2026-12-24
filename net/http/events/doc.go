@@ -1,6 +1,5 @@
-// Package events provides CloudEvents HTTP helpers behind the go-service import path.
+// Package events provides CloudEvents types and helpers for HTTP applications.
 //
-// This package owns the repository's direct dependency on the CloudEvents SDK for HTTP event
-// sender/receiver wiring. Higher-level transport packages should import this package rather than
-// importing github.com/cloudevents/sdk-go/v2 directly.
+// Create an event with [NewEvent]. Use [ContextWithTarget] to select a destination and [IsACK] or [IsNACK] to check the delivery result.
+// Use the injected [github.com/alexfalkowski/go-service/v3/transport/http/events.Receiver] to register handlers for signed events.
 package events

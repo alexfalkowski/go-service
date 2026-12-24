@@ -24,7 +24,9 @@ import (
 //
 // The struct tags are compatible with the repository's config decoder (YAML/JSON/TOML).
 type Config struct {
-	server.Config `yaml:",inline" json:",inline" toml:",inline"`
+	// HTTP registers every configured token kind, so even a non-default opaque
+	// verifier requires a registry. An explicit empty list denies all tokens.
+	server.Config `yaml:",inline" json:",inline" toml:",inline" validate:"excluded_if=Token.Opaque.Tokens nil"`
 
 	// Timeout bounds non-streaming request execution.
 	//

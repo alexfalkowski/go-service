@@ -9,6 +9,7 @@ import (
 	"github.com/alexfalkowski/go-service/v3/net/http"
 	"github.com/alexfalkowski/go-service/v3/net/http/content/unary"
 	"github.com/alexfalkowski/go-service/v3/net/http/media"
+	"github.com/alexfalkowski/go-service/v3/strings"
 	"github.com/stretchr/testify/require"
 )
 
@@ -206,7 +207,7 @@ func TestNewFromRequestBodyRejectsNilRegisteredCodec(t *testing.T) {
 			cont := unary.NewContent(enc, test.Pool)
 
 			req := httptest.NewRequestWithContext(t.Context(), "POST", "/hello", nil)
-			if tt.contentType != "" {
+			if !strings.IsEmpty(tt.contentType) {
 				req.Header.Set(http.ContentTypeKey, tt.contentType)
 			}
 
@@ -282,7 +283,7 @@ func TestNewFromAcceptResolvesJSONForWildcardOrUnknown(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			req := httptest.NewRequestWithContext(t.Context(), "POST", "/hello", nil)
-			if tc.accept != "" {
+			if !strings.IsEmpty(tc.accept) {
 				req.Header.Set(http.AcceptKey, tc.accept)
 			}
 

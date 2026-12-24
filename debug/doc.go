@@ -1,35 +1,8 @@
-// Package debug provides debug server wiring and diagnostic endpoints for go-service.
+// Package debug exposes diagnostic and profiling endpoints on a separate HTTP listener.
 //
-// This package wires an optional HTTP debug server that can expose operational and profiling endpoints.
-// It is intended to be enabled in development and operations environments and disabled otherwise.
+// With [github.com/alexfalkowski/go-service/v3/module.Server], add a debug block to enable the server. Omit it to disable all debug endpoints.
+// Endpoints use the service name as a prefix, for example /my-service/debug/pprof/.
 //
-// # What this package provides
-//
-// At a high level, the debug subsystem consists of:
-//
-//   - A debug HTTP server ([Server]) that runs independently from the main service server.
-//   - A debug router ([github.com/alexfalkowski/go-service/v3/debug/http.ServeMux]) used to register endpoints.
-//   - Built-in endpoint registrations installed through [Register].
-//
-// [Register] is the public front door for endpoint registration. The debug module wiring
-// uses it to install the built-in handlers onto the debug mux, and callers that construct
-// a debug server manually should use it instead of depending on endpoint implementation packages.
-//
-// # Configuration and enablement
-//
-// Debug configuration is optional. By convention across go-service config types, a nil *[Config]
-// (or nil embedded config) is treated as "disabled", and [NewServer] returns (nil, nil) when disabled.
-//
-// When debug is enabled and no address is configured, the server binds to tcp://:6060. Production
-// deployments should set an explicit address, TLS/mTLS, and network or policy controls appropriate
-// for the environment.
-//
-// # TLS
-//
-// When TLS is enabled for the debug server, the package uses
-// [github.com/alexfalkowski/go-service/v3/config/server.NewConfig] to resolve [github.com/alexfalkowski/go-service/v3/crypto/tls/config.Config] source
-// strings and build the runtime *crypto/tls.Config assigned to the underlying
-// HTTP server.
-//
-// Start with [Module], [NewServer], and [Register].
+// The default address is tcp://:6060. Set debug.address explicitly and restrict network access to trusted operators.
+// Configure debug.tls.cert and debug.tls.key for HTTPS. Set debug.tls.ca to require client certificates.
 package debug

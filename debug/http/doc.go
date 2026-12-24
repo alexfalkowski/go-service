@@ -1,13 +1,5 @@
-// Package http provides debug HTTP routing helpers for go-service.
+// Package http defines the routes on the dedicated debug listener.
 //
-// This package provides a small wrapper around go-service's [github.com/alexfalkowski/go-service/v3/net/http] primitives to build a
-// dedicated debug endpoint router. The root debug package registers its built-in
-// endpoint handlers on the mux returned by [NewServeMux].
-//
-// # Routing conventions
-//
-// Handlers are typically registered using [Pattern], which prefixes the provided route pattern
-// with the service name to form a stable debug route namespace.
-//
-// Start with [ServeMux], [NewServeMux], and [Pattern].
+// Enable the listener with debug.address. Built-in diagnostic endpoints use the service name as a prefix, for example /my-service/debug/pprof/.
+// Restrict access to trusted operators.
 package http

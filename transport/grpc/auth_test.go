@@ -154,9 +154,7 @@ func TestUnaryHandlerAcceptsLowercaseBearerScheme(t *testing.T) {
 func TestUnaryHandlerAcceptsValidAuthentication(t *testing.T) {
 	for _, kind := range []string{"jwt", "paseto"} {
 		t.Run(kind, func(t *testing.T) {
-			cfg := test.NewToken(kind)
-			gen := uuid.NewGenerator()
-			tkn := grpctoken.NewToken(grpctoken.TokenParams{Config: cfg, FS: test.FS, ID: gen, Name: test.Name})
+			tkn := grpctoken.NewToken(test.NewToken(kind), test.FS, uuid.NewGenerator(), test.Name)
 
 			world := test.NewStartedWorld(t, test.WithWorldTelemetry("otlp"), test.WithWorldToken(grpctoken.NewGenerator(tkn), tkn), test.WithWorldGRPC())
 
@@ -178,7 +176,7 @@ func TestUnaryHandlerAcceptsValidAuthentication(t *testing.T) {
 func TestOpaqueClientUsesProvisionedBearer(t *testing.T) {
 	t.Setenv("STREAM_TOKEN", test.OpaqueToken("stream"))
 	cfg := test.NewOpaqueClientToken("env:STREAM_TOKEN")
-	tkn := grpctoken.NewToken(grpctoken.TokenParams{Config: cfg, FS: test.FS, Name: "client"})
+	tkn := grpctoken.NewToken(cfg, test.FS, nil, "client")
 	world := test.NewStartedWorld(t, test.WithWorldGRPC(), test.WithWorldOpaqueTokens(t, grpctoken.NewGenerator(tkn)))
 	conn := test.RequireGRPCConn(t, world)
 	t.Cleanup(func() {

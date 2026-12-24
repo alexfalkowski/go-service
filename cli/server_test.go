@@ -320,7 +320,7 @@ func startDrainingApplication(t *testing.T) (context.CancelFunc, <-chan int) {
 				<-ctx.Done()
 
 				return ctx.Err()
-			}, http.WithRouteUnauthenticated())
+			}, http.WithRouteAuth(http.AuthNone))
 		}),
 		signal.Register(func(lc signal.Lifecycle) {
 			lc.Append(signal.Hook{

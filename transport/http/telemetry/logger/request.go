@@ -15,7 +15,7 @@ func serverRequestLog(req *http.Request, policy *http.RoutePolicy) (string, []lo
 	path := cmp.Or(req.URL.EscapedPath(), "/")
 	attrs := requestAttrs(path)
 	route := routePath(req.Pattern)
-	if route != "" {
+	if !strings.IsEmpty(route) {
 		attrs = append(attrs, logger.String("http.route", route))
 	}
 	target := cmp.Or(route, path)
@@ -31,14 +31,14 @@ func serverRequestLog(req *http.Request, policy *http.RoutePolicy) (string, []lo
 func clientRequestLog(req *http.Request) (string, []logger.Attr) {
 	path := cmp.Or(req.URL.EscapedPath(), "/")
 	attrs := requestAttrs(path)
-	if host := req.URL.Hostname(); host != "" {
+	if host := req.URL.Hostname(); !strings.IsEmpty(host) {
 		attrs = append(attrs, logger.String("server.address", host))
 	}
 
 	// Redirects inherit the original request context and carry the response that redirected them.
 	var rpcPath string
 	if req.Response == nil {
-		if template := httpmeta.URLTemplate(req.Context()); template != "" {
+		if template := httpmeta.URLTemplate(req.Context()); !strings.IsEmpty(template) {
 			attrs = append(attrs, logger.String("url.template", template))
 			path = template
 		}

@@ -10,23 +10,6 @@
 // size limit is exceeded, implementations return
 // [github.com/alexfalkowski/go-service/v3/compress/errors.ErrTooLarge].
 //
-// # Registry
-//
-// [Map] is a simple kind-to-Compressor lookup (e.g. "zstd", "snappy", "none"). Callers typically
-// obtain a *[Map] via DI and then use [Map.Get] to select the configured algorithm, falling back to "none"
-// when the configured kind is not present.
-//
-// # Wiring
-//
-// [NewMap] constructs a *[Map] with the default compressors:
-//
-//   - "zstd"
-//   - "snappy"
-//   - "none"
-//
-// [Module] provides the default *[Map] for go-signal applications.
-//
-// You can extend or override supported kinds by calling [Map.Register] after construction.
-//
-// Start with [Compressor], [Map], and [Module].
+// Request a *[Map] in your constructor. Use [Map.Get] with "zstd", "snappy" or "none" to select a compressor.
+// An unknown kind returns nil. Choose "none" explicitly if you want to pass the data through unchanged.
 package compress

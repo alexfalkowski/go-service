@@ -983,18 +983,20 @@ func TestGetAppliesRouteOptions(t *testing.T) {
 
 	view := server.NewFullView("views/hello.tmpl")
 	const cacheControl = "private, max-age=60"
-	require.True(t, server.Get("/hello", mvc.Action[test.Page]{
+	action := mvc.Action[test.Page]{
 		Handle: func(ctx context.Context) (*mvc.View, *test.Page, error) {
 			require.Equal(t, cacheControl, meta.Response(ctx).Header().Get(http.CacheControlKey))
 			return view, &test.Page{}, nil
 		},
-	}, mvc.WithRouteUnauthenticated(), mvc.WithRouteCacheControl(cacheControl)))
+	}
+	require.True(t, server.Get("/hello", action, mvc.WithRouteAuth(http.AuthJWT), mvc.WithRouteAuth(http.AuthNone), mvc.WithRouteCacheControl(cacheControl)))
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/hello", http.NoBody)
 	res := httptest.NewRecorder()
 	mux.ServeHTTP(res, req)
 
 	require.True(t, policy.IsUnauthenticated(req))
+	require.False(t, policy.HasTokenRoutes())
 	require.Equal(t, http.StatusOK, res.Code)
 	require.Equal(t, cacheControl, res.Result().Header.Get(http.CacheControlKey))
 }
@@ -1010,13 +1012,14 @@ func TestStaticFileAppliesRouteOptions(t *testing.T) {
 		Layout:      test.Layout,
 	})
 
-	require.True(t, server.StaticFile("/robots.txt", "static/robots.txt", mvc.WithStaticUnauthenticated()))
+	require.True(t, server.StaticFile("/robots.txt", "static/robots.txt", mvc.WithStaticAuth(http.AuthJWT), mvc.WithStaticAuth(http.AuthNone)))
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/robots.txt", http.NoBody)
 	res := httptest.NewRecorder()
 	mux.ServeHTTP(res, req)
 
 	require.True(t, policy.IsUnauthenticated(req))
+	require.False(t, policy.HasTokenRoutes())
 }
 
 type requestModel struct {

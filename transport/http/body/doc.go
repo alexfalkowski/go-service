@@ -1,12 +1,6 @@
-// Package body provides HTTP request body size-limit middleware.
+// Package body limits incoming HTTP request bodies.
 //
-// The middleware caps inbound request bodies before downstream handlers decode
-// them. Accepted requests receive a buffered replacement body, while oversized
-// or unreadable bodies are rejected through the response writer. [NewHandler] never
-// buffers routes marked streaming in its route policy: it keeps the
-// declared-Content-Length short-circuit but does not enforce a cumulative limit as the body is read,
-// since a streaming route caps individual decoded values at the content layer instead of a whole-body
-// total.
-//
-// Start with [NewHandler].
+// Set transport.http.max_receive_size to cap request bodies before handlers decode them. The default is 4MB.
+// The server rejects oversized or unreadable bodies. On bidirectional streams, the limit applies to each decoded value.
+// The server still rejects an oversized declared Content-Length.
 package body

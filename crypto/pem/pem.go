@@ -9,19 +9,17 @@ import (
 	"github.com/alexfalkowski/go-service/v3/strings"
 )
 
-var (
-	// ErrInvalidBlock is returned when the provided data cannot be decoded into a PEM block.
-	//
-	// This typically indicates that the input is not PEM-encoded, is truncated, or does not contain
-	// a recognizable PEM block header/footer.
-	ErrInvalidBlock = errors.New("pem: invalid block")
+// ErrInvalidBlock is returned when the provided data cannot be decoded into a PEM block.
+//
+// This typically indicates that the input is not PEM-encoded, is truncated, or does not contain
+// a recognizable PEM block header/footer.
+var ErrInvalidBlock = errors.New("pem: invalid block")
 
-	// ErrInvalidKind is returned when the decoded PEM block type does not match the expected kind.
-	//
-	// For example, if kind is "PUBLIC KEY" but the PEM block Type is "CERTIFICATE", Decode returns
-	// ErrInvalidKind.
-	ErrInvalidKind = errors.New("pem: invalid kind")
-)
+// ErrInvalidKind is returned when the decoded PEM block type does not match the expected kind.
+//
+// For example, if kind is "PUBLIC KEY" but the PEM block Type is "CERTIFICATE", Decode returns
+// ErrInvalidKind.
+var ErrInvalidKind = errors.New("pem: invalid kind")
 
 // NewDecoder constructs a Decoder that resolves and decodes PEM data using fs.
 func NewDecoder(fs *os.FS) *Decoder {

@@ -1,15 +1,6 @@
-// Package config defines the go-service TLS configuration model and constructor
-// helpers.
+// Package config defines TLS settings for go-service servers and clients.
 //
-// This package is the configuration-facing counterpart to crypto/tls.
-// It contains:
-//   - the lightweight [Config] struct used to describe certificate, key, CA,
-//     and server-name settings in decoded application config, and
-//   - helper functions that resolve those source strings into runtime TLS key
-//     material.
-//
-// Use [github.com/alexfalkowski/go-service/v3/config/server.NewConfig] and [github.com/alexfalkowski/go-service/v3/config/client.NewConfig] when code needs a
-// runtime crypto/tls.Config for a specific TLS role. Use crypto/tls
-// directly when code already has a runtime TLS config and only needs low-level
-// TLS types or helpers.
+// Set cert and key to certificate and private key sources, such as file:/etc/tls/cert.pem and file:/etc/tls/key.pem.
+// Configure transport.http.tls or transport.grpc.tls for a server. Setting ca on the server requires clients to present a certificate issued by a trusted CA.
+// On a client, ca selects the trusted server authorities. Set server_name when the certificate's DNS name differs from the dial address.
 package config

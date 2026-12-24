@@ -5,20 +5,22 @@ import (
 	"github.com/alexfalkowski/go-service/v3/net/http/status"
 )
 
+// ErrGenerate is returned by token helpers that simulate generation failures.
+var ErrGenerate = errors.New("token: generation issue")
+
+// ErrInvalid is returned by helpers that simulate invalid credentials or payloads.
+var ErrInvalid = errors.New("token: invalid match")
+
+// ErrFailed is the generic failure sentinel used by test doubles in this package.
+var ErrFailed = errors.New("failed")
+
+// ErrInternal is a test error that also exposes an HTTP status code.
+var ErrInternal = &internalError{}
+
 var (
-	// ErrGenerate is returned by token helpers that simulate generation failures.
-	ErrGenerate = errors.New("token: generation issue")
-
-	// ErrInvalid is returned by helpers that simulate invalid credentials or payloads.
-	ErrInvalid = errors.New("token: invalid match")
-
-	// ErrFailed is the generic failure sentinel used by test doubles in this package.
-	ErrFailed = errors.New("failed")
-
-	// ErrInternal is a test error that also exposes an HTTP status code.
-	ErrInternal = &internalError{}
-
 	_ status.Coder = ErrInternal
+	_ error        = SafeMessageError{}
+	_ error        = EmptySafeMessageError{}
 )
 
 // SafeMessageError is an error test double that exposes a safe message.

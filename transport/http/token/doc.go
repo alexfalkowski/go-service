@@ -1,9 +1,9 @@
-// Package token provides HTTP token middleware and wiring for go-service.
+// Package token authenticates HTTP requests and supplies bearer tokens for outbound calls.
 //
-// This package integrates token-based authentication into HTTP servers (verification middleware),
-// token-based authorization into HTTP servers (access-control middleware), and HTTP clients
-// (Authorization header injection).
+// Set transport.http.token.kind to jwt, paseto or opaque. The HTTP server verifies the configured kind by default.
+// Use [github.com/alexfalkowski/go-service/v3/net/http.WithRouteAuth] to require a particular kind on a route.
+// Malformed bearer headers return 400. Missing tokens and verification failures return 401. A verified caller without a Casbin grant for the route receives 403.
 //
-// Start with [NewHandler] for server-side verification, [NewAccessHandler] for server-side access control,
-// and [NewRoundTripper] for client-side injection.
+// Read the verified subject with [github.com/alexfalkowski/go-service/v3/meta.UserID] in your handler.
+// For an outbound client, use [github.com/alexfalkowski/go-service/v3/transport/http.WithClientTokenGenerator] with the destination's generator.
 package token

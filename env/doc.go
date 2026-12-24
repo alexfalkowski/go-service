@@ -18,10 +18,5 @@
 //   - SERVICE_ID: overrides the service instance id when non-empty (otherwise generated)
 //   - SERVICE_USER_ID: overrides the service user id when non-empty (otherwise service name)
 //
-// # Conventions
-//
-// Identity values are represented as small string wrapper types with String methods.
-// These wrappers preserve the underlying semantics while keeping imports consistent across go-service.
-//
-// Start with [NewName], [NewVersion], [NewID], [NewUserID], and [NewUserAgent].
+// Request the identity values your service needs in its constructors. Use their String methods to get the text for a log field or an outbound request.
 package env

@@ -124,6 +124,15 @@ func (w *NoFlushResponseWriter) WriteHeader(code int) {
 	w.Code = code
 }
 
+// RequestMiddleware adapts a request modifier to [http.ChainedHandler].
+type RequestMiddleware func(*http.Request)
+
+// ServeHTTP applies the modifier before calling the next handler.
+func (m RequestMiddleware) ServeHTTP(res http.ResponseWriter, req *http.Request, next http.HandlerFunc) {
+	m(req)
+	next(res, req)
+}
+
 // RoundTripperFunc adapts a function to [http.RoundTripper].
 type RoundTripperFunc func(*http.Request) (*http.Response, error)
 

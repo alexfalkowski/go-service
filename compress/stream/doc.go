@@ -1,8 +1,7 @@
 // Package stream provides a registry of streaming compression codecs.
 //
-// Use [NewMap] or obtain a [Map] through [Module], then call [Map.Get] with a
-// codec kind. The returned [Compressor] takes a reader and writer per call and
-// finalizes its codec state before returning.
+// Request a *[Map] in your constructor and call [Map.Get] with the codec kind.
+// The returned [Compressor] takes a reader and writer per call and finalizes its codec state before returning.
 //
 // Streaming registrations are independent of the byte-slice registry in
 // [github.com/alexfalkowski/go-service/v3/compress]. Each streaming codec has

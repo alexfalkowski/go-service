@@ -1,18 +1,7 @@
-// Package metrics wires OpenTelemetry metrics into a go-service application.
+// Package metrics exposes application and runtime measurements through OpenTelemetry.
 //
-// # Overview
-//
-// This package provides constructors and go-signal wiring for OpenTelemetry metrics:
-//
-//   - NewReader constructs an OpenTelemetry SDK metric reader/exporter based on Config.
-//   - NewMeterProvider constructs an SDK MeterProvider, installs it globally via
-//     otel.SetMeterProvider, and starts runtime, host, and Linux filesystem instrumentation.
-//   - NewMeter returns a metric.Meter scoped to the service name and instrumentation
-//     version and is nil-safe when the provider is nil.
-//
-// The intention is to make metrics wiring consistent across services while keeping
-// implementation details (exporters/readers, resource attributes, lifecycle hooks)
-// in one place.
+// Set telemetry.metrics.kind to otlp or prometheus. Request a [Meter] in your constructor to record measurements under the service name and version.
+// The standard bundles manage the process-wide provider and collect runtime, host and Linux filesystem metrics when enabled.
 //
 // # Application metrics
 //
@@ -21,18 +10,7 @@
 // [Observer], using [WithAttributes] to attach attributes to individual measurements.
 // Call Unregister on the returned [Registration] when the instruments are no longer needed.
 //
-// # Enablement model
-//
-// Metrics are enabled by presence:
-//
-//   - If *[Config] is nil, metrics are treated as disabled.
-//   - If the configured Reader is nil, metrics are treated as disabled even when
-//     Config is non-nil (this allows DI to short-circuit metrics when reader
-//     construction fails or is intentionally omitted).
-//
-// When disabled, NewReader returns (nil, nil) and NewMeterProvider installs and
-// returns this package's noop provider. IsEnabled reports whether the current global
-// provider is not that noop provider.
+// Omit telemetry.metrics to disable collection. The standard bundles then supply a no-op meter.
 //
 // # Exporters / readers
 //
@@ -66,15 +44,6 @@
 // "localhost" or loopback IP addresses may use "http://".
 // Header-bearing remote OTLP/gRPC endpoints require [Config.TLS]; loopback gRPC
 // endpoints may still use cleartext.
-//
-// # Global provider installation
-//
-// When enabled, NewMeterProvider installs the constructed provider as the process-wide
-// default via [go.opentelemetry.io/otel.SetMeterProvider]. Instrumentation that uses the global provider
-// (directly or indirectly) will emit metrics through this provider.
-//
-// This package does not configure propagation. Propagation concerns apply primarily to
-// tracing context (and are handled by the top-level telemetry package).
 //
 // # Resource attributes
 //
