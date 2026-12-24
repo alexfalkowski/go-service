@@ -14,7 +14,7 @@ import (
 //
 //   - transport registration for TLS filesystem access ([Register])
 //   - server-side rate limiting wiring ([NewServerLimiter])
-//   - token service wiring ([NewToken])
+//   - default token service and explicit method verifiers ([NewToken], [NewVerifierMap])
 //   - token generator/verifier adapters for interceptor wiring
 //     ([github.com/alexfalkowski/go-service/v3/transport/grpc/token.NewGenerator],
 //     [github.com/alexfalkowski/go-service/v3/transport/grpc/token.NewVerifier])
@@ -27,6 +27,7 @@ var Module = signal.Module(
 	signal.BeforeRegister(Register),
 	signal.Constructor(NewServerLimiter),
 	signal.Constructor(NewToken),
+	signal.Constructor(NewVerifierMap),
 	signal.Constructor(grpc.NewMethodPolicy),
 	signal.Constructor(token.NewGenerator),
 	signal.Constructor(token.NewVerifier),

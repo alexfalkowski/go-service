@@ -1,5 +1,7 @@
 package grpc
 
+import "github.com/alexfalkowski/go-service/v3/token"
+
 // NewRegistrar constructs a gRPC registrar that can attach method policy while registering services.
 func NewRegistrar(registrar ServiceRegistrar, policy *MethodPolicy) *Registrar {
 	return &Registrar{registrar: registrar, policy: policy}
@@ -18,6 +20,7 @@ func (r *Registrar) RegisterService(desc *ServiceDesc, impl any) {
 
 // RegisterOperationService marks every method in desc as an operation and registers the service.
 //
+// An explicit token requirement overrides the operation exemption.
 // Operation methods skip server request logs, spans, and metrics. They bypass
 // transport token verification and access control. Unary operations also bypass metadata extraction and limiting,
 // while operation streams retain metadata extraction and stream limiting. Use
@@ -28,11 +31,11 @@ func (r *Registrar) RegisterOperationService(desc *ServiceDesc, impl any) {
 	r.RegisterService(desc, impl)
 }
 
-// RegisterUnauthenticatedService marks every method in desc as unauthenticated and registers the service.
+// RegisterUnauthenticatedService registers desc with [token.None] as the service default.
 //
-// These methods bypass token verification and access control while retaining
+// Individual method settings take precedence. Other methods bypass token verification and access control while retaining
 // normal metadata extraction, logging, and limiting.
 func (r *Registrar) RegisterUnauthenticatedService(desc *ServiceDesc, impl any) {
-	r.policy.AllowUnauthenticatedService(desc)
+	r.policy.SetServiceAuth(desc, token.None)
 	r.RegisterService(desc, impl)
 }

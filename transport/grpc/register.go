@@ -13,12 +13,7 @@ var fs *os.FS
 // "source strings" (for example `file:<path>` or `env:VAR`) via the
 // [os.FS.ReadSource] helper when materializing a runtime `*crypto/tls.Config`.
 //
-// In the standard go-service module graph, this registration is performed automatically by [Module]
-// (and therefore by higher-level bundles such as [github.com/alexfalkowski/go-service/v3/module.Server]). Call Register directly only when you
-// intentionally compose gRPC transport pieces manually outside that graph.
-//
-// If TLS is enabled and registration has not happened before constructing gRPC clients or servers, TLS
-// config construction may fail to load key material.
+// [Module] registers the filesystem automatically.
 func Register(f *os.FS) {
 	fs = f
 }

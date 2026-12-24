@@ -15,6 +15,7 @@ import (
 	"github.com/alexfalkowski/go-service/v3/os"
 	"github.com/alexfalkowski/go-service/v3/strings"
 	"github.com/alexfalkowski/go-service/v3/time"
+	"github.com/alexfalkowski/go-service/v3/token"
 	"github.com/alexfalkowski/go-signal/v2"
 	"github.com/stretchr/testify/require"
 )
@@ -320,7 +321,7 @@ func startDrainingApplication(t *testing.T) (context.CancelFunc, <-chan int) {
 				<-ctx.Done()
 
 				return ctx.Err()
-			}, http.WithRouteAuth(http.AuthNone))
+			}, http.WithRouteAuth(token.None))
 		}),
 		signal.Register(func(lc signal.Lifecycle) {
 			lc.Append(signal.Hook{

@@ -9,8 +9,7 @@
 //
 // # Supported token kinds
 //
-// The top-level [Token] facade supports the following kinds, selected by
-// [Config.Kind]:
+// The top-level [Token] facade supports the following kinds:
 //
 //   - "jwt": JSON Web Tokens signed using Ed25519 (see the token/jwt package).
 //   - "opaque": clients read a provisioned credential from token.opaque.bearer.
@@ -35,25 +34,20 @@
 // For JWT and PASETO, the returned identity is the non-empty subject claim
 // ("sub").
 //
-// # Facade behavior and unknown kinds
+// # Route and method policies
 //
-// The [Token] facade is intentionally conservative when [Config.Kind] is
-// unknown:
-//
-//   - [Token.Generate] returns (nil, [github.com/alexfalkowski/go-service/v3/token/errors.ErrInvalidConfig]).
-//   - [Token.Verify] returns ([strings.Empty], [github.com/alexfalkowski/go-service/v3/token/errors.ErrInvalidConfig]).
-//
-// This makes "unknown token kind" fail closed instead of behaving like "feature
-// disabled" in wiring scenarios. Callers should treat ErrInvalidConfig as a
-// startup or deployment configuration issue.
+// HTTP routes and gRPC methods use [Kind] to select [JWT], [Opaque] or [Paseto].
+// [Inherit] uses the transport policy and [None] skips token and access checks.
+// Each transport uses [Config.Kinds] and [NewToken] to build its own verifiers.
+// [ParseKind] resolves the configured default from [Config.Kind].
 //
 // # Configuration and enablement
 //
 // The standard startup path through
-// [github.com/alexfalkowski/go-service/v3/config.NewConfig] validates that the
-// nested JWT, opaque, or PASETO block matching [Config.Kind] is present. Direct
-// callers that construct [Config] without validation remain fail-closed:
+// [github.com/alexfalkowski/go-service/v3/config.NewConfig] rejects unknown
+// kinds and requires the nested block matching [Config.Kind].
+// [NewToken] returns nil for an absent config, [Inherit], [None] or an unknown kind.
 // [Token.Generate] and [Token.Verify] return
 // [github.com/alexfalkowski/go-service/v3/token/errors.ErrInvalidConfig] when
-// the selected nested configuration is missing.
+// the receiver is nil or the selected nested configuration is missing.
 package token

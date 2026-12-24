@@ -5,10 +5,10 @@ import (
 
 	"github.com/alexfalkowski/go-service/v3/id/uuid"
 	"github.com/alexfalkowski/go-service/v3/internal/test"
-	"github.com/alexfalkowski/go-service/v3/net/http"
 	"github.com/alexfalkowski/go-service/v3/time"
+	"github.com/alexfalkowski/go-service/v3/token"
 	transporthttp "github.com/alexfalkowski/go-service/v3/transport/http"
-	"github.com/alexfalkowski/go-service/v3/transport/http/token"
+	httptoken "github.com/alexfalkowski/go-service/v3/transport/http/token"
 	"github.com/alexfalkowski/go-service/v3/transport/limiter"
 	"github.com/alexfalkowski/go-signal/v2/signaltest"
 	"github.com/stretchr/testify/require"
@@ -30,23 +30,27 @@ func TestNewTokenUsesConfiguredTokenSettings(t *testing.T) {
 
 	for _, tt := range []struct {
 		name string
-		kind http.AuthKind
+		kind token.Kind
 	}{
-		{"jwt", http.AuthJWT},
-		{"paseto", http.AuthPaseto},
+		{"jwt", token.JWT},
+		{"paseto", token.Paseto},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg.Token.Kind = tt.name
 			tkn := transporthttp.NewToken(cfg, tokens)
 			require.NotNil(t, tkn)
-			verifiers := transporthttp.NewVerifierMap(tokens, token.NewVerifier(tkn))
+			require.Same(t, tkn, tokens[tt.kind])
+			verifiers := transporthttp.NewVerifierMap(tokens, httptoken.NewVerifier(tkn))
 			require.Len(t, verifiers, 3)
-			require.NotContains(t, verifiers, http.AuthOpaque)
-			require.Same(t, tkn, token.NewGenerator(tkn))
-			require.Same(t, tkn, verifiers[http.AuthDefault])
+			require.NotContains(t, verifiers, token.Opaque)
+			require.Same(t, tkn, httptoken.NewGenerator(tkn))
+			require.Same(t, tkn, verifiers[token.Inherit])
 			require.Same(t, tkn, verifiers[tt.kind])
 		})
 	}
+
+	cfg.Token.Kind = "unknown"
+	require.Nil(t, transporthttp.NewToken(cfg, tokens))
 }
 
 func TestNewServerLimiter(t *testing.T) {

@@ -172,9 +172,7 @@ func NewHandler(hook *Webhook) *Handler {
 // If verification fails, it writes an HTTP 400 error response and does not call next.
 //
 // Body limits:
-// With the standard HTTP transport server, this handler runs after the request-body limiter, so verification
-// never sees a body larger than Config.MaxReceiveSize. Direct use outside that server chain must preserve the
-// same request-size invariant.
+// The HTTP server limits request bodies to Config.MaxReceiveSize before verification.
 //
 // Replay protection:
 // Signature verification does not maintain replay state. The wrapped handler is responsible for idempotency

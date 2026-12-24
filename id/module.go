@@ -26,8 +26,7 @@ import (
 //
 // The ULID generator requires [github.com/alexfalkowski/go-service/v3/crypto/rand.Reader]. Standard
 // top-level wiring supplies that dependency through [github.com/alexfalkowski/go-service/v3/module.Library]
-// via [github.com/alexfalkowski/go-service/v3/crypto.Module]. Direct lower-level composition of
-// Module must provide the same reader dependency.
+// via [github.com/alexfalkowski/go-service/v3/crypto.Module].
 var Module = signal.Module(
 	signal.Constructor(ksuid.NewGenerator),
 	signal.Constructor(nanoid.NewGenerator),

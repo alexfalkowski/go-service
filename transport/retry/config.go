@@ -67,8 +67,8 @@ type Config struct {
 	//   - Attempts == 1 disables retries (single attempt only).
 	//   - Attempts > 1 allows up to Attempts-1 retries after the initial attempt.
 	//
-	// Decoded configuration rejects values above MaxAttempts. Direct public API construction is
-	// clamped by MaxAttempts and MaxRetries so transport callers cannot bypass the repository cap.
+	// Configuration validation rejects values above MaxAttempts.
+	// [Config.MaxAttempts] and [Config.MaxRetries] enforce the same limit at runtime.
 	Attempts uint64 `yaml:"attempts,omitempty" json:"attempts,omitempty" toml:"attempts,omitempty" validate:"lte=10"`
 }
 

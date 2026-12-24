@@ -21,7 +21,8 @@ import (
 //
 // The struct tags are compatible with the repository's config decoder (YAML/JSON/TOML).
 type Config struct {
-	server.Config `yaml:",inline" json:",inline" toml:",inline"`
+	// Every configured opaque verifier needs a registry, even under a signed default.
+	server.Config `yaml:",inline" json:",inline" toml:",inline" validate:"excluded_if=Token.Opaque.Tokens nil"`
 
 	// Timeout bounds unary RPC execution.
 	//

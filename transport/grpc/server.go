@@ -31,8 +31,8 @@ import (
 // Optional fields:
 //   - `Logger`: enables server-side RPC outcome logging when non-nil.
 //   - `Limiter`: enables server-side rate limiting when non-nil.
-//   - `Verifier`: enables server-side token verification when non-nil.
-//   - `Access`: enables server-side access control when non-nil.
+//   - `Verifier`: verifies methods that inherit the transport default.
+//   - `Access`: checks grants for protected methods. Explicit token kinds require a grant.
 //   - `Unary`/`Stream`: allow callers to inject additional interceptors (and are optional in DI).
 //   - `Options`: allow callers to pass additional raw [grpc.ServerOption] values not modeled by this
 //     package (and is optional in DI).
@@ -45,11 +45,14 @@ type ServerParams struct {
 	// ID generates request IDs when one is not already present.
 	ID id.Generator
 
-	// Verifier enables server-side token verification when non-nil.
+	// Verifier verifies methods that inherit the transport default.
 	Verifier token.Verifier
 
-	// Access enables server-side access control when non-nil.
+	// Access checks grants for protected methods. Explicit token kinds require a grant.
 	Access access.Controller
+
+	// Verifiers supplies the configured token kinds for explicit method policies.
+	Verifiers token.VerifierMap
 
 	// Config controls gRPC server enablement, address, timeouts, TLS, and low-level gRPC options.
 	Config *Config
@@ -124,9 +127,10 @@ func NewServer(params ServerParams) (*Server, error) {
 		return nil, prefix(err)
 	}
 
+	auth := token.NewServer(params.MethodPolicy, params.Verifier, params.Verifiers, params.Access)
 	options := []grpc.ServerOption{
-		unaryServerOption(params, params.Unary...),
-		streamServerOption(params, params.Stream...),
+		unaryServerOption(params, auth),
+		streamServerOption(params, auth),
 		maxReceiveSizeOption(params.Config),
 		opt,
 	}

@@ -16,9 +16,7 @@ var fs *os.FS
 //
 // The standard [github.com/alexfalkowski/go-service/v3/module.Server] and
 // [github.com/alexfalkowski/go-service/v3/module.Client] bundles register the filesystem before constructing OpenFeature
-// providers. [Module] also registers it for direct HTTP transport composition.
-// For manual setup, call Register before constructing a TLS server that reads
-// file sources or an HTTP client that relies on the fallback filesystem.
+// providers. [Module] also registers the filesystem.
 func Register(f *os.FS) {
 	fs = f
 }

@@ -16,8 +16,7 @@ import (
 
 // NewToken scopes opaque tokens to name. A nil cfg disables token support.
 // The framework checks [Tokens.Validate] during config validation and resolves
-// [Tokens.Secrets] during transport setup. Direct callers must complete both
-// steps before constructing a verifier.
+// [Tokens.Secrets] during transport setup.
 func NewToken(cfg *Config, name env.Name) *Token {
 	if !cfg.IsEnabled() {
 		return nil

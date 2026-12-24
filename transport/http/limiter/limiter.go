@@ -43,8 +43,6 @@ type Server struct {
 }
 
 // NewHandler constructs a server-side rate limiting Negroni handler.
-//
-// Callers should only install this handler when limiter is non-nil.
 func NewHandler(routePolicy *http.RoutePolicy, limiter *Server) *Handler {
 	return &Handler{routePolicy: routePolicy, limiter: limiter}
 }
@@ -135,7 +133,6 @@ type Client struct {
 //
 // The returned RoundTripper calls [limiter.Take] before delegating to the underlying transport.
 // A quota configured for "/" also applies to URLs with an empty path.
-// Callers should only install this RoundTripper when limiter is non-nil.
 func NewRoundTripper(limiter *Client, rt http.RoundTripper) *RoundTripper {
 	return &RoundTripper{limiter: limiter, RoundTripper: rt}
 }

@@ -118,22 +118,41 @@ Use `application/x-ndjson` for newline-delimited JSON values. Streaming requests
 > - A stream failure after the response has committed is recorded as a trace error and in the access log, then aborts the response so clients do not receive a clean but truncated stream. The upstream HTTP server RED metrics do not record aborted streams; use the access log to investigate that failure class.
 > - During standard server shutdown, stream handler contexts are canceled. Handlers must return after `ctx.Done()` when waiting on an upstream source; an active `Recv` ends with the drain signal. A blocked `Send` remains subject to the configured write timeout. If the lifecycle shutdown deadline expires, the server force-closes remaining HTTP connections, so clients observe a transport error. A bidirectional HTTP/2 client may observe the forced request-body close as a stream reset and should reconnect to a non-draining server.
 
+## gRPC method policy
+
+Set [the token kind for a service or method](tokens.md#selecting-a-token-kind-per-grpc-method) on the injected `*grpc.MethodPolicy` during registration. Use `token.None` to exempt an ordinary RPC from authentication and access control while keeping logging and rate limits. `RegisterUnauthenticatedService` applies that service default and respects individual method overrides.
+
+Reserve `Operation` and `OperationService` for infrastructure such as health checks. Operations skip request telemetry, verification and access control. Unary operations also skip metadata extraction and limiting. Operation streams keep metadata extraction and limiting. An explicit token requirement overrides these exemptions in either registration order.
+
+### Migrating gRPC authentication
+
+Import `github.com/alexfalkowski/go-service/v3/token` and replace the removed calls.
+
+| Previous call | Replacement |
+| --- | --- |
+| `policy.AllowUnauthenticated(name)` | `policy.SetAuth(name, token.None)` |
+| `policy.AllowUnauthenticatedService(desc)` | `policy.SetServiceAuth(desc, token.None)` |
+
+If a service conditionally exempts internal queries and OTLP ingestion when the gRPC verifier is nil, keep that condition around all four registrations (queries, logs, metrics and traces). With a verifier enabled, configure separate ingestion grants or explicit exemptions.
+
+Check each [opaque registry](tokens.md#opaque-integration-tokens) before upgrading. A gRPC `opaque` block without `tokens` now fails validation even when JWT or PASETO is the default.
+
 ## HTTP route policy
 
 Routes inherit the transport's configured authentication and access policy. For raw handlers, request `*http.Router` from `net/http` in your registration function and call `router.HandleRoute` with the route's options. For example, a server using JWT by default can accept opaque tokens on one route and rely on a webhook signature on another.
 
 ```go
 router.HandleRoute("GET /feed", feed)
-router.HandleRoute("GET /reports", reports, http.WithRouteAuth(http.AuthOpaque))
-router.HandleRoute("POST /events", signedWebhook, http.WithRouteAuth(http.AuthNone))
+router.HandleRoute("GET /reports", reports, http.WithRouteAuth(token.Opaque))
+router.HandleRoute("POST /events", signedWebhook, http.WithRouteAuth(token.None))
 ```
 
 > [!WARNING]
 > `http.WithRouteOperation` is for service-owned infrastructure paths, such as the health and metrics routes. An operation normally covers every method on the path. It skips token verification, access control, rate limiting, server request logs, spans and metrics.
 >
-> **Explicit authentication takes precedence.** When `http.WithRouteAuth` selects `http.AuthOpaque`, `http.AuthJWT` or `http.AuthPaseto`, the router ignores `http.WithRouteOperation()` in either order. The route keeps its token and Casbin checks, rate limiting and telemetry. That registration grants no exemption to other methods. For example, if you register `GET /feed` as an operation and explicitly require authentication on `POST /feed`, GET remains exempt and POST still requires a token and a Casbin grant.
+> **Explicit authentication takes precedence.** When `http.WithRouteAuth` selects `token.Opaque`, `token.JWT` or `token.Paseto`, the router ignores `http.WithRouteOperation()` in either order. The route keeps its token and Casbin checks, rate limiting and telemetry. That registration grants no exemption to other methods. For example, if you register `GET /feed` as an operation and explicitly require authentication on `POST /feed`, GET remains exempt and POST still requires a token and a Casbin grant.
 >
-> `http.WithRouteAuth(http.AuthNone)` bypasses transport token verification and access control while retaining rate limiting and normal outcome logging. Use it only when another boundary protects the route.
+> `http.WithRouteAuth(token.None)` bypasses transport token verification and access control while retaining rate limiting and normal outcome logging. Use it only when another boundary protects the route.
 
 REST and RPC route helpers accept HTTP route options. Use [`http.WithRouteAuth(kind)`](tokens.md#selecting-a-token-kind-per-http-route) to select the authentication policy.
 
@@ -141,19 +160,29 @@ For raw handlers, pass `http.WithRouteStream(direction)` to declare which bodies
 
 The [REST and RPC streaming helpers](#http-streaming-ndjson) add their directions automatically. Response-only streaming keeps the usual cumulative request-body limit. Select `http.StreamRequest` only when the handler reads the request incrementally.
 
-MVC views accept `mvc.WithRouteAuth(kind)` alongside `mvc.WithRouteCacheControl`. Files and asset bundles use `mvc.WithStaticAuth(kind)`. Each accepts the same `http.AuthKind`. The last authentication option wins.
+MVC views accept `mvc.WithRouteAuth(kind)` alongside `mvc.WithRouteCacheControl`. Files and asset bundles use `mvc.WithStaticAuth(kind)`. Each accepts the same `token.Kind`. The last authentication option wins.
 
-When upgrading, import `github.com/alexfalkowski/go-service/v3/net/http` for the constants and migrate existing calls as follows.
+### Migrating HTTP route options
 
-| Previous call | Replacement |
+The `net/http` package no longer exports token kinds. Import `github.com/alexfalkowski/go-service/v3/token` and update type declarations, HTTP route registrations and MVC options. Keep using `github.com/alexfalkowski/go-service/v3/net/http` for HTTP route and streaming options.
+
+| Previous API | Replacement |
 | --- | --- |
-| `http.WithRouteUnauthenticated()` | `http.WithRouteAuth(http.AuthNone)` |
-| `mvc.WithRouteUnauthenticated()` | `mvc.WithRouteAuth(http.AuthNone)` |
-| `mvc.WithStaticUnauthenticated()` | `mvc.WithStaticAuth(http.AuthNone)` |
-| `mvc.WithStaticAuthenticated()` | `mvc.WithStaticAuth(http.AuthDefault)` |
+| `http.AuthKind` | `token.Kind` |
+| `http.AuthDefault` | `token.Inherit` |
+| `http.AuthNone` | `token.None` |
+| `http.AuthOpaque` | `token.Opaque` |
+| `http.AuthJWT` | `token.JWT` |
+| `http.AuthPaseto` | `token.Paseto` |
+| `http.WithRouteUnauthenticated()` | `http.WithRouteAuth(token.None)` |
+| `mvc.WithRouteUnauthenticated()` | `mvc.WithRouteAuth(token.None)` |
+| `mvc.WithStaticUnauthenticated()` | `mvc.WithStaticAuth(token.None)` |
+| `mvc.WithStaticAuthenticated()` | `mvc.WithStaticAuth(token.Inherit)` |
 | `http.WithRouteRequestStreaming()` | `http.WithRouteStream(http.StreamRequest)` |
 | `http.WithRouteResponseStreaming()` | `http.WithRouteStream(http.StreamResponse)` |
 | `http.WithRouteStreaming()` | `http.WithRouteStream(http.StreamBoth)` |
+
+If you use `transport/http/token.TokenMap` directly, index it with `token.Kind`. For example, change `tokens["jwt"]` to `tokens[token.JWT]`. The `token.kind` configuration value stays a string.
 
 > [!IMPORTANT]
 > When migrating raw handlers, register them on the injected `*http.Router` with `HandleRoute` and the appropriate `WithRoute*` options. REST, RPC and MVC register the route policy for you.
@@ -292,7 +321,7 @@ func NewAssets(fsys io.FS) (*mvc.Assets, error) {
         {Name: "site.js", EntryPoint: "assets/scripts/site.js"},
     }
 
-    return mvc.NewAssets(fsys, "/assets", assets, mvc.WithStaticAuth(http.AuthNone))
+    return mvc.NewAssets(fsys, "/assets", assets, mvc.WithStaticAuth(token.None))
 }
 ```
 
@@ -303,7 +332,7 @@ If your app uses positional `mvc.Asset` literals, switch to keyed fields when up
 In the app's go-signal module, add `signal.Constructor(NewAssets)`. MVC mounts the asset routes at startup when a filesystem and a valid layout are configured. Asset routes follow the app's configured authentication and access policy by default. The same options apply to `mvc.NewAssets`, `server.StaticFile` and `server.StaticPathValue`. For example, this route requires a JWT and a Casbin grant for `http:GET /reports/{file}` with action `invoke`.
 
 ```go
-server.StaticPathValue("/reports/{file}", "file", "reports", mvc.WithStaticAuth(http.AuthJWT))
+server.StaticPathValue("/reports/{file}", "file", "reports", mvc.WithStaticAuth(token.JWT))
 ```
 
 During the first rolling deployment from `server.StaticFile` to `mvc.NewAssets`, a legacy replica can serve cacheable old bytes under a new fingerprint. Choose a rollout sequence before publishing new asset URLs.

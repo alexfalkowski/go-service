@@ -14,12 +14,13 @@ import (
 	"github.com/alexfalkowski/go-service/v3/token/access"
 )
 
-// NewToken constructs a token service or returns nil when authentication is disabled.
-func NewToken(cfg *token.Config, fs *os.FS, gen id.Generator, name env.Name) *Token {
-	if !cfg.IsEnabled() {
+// NewToken wraps [token.NewToken] for HTTP using the selected concrete kind.
+func NewToken(cfg *token.Config, kind token.Kind, fs *os.FS, gen id.Generator, name env.Name) *Token {
+	t := token.NewToken(cfg, kind, fs, gen, name)
+	if t == nil {
 		return nil
 	}
-	return &Token{Token: token.NewToken(cfg, fs, gen, name)}
+	return &Token{Token: t}
 }
 
 // Token wraps *[github.com/alexfalkowski/go-service/v3/token.Token] for HTTP transport integration.
@@ -31,7 +32,7 @@ type Token struct {
 }
 
 // TokenMap holds one HTTP token service per configured kind.
-type TokenMap map[string]*Token
+type TokenMap map[token.Kind]*Token
 
 // NewVerifier returns a [Verifier] backed by token.
 //
@@ -47,11 +48,11 @@ func NewVerifier(token *Token) Verifier {
 type Verifier token.Verifier
 
 // VerifierMap associates each route authentication kind with its verifier.
-// Use [http.AuthDefault] for the transport default. Configure the map before serving requests.
-type VerifierMap map[http.AuthKind]Verifier
+// Use [token.Inherit] for the transport default. Configure the map before serving requests.
+type VerifierMap map[token.Kind]Verifier
 
 // NewHandler selects a verifier by the matched route's authentication kind.
-// Routes that inherit the transport policy skip verification when [http.AuthDefault] is absent.
+// Routes that inherit the transport policy skip verification when [token.Inherit] is absent.
 // Routes that require an explicit token kind return 401 when its verifier is absent.
 func NewHandler(routePolicy *http.RoutePolicy, verifiers VerifierMap) *Handler {
 	return &Handler{routePolicy: routePolicy, verifiers: verifiers}
@@ -78,7 +79,7 @@ type Handler struct {
 func (h *Handler) ServeHTTP(res http.ResponseWriter, req *http.Request, next http.HandlerFunc) {
 	kind := h.routePolicy.AuthKind(req)
 	verifier := h.verifiers[kind]
-	if kind == http.AuthNone || (kind == http.AuthDefault && (verifier == nil || h.routePolicy.IsOperation(req))) {
+	if kind == token.None || (kind == token.Inherit && (verifier == nil || h.routePolicy.IsOperation(req))) {
 		next(res, req)
 		return
 	}
@@ -161,8 +162,6 @@ type Generator token.Generator
 //
 // For each outbound request, the RoundTripper obtains a token and sets the request's Authorization
 // header to a single `Bearer` value.
-//
-// Callers should only install this RoundTripper when generator is non-nil.
 func NewRoundTripper(id env.UserID, generator Generator, hrt http.RoundTripper) *RoundTripper {
 	return &RoundTripper{RoundTripper: hrt, id: id, generator: generator}
 }

@@ -47,8 +47,7 @@ type MapParams struct {
 //   - "xid"
 //
 // The map is fixed by standard wiring, which supplies each generator dependency before NewMap runs.
-// Manual callers that pass nil generator fields register nil values for those kinds. Services that
-// need custom generator kinds should provide custom DI wiring for [Map] or [Generator] selection.
+// Services that need custom generator kinds should provide custom DI wiring for [Map] or [Generator] selection.
 func NewMap(params MapParams) *Map {
 	return &Map{
 		generators: map[string]Generator{

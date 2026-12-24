@@ -11,12 +11,13 @@ import (
 	"github.com/alexfalkowski/go-service/v3/net/http"
 	"github.com/alexfalkowski/go-service/v3/net/http/status"
 	"github.com/alexfalkowski/go-service/v3/strings"
-	"github.com/alexfalkowski/go-service/v3/transport/http/token"
+	"github.com/alexfalkowski/go-service/v3/token"
+	httptoken "github.com/alexfalkowski/go-service/v3/transport/http/token"
 	"github.com/stretchr/testify/require"
 )
 
 func TestRoundTripperDoesNotMutateRequest(t *testing.T) {
-	roundTripper := token.NewRoundTripper(
+	roundTripper := httptoken.NewRoundTripper(
 		env.UserID("service-user"),
 		test.NewGenerator("fresh-token", nil),
 		test.RoundTripperFunc(func(req *http.Request) (*http.Response, error) {
@@ -35,7 +36,7 @@ func TestRoundTripperDoesNotMutateRequest(t *testing.T) {
 }
 
 func TestRoundTripperHandlesNilRequestHeader(t *testing.T) {
-	roundTripper := token.NewRoundTripper(
+	roundTripper := httptoken.NewRoundTripper(
 		env.UserID("service-user"),
 		test.NewGenerator("fresh-token", nil),
 		test.RoundTripperFunc(func(req *http.Request) (*http.Response, error) {
@@ -56,7 +57,7 @@ func TestRoundTripperHandlesNilRequestHeader(t *testing.T) {
 
 func TestRoundTripperGeneratesTokenForMethodPath(t *testing.T) {
 	generator := &audienceGenerator{token: "fresh-token"}
-	roundTripper := token.NewRoundTripper(
+	roundTripper := httptoken.NewRoundTripper(
 		env.UserID("service-user"),
 		generator,
 		test.RoundTripperFunc(func(req *http.Request) (*http.Response, error) {
@@ -77,7 +78,7 @@ func TestRoundTripperGeneratesTokenForMethodPath(t *testing.T) {
 
 func TestHandlerVerifiesTokenForMethodPath(t *testing.T) {
 	verifier := &audienceVerifier{token: "fresh-token"}
-	handler := token.NewHandler(http.NewRoutePolicy(), token.VerifierMap{http.AuthDefault: verifier})
+	handler := httptoken.NewHandler(http.NewRoutePolicy(), httptoken.VerifierMap{token.Inherit: verifier})
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodPatch, "/users/123", http.NoBody)
 	require.NoError(t, err)
 	req = req.WithContext(meta.WithAttributes(req.Context(), meta.WithAuthorization(meta.String("fresh-token"))))
@@ -94,7 +95,7 @@ func TestAccessHandler(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			policy := http.NewRoutePolicy()
 			http.NewRouter(http.NewServeMux(), policy).HandleRoute("GET /service/healthz", http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}), http.WithRouteOperation())
-			handler := token.NewAccessHandler(policy, tt.controller)
+			handler := httptoken.NewAccessHandler(policy, tt.controller)
 			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, tt.path, http.NoBody)
 			require.NoError(t, err)
 			if !strings.IsEmpty(tt.user) {
@@ -121,7 +122,7 @@ func TestAccessHandler(t *testing.T) {
 }
 
 func TestRoundTripperClosesBodyOnGenerateError(t *testing.T) {
-	roundTripper := token.NewRoundTripper(
+	roundTripper := httptoken.NewRoundTripper(
 		env.UserID("service-user"),
 		test.NewGenerator("", test.ErrGenerate),
 		test.RoundTripperFunc(func(*http.Request) (*http.Response, error) {
@@ -140,7 +141,7 @@ func TestRoundTripperClosesBodyOnGenerateError(t *testing.T) {
 }
 
 func TestRoundTripperClosesBodyOnEmptyToken(t *testing.T) {
-	roundTripper := token.NewRoundTripper(
+	roundTripper := httptoken.NewRoundTripper(
 		env.UserID("service-user"),
 		test.NewGenerator("", nil),
 		test.RoundTripperFunc(func(*http.Request) (*http.Response, error) {
@@ -160,7 +161,7 @@ func TestRoundTripperClosesBodyOnEmptyToken(t *testing.T) {
 }
 
 func TestRoundTripperClosesBodyOnCrossOriginRedirect(t *testing.T) {
-	roundTripper := token.NewRoundTripper(
+	roundTripper := httptoken.NewRoundTripper(
 		env.UserID("service-user"),
 		test.NewGenerator("fresh-token", nil),
 		test.RoundTripperFunc(func(*http.Request) (*http.Response, error) {

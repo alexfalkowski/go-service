@@ -7,6 +7,7 @@ import (
 	"github.com/alexfalkowski/go-service/v3/net/http/status"
 	"github.com/alexfalkowski/go-service/v3/runtime"
 	"github.com/alexfalkowski/go-service/v3/strings"
+	"github.com/alexfalkowski/go-service/v3/token"
 	"github.com/alexfalkowski/go-service/v3/transport/http/events/hooks"
 )
 
@@ -63,7 +64,7 @@ func (r *Receiver) Register(ctx context.Context, path string, receiver ReceiverF
 		return err
 	}
 
-	r.router.HandleRoute(strings.Join(strings.Space, http.MethodPost, path), verified, http.WithRouteAuth(http.AuthNone))
+	r.router.HandleRoute(strings.Join(strings.Space, http.MethodPost, path), verified, http.WithRouteAuth(token.None))
 
 	return nil
 }
