@@ -1,4 +1,4 @@
-package http
+package recovery
 
 import (
 	"github.com/alexfalkowski/go-service/v3/io"
@@ -8,9 +8,12 @@ import (
 	snoop "github.com/felixge/httpsnoop"
 )
 
-type recoveryHandler struct{}
+// Handler recovers downstream panics before the final response is committed.
+type Handler struct{}
 
-func (*recoveryHandler) ServeHTTP(res http.ResponseWriter, req *http.Request, next http.HandlerFunc) {
+// ServeHTTP writes a safe 500 response on panic. After a write or flush it
+// re-panics so the HTTP server can abort the response.
+func (*Handler) ServeHTTP(res http.ResponseWriter, req *http.Request, next http.HandlerFunc) {
 	committed := false
 	hooks := snoop.Hooks{
 		WriteHeader: func(writeHeader snoop.WriteHeaderFunc) snoop.WriteHeaderFunc {
