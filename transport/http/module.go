@@ -1,14 +1,13 @@
 package http
 
 import (
-	"github.com/alexfalkowski/go-service/v3/net/http"
-	"github.com/alexfalkowski/go-service/v3/net/http/content"
-	"github.com/alexfalkowski/go-service/v3/net/http/mvc"
-	"github.com/alexfalkowski/go-service/v3/net/http/rest"
-	"github.com/alexfalkowski/go-service/v3/net/http/rpc"
-	"github.com/alexfalkowski/go-service/v3/transport/http/health"
-	"github.com/alexfalkowski/go-service/v3/transport/http/telemetry/metrics"
-	"github.com/alexfalkowski/go-service/v3/transport/http/token"
+	"github.com/alexfalkowski/go-service/v4/net/http"
+	"github.com/alexfalkowski/go-service/v4/net/http/content"
+	"github.com/alexfalkowski/go-service/v4/net/http/mvc"
+	"github.com/alexfalkowski/go-service/v4/net/http/rest"
+	"github.com/alexfalkowski/go-service/v4/net/http/rpc"
+	"github.com/alexfalkowski/go-service/v4/transport/http/health"
+	"github.com/alexfalkowski/go-service/v4/transport/http/telemetry/metrics"
 	"github.com/alexfalkowski/go-signal/v2"
 )
 
@@ -27,10 +26,7 @@ var Module = signal.Module(
 	rest.Module,
 	rpc.Module,
 	signal.Constructor(NewServerLimiter),
-	signal.Constructor(NewTokenMap),
-	signal.Constructor(NewToken),
 	signal.Constructor(NewVerifierMap),
-	token.Module,
 	signal.Constructor(NewServer),
 	metrics.Module,
 	health.Module,

@@ -1,7 +1,7 @@
 // Package limiter applies rate limits to gRPC requests.
 //
 // Configure transport.grpc.limiter for incoming requests.
-// Use [github.com/alexfalkowski/go-service/v3/transport/grpc.WithClientLimiter] in your downstream client constructor for outgoing requests.
+// Use [github.com/alexfalkowski/go-service/v4/transport/grpc.WithClientLimiter] in your downstream client constructor for outgoing requests.
 //
 // Security note: treat the built-in limiter as a last-resort local protection
 // layer, not as the primary production abuse-control mechanism. Prefer an

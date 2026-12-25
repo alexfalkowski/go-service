@@ -1,6 +1,6 @@
 package breaker
 
-import "github.com/alexfalkowski/go-service/v3/time"
+import "github.com/alexfalkowski/go-service/v4/time"
 
 // Config configures common circuit breaker behavior.
 //

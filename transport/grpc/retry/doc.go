@@ -1,6 +1,6 @@
 // Package retry controls retries for unary gRPC calls.
 //
-// Enable retries with [github.com/alexfalkowski/go-service/v3/transport/grpc.WithClientRetry] in your downstream client constructor.
+// Enable retries with [github.com/alexfalkowski/go-service/v4/transport/grpc.WithClientRetry] in your downstream client constructor.
 // By default, retries cover methods starting with Get or List and calls carrying a request ID. Deduplicate writes by request ID because all attempts share it.
 //
 // RetryInfo handling: when a retryable gRPC status error includes google.rpc RetryInfo with a retry_delay

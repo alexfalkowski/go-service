@@ -1,7 +1,7 @@
 package encoding
 
 import (
-	"github.com/alexfalkowski/go-service/v3/encoding/stream"
+	"github.com/alexfalkowski/go-service/v4/encoding/stream"
 	"github.com/alexfalkowski/go-signal/v2"
 )
 

@@ -1,11 +1,11 @@
 package transport
 
 import (
-	"github.com/alexfalkowski/go-service/v3/debug"
-	"github.com/alexfalkowski/go-service/v3/net/server"
-	"github.com/alexfalkowski/go-service/v3/slices"
-	"github.com/alexfalkowski/go-service/v3/transport/grpc"
-	"github.com/alexfalkowski/go-service/v3/transport/http"
+	"github.com/alexfalkowski/go-service/v4/net/server"
+	"github.com/alexfalkowski/go-service/v4/slices"
+	"github.com/alexfalkowski/go-service/v4/transport/debug"
+	"github.com/alexfalkowski/go-service/v4/transport/grpc"
+	"github.com/alexfalkowski/go-service/v4/transport/http"
 	"github.com/alexfalkowski/go-signal/v2"
 )
 

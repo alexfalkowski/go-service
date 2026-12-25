@@ -1,10 +1,10 @@
 package middleware
 
 import (
-	"github.com/alexfalkowski/go-service/v3/net/http"
-	"github.com/alexfalkowski/go-service/v3/net/http/meta"
-	"github.com/alexfalkowski/go-service/v3/net/http/status"
-	"github.com/alexfalkowski/go-service/v3/token/access"
+	"github.com/alexfalkowski/go-service/v4/net/http"
+	"github.com/alexfalkowski/go-service/v4/net/http/meta"
+	"github.com/alexfalkowski/go-service/v4/net/http/status"
+	"github.com/alexfalkowski/go-service/v4/transport/access"
 )
 
 // UseRouteHandler skips handler on route misses so the mux can render its own error.

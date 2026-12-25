@@ -1,14 +1,14 @@
 package grpc
 
 import (
-	"github.com/alexfalkowski/go-service/v3/net/grpc"
-	"github.com/alexfalkowski/go-service/v3/net/grpc/codes"
-	"github.com/alexfalkowski/go-service/v3/net/grpc/meta"
-	"github.com/alexfalkowski/go-service/v3/net/grpc/status"
-	"github.com/alexfalkowski/go-service/v3/runtime"
-	"github.com/alexfalkowski/go-service/v3/transport/grpc/recovery"
-	"github.com/alexfalkowski/go-service/v3/transport/grpc/telemetry/logger"
-	"github.com/alexfalkowski/go-service/v3/transport/grpc/token"
+	"github.com/alexfalkowski/go-service/v4/net/grpc"
+	"github.com/alexfalkowski/go-service/v4/net/grpc/codes"
+	"github.com/alexfalkowski/go-service/v4/net/grpc/meta"
+	"github.com/alexfalkowski/go-service/v4/net/grpc/status"
+	"github.com/alexfalkowski/go-service/v4/runtime"
+	"github.com/alexfalkowski/go-service/v4/transport/grpc/recovery"
+	"github.com/alexfalkowski/go-service/v4/transport/grpc/telemetry/logger"
+	"github.com/alexfalkowski/go-service/v4/transport/grpc/token"
 )
 
 func unaryServerOption(params ServerParams, auth *token.Server) grpc.ServerOption {

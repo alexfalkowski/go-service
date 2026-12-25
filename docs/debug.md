@@ -2,31 +2,38 @@
 
 [← Back to README](../README.md)
 
-A `debug` block enables the debug server even when it is empty; omit the block entirely to disable it.
-
-Debug server config:
+Add `transport.debug` to enable a separate HTTP listener. An empty block also enables it. Omit the block to disable all debug endpoints.
 
 ```yaml
-debug:
-  address: tcp://localhost:6060
+transport:
+  debug:
+    address: tcp://localhost:6060
 ```
 
-Enable TLS:
-
-```yaml
-debug:
-  tls:
-    cert: file:test/certs/cert.pem
-    key: file:test/certs/key.pem
-    ca: file:test/certs/rootCA.pem
-```
-
-Debug TLS uses the same server-side TLS contract as transports: `cert` and `key` are required whenever TLS material is configured, and `ca` adds client-certificate verification for mTLS.
-
-All debug endpoints are namespaced by service name: `/<name>/debug/...`.
+All debug endpoints use the service prefix `/<name>/debug/...`.
 
 > [!WARNING]
-> If `debug.address` is omitted while debug is enabled, the debug server binds to `tcp://:6060`. Set an explicit address, TLS/mTLS, and network or policy controls appropriate for the deployment.
+> If `transport.debug.address` is omitted while debug is enabled, the debug server binds to `tcp://:6060`. Set an explicit address, TLS/mTLS, and network or policy controls appropriate for the deployment.
+
+## Migrating an existing service
+
+Move the entire top-level `debug` block under `transport`, alongside `http` and `grpc`. The old key no longer enables the listener. Keep your existing address, TLS settings and endpoint paths.
+
+In Go, [update your imports](transport.md#migrating-transport-imports) and use `cfg.Transport.Debug` in place of `cfg.Debug`. Check that `cfg.Transport` is present before accessing it. The standard `module.Server` bundle includes `debug.Module` through `transport.Module`. Remove any separate registration of `debug.Module` when composing these modules.
+
+## TLS
+
+```yaml
+transport:
+  debug:
+    address: tcp://localhost:6060
+    tls:
+      cert: file:test/certs/cert.pem
+      key: file:test/certs/key.pem
+      ca: file:test/certs/rootCA.pem
+```
+
+Debug TLS requires both `cert` and `key`. Set `ca` to require client certificates.
 
 ## statsviz
 

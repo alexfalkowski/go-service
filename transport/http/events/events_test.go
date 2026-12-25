@@ -4,20 +4,21 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/alexfalkowski/go-service/v3/bytes"
-	"github.com/alexfalkowski/go-service/v3/context"
-	"github.com/alexfalkowski/go-service/v3/hooks"
-	"github.com/alexfalkowski/go-service/v3/id/uuid"
-	"github.com/alexfalkowski/go-service/v3/internal/test"
-	"github.com/alexfalkowski/go-service/v3/io"
-	"github.com/alexfalkowski/go-service/v3/net/http"
-	"github.com/alexfalkowski/go-service/v3/net/http/events"
-	"github.com/alexfalkowski/go-service/v3/strings"
-	"github.com/alexfalkowski/go-service/v3/time"
-	transporthttp "github.com/alexfalkowski/go-service/v3/transport/http"
-	transportevents "github.com/alexfalkowski/go-service/v3/transport/http/events"
-	eventhooks "github.com/alexfalkowski/go-service/v3/transport/http/events/hooks"
-	httphooks "github.com/alexfalkowski/go-service/v3/transport/http/hooks"
+	"github.com/alexfalkowski/go-service/v4/bytes"
+	"github.com/alexfalkowski/go-service/v4/context"
+	"github.com/alexfalkowski/go-service/v4/id/uuid"
+	"github.com/alexfalkowski/go-service/v4/internal/test"
+	"github.com/alexfalkowski/go-service/v4/io"
+	"github.com/alexfalkowski/go-service/v4/net/http"
+	"github.com/alexfalkowski/go-service/v4/net/http/events"
+	"github.com/alexfalkowski/go-service/v4/strings"
+	"github.com/alexfalkowski/go-service/v4/time"
+	"github.com/alexfalkowski/go-service/v4/transport/auth"
+	"github.com/alexfalkowski/go-service/v4/transport/hooks"
+	transporthttp "github.com/alexfalkowski/go-service/v4/transport/http"
+	transportevents "github.com/alexfalkowski/go-service/v4/transport/http/events"
+	eventhooks "github.com/alexfalkowski/go-service/v4/transport/http/events/hooks"
+	httphooks "github.com/alexfalkowski/go-service/v4/transport/http/hooks"
 	webhooks "github.com/standard-webhooks/standard-webhooks/libraries/go"
 	"github.com/stretchr/testify/require"
 )
@@ -229,7 +230,7 @@ func TestReceiveBypassesTransportTokenAuth(t *testing.T) {
 	world := test.NewStartedWorld(t,
 		test.WithWorldTelemetry("otlp"),
 		test.WithWorldHTTP(),
-		test.WithWorldToken(nil, test.NewVerifier("transport-token")),
+		test.WithWorldToken(auth.JWT, nil, test.NewVerifier("transport-token")),
 	)
 	world.RegisterEvents(t.Context())
 

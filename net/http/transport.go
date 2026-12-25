@@ -4,9 +4,9 @@ import (
 	"net"
 	"net/http"
 
-	"github.com/alexfalkowski/go-service/v3/crypto/tls"
-	"github.com/alexfalkowski/go-service/v3/net/url"
-	"github.com/alexfalkowski/go-service/v3/time"
+	"github.com/alexfalkowski/go-service/v4/crypto/tls"
+	"github.com/alexfalkowski/go-service/v4/net/url"
+	"github.com/alexfalkowski/go-service/v4/time"
 )
 
 // NewTransport constructs a [Transport] with go-service defaults and an optional TLS config.

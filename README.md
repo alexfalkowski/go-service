@@ -1,8 +1,8 @@
 ![Gopher](assets/gopher.png)
 [![CircleCI](https://circleci.com/gh/alexfalkowski/go-service.svg?style=shield)](https://circleci.com/gh/alexfalkowski/go-service)
 [![codecov](https://codecov.io/gh/alexfalkowski/go-service/graph/badge.svg?token=AGP01JOTM0)](https://codecov.io/gh/alexfalkowski/go-service)
-[![Go Report Card](https://goreportcard.com/badge/github.com/alexfalkowski/go-service/v3)](https://goreportcard.com/report/github.com/alexfalkowski/go-service/v3)
-[![Go Reference](https://pkg.go.dev/badge/github.com/alexfalkowski/go-service/v3.svg)](https://pkg.go.dev/github.com/alexfalkowski/go-service/v3)
+[![Go Report Card](https://goreportcard.com/badge/github.com/alexfalkowski/go-service/v4)](https://goreportcard.com/report/github.com/alexfalkowski/go-service/v4)
+[![Go Reference](https://pkg.go.dev/badge/github.com/alexfalkowski/go-service/v4.svg)](https://pkg.go.dev/github.com/alexfalkowski/go-service/v4)
 [![Stability: Active](https://masterminds.github.io/stability/active.svg)](https://masterminds.github.io/stability/active.html)
 
 # 🧰 Go Service
@@ -18,10 +18,20 @@ Start a long-running service with [`go-service-template`](https://github.com/ale
 To add Go Service to an existing module, run the following command.
 
 ```sh
-go get github.com/alexfalkowski/go-service/v3
+go get github.com/alexfalkowski/go-service/v4
 ```
 
 Use the Go version declared in `go.mod` or newer when installing or building this module.
+
+### Migrating from v3 to v4
+
+> [!WARNING]
+> **Authentication is opt-in in v4.** An HTTP route or gRPC method without an applicable policy is public. Configuring verifiers and Casbin grants alone leaves it public.
+
+1. Install v4 with the command above and change the `/v3` suffix in Go Service imports to `/v4`. Follow the [transport import changes](docs/transport.md#migrating-transport-imports) for token, access, hooks, retry and debug packages.
+2. Move `debug` and `hooks` to `transport.debug` and `transport.hooks`. Remove `token.kind` from server and client configuration.
+3. Review every [HTTP route](docs/tokens.md#selecting-a-token-kind-per-http-route) and [gRPC service or method](docs/tokens.md#selecting-a-token-kind-per-grpc-method). Select the required credential and grant access to each protected endpoint. [Choose a generator](docs/tokens.md#upgrading-go-token-constructors) for each outbound client that sends tokens.
+4. Run `go mod tidy`, refresh vendored dependencies if applicable, and test both public and protected endpoints before deploying.
 
 ---
 
@@ -29,9 +39,9 @@ Use the Go version declared in `go.mod` or newer when installing or building thi
 
 Go Service uses [go-signal v2](https://github.com/alexfalkowski/go-signal) for dependency injection and application lifecycle management. Import `github.com/alexfalkowski/go-signal/v2` as `signal`. Use `signal.Constructor` for dependencies your application provides and `signal.Register` for startup tasks such as [registering routes](docs/tokens.md#selecting-a-token-kind-per-http-route).
 
-### Migrating from v2 to v3
+### Migrating from v2
 
-This is a breaking major release. Change service imports from `github.com/alexfalkowski/go-service/v2` to `github.com/alexfalkowski/go-service/v3` and update the dependency to v3. The DI and lifecycle changes below require source changes; v2 consumers must migrate explicitly to use v3.
+If you still use v2, apply these dependency injection and lifecycle changes alongside the [v4 migration](#migrating-from-v3-to-v4).
 
 - The `github.com/alexfalkowski/go-service/v2/di` package has been removed. Import `github.com/alexfalkowski/go-signal/v2` and replace `di.Module`, `di.Constructor`, `di.Register`, `di.Decorate`, `di.In`, and `di.Out` with their `signal` equivalents. Replace `di.Option` and direct Fx options with `signal.Option` and go-signal options. The existing `cli.Option` alias remains available.
 - Replace direct `di.New` startup with `cli.Application` for each command. Server commands run until shutdown and client commands exit after their startup work completes. The CLI manages startup, rollback and cleanup.
@@ -56,10 +66,10 @@ The server template sets up the CLI in `main`. This example starts a service wit
 package main
 
 import (
-    "github.com/alexfalkowski/go-service/v3/cli"
-    "github.com/alexfalkowski/go-service/v3/context"
-    "github.com/alexfalkowski/go-service/v3/module"
-    "github.com/alexfalkowski/go-service/v3/os"
+    "github.com/alexfalkowski/go-service/v4/cli"
+    "github.com/alexfalkowski/go-service/v4/context"
+    "github.com/alexfalkowski/go-service/v4/module"
+    "github.com/alexfalkowski/go-service/v4/os"
 )
 
 func main() {
@@ -194,7 +204,7 @@ Add `AppConfigModule` alongside `module.Server` or `module.Client`. Your worker 
 
 The canonical top-level config type is `config.Config` (in `config/config.go`). It contains:
 
-- `debug`, `cache`, `crypto`, `feature`, `hooks`, `id`, `sql`, `telemetry`, `time`, `transport`, `environment`
+- `cache`, `crypto`, `feature`, `id`, `sql`, `telemetry`, `time`, `transport`, `environment`
 
 Most sub-configs are optional pointers. Conventionally, `nil` means **disabled**.
 
@@ -213,10 +223,11 @@ This is used for secrets and key material (TLS keys, HMAC keys, webhook secrets,
 Example:
 
 ```yaml
-hooks:
-  key: current
-  secrets:
-    current: env:WEBHOOK_SECRET
+transport:
+  hooks:
+    key: current
+    secrets:
+      current: env:WEBHOOK_SECRET
 ```
 
 ---
@@ -295,7 +306,7 @@ See [docs/feature-flags.md](docs/feature-flags.md) for provider configuration an
 
 ## 🪝 Webhooks (Standard Webhooks)
 
-Configured via `hooks.Config`, using Standard Webhooks signing/verification with key rotation and an optional clock-skew `leeway`.
+Configure `transport.hooks` to sign and verify Standard Webhooks with key rotation and an optional clock-skew `leeway`.
 
 See [docs/webhooks.md](docs/webhooks.md) for the config shape, signing/verification behavior, `leeway`, idempotency guidance, and the CloudEvents structured-encoding requirement.
 
@@ -364,10 +375,10 @@ See [docs/telemetry.md](docs/telemetry.md) for the config shape, metadata, propa
 
 ## 🎫 Tokens
 
-Set `transport.http.token.kind` and `transport.grpc.token.kind` independently to `jwt`, `paseto`, or `opaque`. Each transport has its own `token.opaque.tokens` registry. Select a token kind per [HTTP route](docs/tokens.md#selecting-a-token-kind-per-http-route) or [gRPC method](docs/tokens.md#selecting-a-token-kind-per-grpc-method). See the [gRPC migration guide](docs/transport.md#migrating-grpc-authentication) for the replacement policy calls and required opaque registry.
+> [!WARNING]
+> **Breaking change. Authentication is opt-in.** Before upgrading, audit every HTTP route and gRPC service. Endpoints without an applicable policy are public and skip both token verification and Casbin, even when verifiers and grants are configured.
 
-> [!IMPORTANT]
-> Every token-protected HTTP route now requires a Casbin grant. Before upgrading, configure `transport.access` and review grants for all protected HTTP and gRPC methods. The policy is shared.
+Remove `token.kind`. Configure the verifiers you need under `transport.http.token` and `transport.grpc.token`. Use `auth.JWT`, `auth.Paseto` or `auth.Opaque` from `transport/auth` to protect each [HTTP route](docs/tokens.md#selecting-a-token-kind-per-http-route) or [gRPC service or method](docs/tokens.md#selecting-a-token-kind-per-grpc-method). Every protected endpoint requires a matching `transport.access` grant. Use `auth.None` to make a method public on a protected service.
 
 See [docs/tokens.md](docs/tokens.md) for configuration examples, offline opaque token issuance, key rotation, and access control.
 
@@ -427,7 +438,7 @@ See [docs/crypto.md](docs/crypto.md) for the config shape, key format requiremen
 
 ## 🛠️ Debug endpoints
 
-Debug server config exposes `statsviz`, `pprof`, and `fgprof` under `/<name>/debug/...`, optionally behind TLS.
+Set `transport.debug` to expose `statsviz`, `pprof`, and `fgprof` under `/<name>/debug/...`, optionally behind TLS.
 
 See [docs/debug.md](docs/debug.md) for the config shape, endpoint paths, and TLS setup.
 

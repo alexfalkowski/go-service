@@ -1,10 +1,10 @@
 package feature
 
 import (
-	"github.com/alexfalkowski/go-service/v3/context"
-	"github.com/alexfalkowski/go-service/v3/env"
-	"github.com/alexfalkowski/go-service/v3/runtime"
-	"github.com/alexfalkowski/go-service/v3/telemetry/metrics"
+	"github.com/alexfalkowski/go-service/v4/context"
+	"github.com/alexfalkowski/go-service/v4/env"
+	"github.com/alexfalkowski/go-service/v4/runtime"
+	"github.com/alexfalkowski/go-service/v4/telemetry/metrics"
 	"github.com/alexfalkowski/go-signal/v2"
 	hooks "github.com/open-feature/go-sdk-contrib/hooks/open-telemetry/pkg"
 	"github.com/open-feature/go-sdk/openfeature"

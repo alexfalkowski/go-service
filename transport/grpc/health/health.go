@@ -1,8 +1,8 @@
 package health
 
 import (
-	"github.com/alexfalkowski/go-service/v3/net/grpc"
-	"github.com/alexfalkowski/go-service/v3/net/grpc/health"
+	"github.com/alexfalkowski/go-service/v4/net/grpc"
+	"github.com/alexfalkowski/go-service/v4/net/grpc/health"
 	"github.com/alexfalkowski/go-signal/v2"
 )
 

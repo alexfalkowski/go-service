@@ -1,25 +1,17 @@
 package token
 
 import (
-	"github.com/alexfalkowski/go-service/v3/bytes"
-	"github.com/alexfalkowski/go-service/v3/context"
-	"github.com/alexfalkowski/go-service/v3/env"
-	"github.com/alexfalkowski/go-service/v3/net/grpc"
-	"github.com/alexfalkowski/go-service/v3/net/grpc/codes"
-	"github.com/alexfalkowski/go-service/v3/net/grpc/meta"
-	"github.com/alexfalkowski/go-service/v3/net/grpc/status"
-	"github.com/alexfalkowski/go-service/v3/net/header"
-	"github.com/alexfalkowski/go-service/v3/strings"
-	"github.com/alexfalkowski/go-service/v3/token"
+	"github.com/alexfalkowski/go-service/v4/bytes"
+	"github.com/alexfalkowski/go-service/v4/context"
+	"github.com/alexfalkowski/go-service/v4/env"
+	"github.com/alexfalkowski/go-service/v4/net/grpc"
+	"github.com/alexfalkowski/go-service/v4/net/grpc/codes"
+	"github.com/alexfalkowski/go-service/v4/net/grpc/meta"
+	"github.com/alexfalkowski/go-service/v4/net/grpc/status"
+	"github.com/alexfalkowski/go-service/v4/net/header"
+	"github.com/alexfalkowski/go-service/v4/strings"
+	"github.com/alexfalkowski/go-service/v4/transport/token"
 )
-
-// NewGenerator returns a [Generator] backed by token, or nil if token is nil.
-func NewGenerator(token *Token) Generator {
-	if token != nil {
-		return token
-	}
-	return nil
-}
 
 // Generator is an alias for [token.Generator].
 //

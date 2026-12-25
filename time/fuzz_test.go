@@ -3,8 +3,8 @@ package time_test
 import (
 	"testing"
 
-	"github.com/alexfalkowski/go-service/v3/encoding/json"
-	"github.com/alexfalkowski/go-service/v3/time"
+	"github.com/alexfalkowski/go-service/v4/encoding/json"
+	"github.com/alexfalkowski/go-service/v4/time"
 	"github.com/stretchr/testify/require"
 )
 

@@ -5,14 +5,14 @@ import (
 	"encoding/pem"
 	"testing"
 
-	"github.com/alexfalkowski/go-service/v3/config/client"
-	"github.com/alexfalkowski/go-service/v3/crypto/tls"
-	"github.com/alexfalkowski/go-service/v3/crypto/tls/config"
-	"github.com/alexfalkowski/go-service/v3/internal/test"
-	"github.com/alexfalkowski/go-service/v3/time"
-	"github.com/alexfalkowski/go-service/v3/token"
-	"github.com/alexfalkowski/go-service/v3/token/opaque"
-	"github.com/alexfalkowski/go-service/v3/transport/breaker"
+	"github.com/alexfalkowski/go-service/v4/config/client"
+	"github.com/alexfalkowski/go-service/v4/crypto/tls"
+	"github.com/alexfalkowski/go-service/v4/crypto/tls/config"
+	"github.com/alexfalkowski/go-service/v4/internal/test"
+	"github.com/alexfalkowski/go-service/v4/time"
+	"github.com/alexfalkowski/go-service/v4/transport/breaker"
+	"github.com/alexfalkowski/go-service/v4/transport/token"
+	"github.com/alexfalkowski/go-service/v4/transport/token/opaque"
 	"github.com/stretchr/testify/require"
 )
 
@@ -27,7 +27,7 @@ func TestConfigRejectsNegativeTimeout(t *testing.T) {
 }
 
 func TestOpaqueClientRequiresBearerSource(t *testing.T) {
-	cfg := &client.Config{Token: &token.Config{Kind: "opaque", Opaque: &opaque.Config{Tokens: opaque.Tokens{}}}}
+	cfg := &client.Config{Token: &token.Config{Opaque: &opaque.Config{Tokens: opaque.Tokens{}}}}
 	require.Error(t, test.Validator.Struct(cfg))
 
 	cfg.Token.Opaque.Bearer = "env:REPORTS_TOKEN"

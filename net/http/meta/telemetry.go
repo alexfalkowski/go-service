@@ -1,8 +1,8 @@
 package meta
 
 import (
-	"github.com/alexfalkowski/go-service/v3/context"
-	"github.com/alexfalkowski/go-service/v3/net/http/internal/meta"
+	"github.com/alexfalkowski/go-service/v4/context"
+	"github.com/alexfalkowski/go-service/v4/net/http/internal/meta"
 )
 
 // WithRPCMethod attaches a full RPC method such as "/greet.v1.Greeter/SayHello" to the context of

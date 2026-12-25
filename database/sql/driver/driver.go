@@ -3,7 +3,7 @@ package driver
 import (
 	"database/sql/driver"
 
-	"github.com/alexfalkowski/go-service/v3/errors"
+	"github.com/alexfalkowski/go-service/v4/errors"
 )
 
 // Driver aliases [database/sql/driver.Driver].

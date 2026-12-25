@@ -3,12 +3,12 @@ package pg_test
 import (
 	"testing"
 
-	"github.com/alexfalkowski/go-service/v3/database/sql/config"
-	"github.com/alexfalkowski/go-service/v3/database/sql/driver"
-	"github.com/alexfalkowski/go-service/v3/database/sql/pg"
-	"github.com/alexfalkowski/go-service/v3/internal/test"
-	"github.com/alexfalkowski/go-service/v3/io"
-	"github.com/alexfalkowski/go-service/v3/time"
+	"github.com/alexfalkowski/go-service/v4/database/sql/config"
+	"github.com/alexfalkowski/go-service/v4/database/sql/driver"
+	"github.com/alexfalkowski/go-service/v4/database/sql/pg"
+	"github.com/alexfalkowski/go-service/v4/internal/test"
+	"github.com/alexfalkowski/go-service/v4/io"
+	"github.com/alexfalkowski/go-service/v4/time"
 	"github.com/alexfalkowski/go-signal/v2/signaltest"
 	"github.com/stretchr/testify/require"
 )

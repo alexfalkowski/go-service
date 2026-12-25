@@ -3,9 +3,9 @@ package stream
 import (
 	"mime"
 
-	"github.com/alexfalkowski/go-service/v3/encoding/stream"
-	"github.com/alexfalkowski/go-service/v3/net/http"
-	"github.com/alexfalkowski/go-service/v3/net/http/media"
+	"github.com/alexfalkowski/go-service/v4/encoding/stream"
+	"github.com/alexfalkowski/go-service/v4/net/http"
+	"github.com/alexfalkowski/go-service/v4/net/http/media"
 )
 
 var (

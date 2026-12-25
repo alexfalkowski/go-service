@@ -1,28 +1,19 @@
 package token
 
 import (
-	"github.com/alexfalkowski/go-service/v3/context"
-	"github.com/alexfalkowski/go-service/v3/net/grpc"
-	"github.com/alexfalkowski/go-service/v3/net/grpc/codes"
-	"github.com/alexfalkowski/go-service/v3/net/grpc/meta"
-	"github.com/alexfalkowski/go-service/v3/net/grpc/method"
-	"github.com/alexfalkowski/go-service/v3/net/grpc/status"
-	"github.com/alexfalkowski/go-service/v3/net/header"
-	"github.com/alexfalkowski/go-service/v3/strings"
-	"github.com/alexfalkowski/go-service/v3/token"
-	"github.com/alexfalkowski/go-service/v3/token/access"
+	"github.com/alexfalkowski/go-service/v4/context"
+	"github.com/alexfalkowski/go-service/v4/net/grpc"
+	"github.com/alexfalkowski/go-service/v4/net/grpc/codes"
+	"github.com/alexfalkowski/go-service/v4/net/grpc/meta"
+	"github.com/alexfalkowski/go-service/v4/net/grpc/method"
+	"github.com/alexfalkowski/go-service/v4/net/grpc/status"
+	"github.com/alexfalkowski/go-service/v4/net/header"
+	"github.com/alexfalkowski/go-service/v4/strings"
+	"github.com/alexfalkowski/go-service/v4/transport/access"
+	"github.com/alexfalkowski/go-service/v4/transport/auth"
+	"github.com/alexfalkowski/go-service/v4/transport/token"
 	middleware "github.com/grpc-ecosystem/go-grpc-middleware/v2"
 )
-
-// NewVerifier returns a [Verifier] backed by token.
-//
-// A nil token disables verification for methods inheriting the transport default.
-func NewVerifier(token *Token) Verifier {
-	if token != nil {
-		return token
-	}
-	return nil
-}
 
 // Verifier is an alias for [token.Verifier].
 //
@@ -31,20 +22,18 @@ func NewVerifier(token *Token) Verifier {
 type Verifier token.Verifier
 
 // VerifierMap associates explicit method token kinds with their configured verifiers.
-type VerifierMap map[token.Kind]Verifier
+type VerifierMap map[auth.Kind]Verifier
 
-// NewServer constructs gRPC server token interceptors. The default verifier
-// handles [token.Inherit]. Explicit kinds require an entry in verifiers.
-func NewServer(policy *method.Policy, defaultVerifier Verifier, verifiers VerifierMap, controller access.Controller) *Server {
-	return &Server{policy: policy, defaultVerifier: defaultVerifier, verifiers: verifiers, controller: controller}
+// NewServer constructs interceptors for explicitly protected services and methods.
+func NewServer(policy *method.Policy, verifiers VerifierMap, controller access.Controller) *Server {
+	return &Server{policy: policy, verifiers: verifiers, controller: controller}
 }
 
 // Server provides gRPC server interceptors for token verification and access control.
 type Server struct {
-	controller      access.Controller
-	defaultVerifier Verifier
-	policy          *method.Policy
-	verifiers       VerifierMap
+	controller access.Controller
+	policy     *method.Policy
+	verifiers  VerifierMap
 }
 
 // UnaryInterceptor verifies the selected bearer and stores its subject in the request context.
@@ -98,16 +87,13 @@ func (s *Server) StreamAccessInterceptor() grpc.StreamServerInterceptor {
 
 func (s *Server) verify(ctx context.Context, fullMethod string) (context.Context, error) {
 	kind := s.policy.AuthKind(fullMethod)
-	if kind == token.None || (kind == token.Inherit && (s.defaultVerifier == nil || s.policy.IsOperation(fullMethod))) {
+	if kind == auth.None {
 		return ctx, nil
 	}
 
-	verifier := s.defaultVerifier
-	if kind.IsTokenRequired() {
-		verifier = s.verifiers[kind]
-		if verifier == nil {
-			return nil, status.SafeError(codes.Unauthenticated, header.ErrInvalidAuthorization)
-		}
+	verifier := s.verifiers[kind]
+	if verifier == nil {
+		return nil, status.SafeError(codes.Unauthenticated, header.ErrInvalidAuthorization)
 	}
 
 	auth := meta.Authorization(ctx).Value()
@@ -119,8 +105,7 @@ func (s *Server) verify(ctx context.Context, fullMethod string) (context.Context
 }
 
 func (s *Server) checkAccess(ctx context.Context, fullMethod string) error {
-	kind := s.policy.AuthKind(fullMethod)
-	if kind == token.None || (kind == token.Inherit && (s.controller == nil || s.policy.IsOperation(fullMethod))) {
+	if s.policy.IsUnauthenticated(fullMethod) {
 		return nil
 	}
 	if s.controller == nil {

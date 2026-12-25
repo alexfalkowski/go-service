@@ -8,7 +8,7 @@
 // when they are read or before new values are saved.
 //
 // If the configured kind is unknown, [NewDriver] returns
-// [github.com/alexfalkowski/go-service/v3/cache/driver/errors.ErrNotFound].
+// [github.com/alexfalkowski/go-service/v4/cache/driver/errors.ErrNotFound].
 //
 // # Flush behavior
 //
@@ -19,7 +19,7 @@
 //
 // # Errors
 //
-// Package [github.com/alexfalkowski/go-service/v3/cache/driver/errors] provides
+// Package [github.com/alexfalkowski/go-service/v4/cache/driver/errors] provides
 // shared sentinel errors and helper functions to classify backend-specific miss
 // conditions in a backend-agnostic way.
 package driver

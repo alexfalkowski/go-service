@@ -3,12 +3,12 @@ package http
 import (
 	"net/http"
 
-	"github.com/alexfalkowski/go-service/v3/context"
-	"github.com/alexfalkowski/go-service/v3/io"
-	"github.com/alexfalkowski/go-service/v3/net/http/telemetry"
-	"github.com/alexfalkowski/go-service/v3/telemetry/metrics"
-	"github.com/alexfalkowski/go-service/v3/telemetry/tracer"
-	"github.com/alexfalkowski/go-service/v3/time"
+	"github.com/alexfalkowski/go-service/v4/context"
+	"github.com/alexfalkowski/go-service/v4/io"
+	"github.com/alexfalkowski/go-service/v4/net/http/telemetry"
+	"github.com/alexfalkowski/go-service/v4/telemetry/metrics"
+	"github.com/alexfalkowski/go-service/v4/telemetry/tracer"
+	"github.com/alexfalkowski/go-service/v4/time"
 	"github.com/urfave/negroni/v3"
 )
 

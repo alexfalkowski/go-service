@@ -3,13 +3,13 @@ package hooks
 import (
 	"strconv"
 
-	"github.com/alexfalkowski/go-service/v3/hooks"
-	"github.com/alexfalkowski/go-service/v3/id"
-	"github.com/alexfalkowski/go-service/v3/net/http"
-	"github.com/alexfalkowski/go-service/v3/net/http/body"
-	"github.com/alexfalkowski/go-service/v3/net/http/status"
-	"github.com/alexfalkowski/go-service/v3/strings"
-	"github.com/alexfalkowski/go-service/v3/time"
+	"github.com/alexfalkowski/go-service/v4/id"
+	"github.com/alexfalkowski/go-service/v4/net/http"
+	"github.com/alexfalkowski/go-service/v4/net/http/body"
+	"github.com/alexfalkowski/go-service/v4/net/http/status"
+	"github.com/alexfalkowski/go-service/v4/strings"
+	"github.com/alexfalkowski/go-service/v4/time"
+	"github.com/alexfalkowski/go-service/v4/transport/hooks"
 	webhooks "github.com/standard-webhooks/standard-webhooks/libraries/go"
 )
 
@@ -121,7 +121,7 @@ func (h *Webhook) Sign(req *http.Request) error {
 //
 // Security note:
 // This method intentionally does not add a second local size cap. Supported inbound use goes through
-// [github.com/alexfalkowski/go-service/v3/transport/http.NewServer], whose body middleware enforces Config.MaxReceiveSize before mux handlers and
+// [github.com/alexfalkowski/go-service/v4/transport/http.NewServer], whose body middleware enforces Config.MaxReceiveSize before mux handlers and
 // webhook verification run. Callers that bypass the transport server are responsible for applying the same
 // request-level cap before invoking Verify.
 //

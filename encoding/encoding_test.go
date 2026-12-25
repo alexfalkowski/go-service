@@ -3,9 +3,9 @@ package encoding_test
 import (
 	"testing"
 
-	"github.com/alexfalkowski/go-service/v3/encoding"
-	"github.com/alexfalkowski/go-service/v3/encoding/json"
-	"github.com/alexfalkowski/go-service/v3/internal/test"
+	"github.com/alexfalkowski/go-service/v4/encoding"
+	"github.com/alexfalkowski/go-service/v4/encoding/json"
+	"github.com/alexfalkowski/go-service/v4/internal/test"
 	"github.com/alexfalkowski/go-signal/v2"
 	"github.com/stretchr/testify/require"
 )

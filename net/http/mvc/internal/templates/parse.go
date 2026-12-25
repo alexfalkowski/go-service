@@ -3,8 +3,8 @@ package templates
 import (
 	"html/template"
 
-	"github.com/alexfalkowski/go-service/v3/bytes"
-	"github.com/alexfalkowski/go-service/v3/io"
+	"github.com/alexfalkowski/go-service/v4/bytes"
+	"github.com/alexfalkowski/go-service/v4/io"
 )
 
 // Parse loads the layout, shared files, and view in that order.

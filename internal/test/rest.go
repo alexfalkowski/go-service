@@ -3,11 +3,11 @@ package test
 import (
 	"cmp"
 
-	"github.com/alexfalkowski/go-service/v3/context"
-	v1 "github.com/alexfalkowski/go-service/v3/internal/test/greet/v1"
-	"github.com/alexfalkowski/go-service/v3/net/http"
-	"github.com/alexfalkowski/go-service/v3/net/http/content/unary"
-	"github.com/alexfalkowski/go-service/v3/net/http/meta"
+	"github.com/alexfalkowski/go-service/v4/context"
+	v1 "github.com/alexfalkowski/go-service/v4/internal/test/greet/v1"
+	"github.com/alexfalkowski/go-service/v4/net/http"
+	"github.com/alexfalkowski/go-service/v4/net/http/content/unary"
+	"github.com/alexfalkowski/go-service/v4/net/http/meta"
 )
 
 // RegisterHandlers registers DELETE and GET REST handlers for the service-prefixed path.

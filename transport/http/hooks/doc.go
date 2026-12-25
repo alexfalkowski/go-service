@@ -1,6 +1,6 @@
 // Package hooks signs and verifies HTTP requests using Standard Webhooks.
 //
-// Configure hooks.secrets and select the signing key with hooks.key. Receivers accept signatures from any configured secret.
+// Configure transport.hooks.secrets and select the signing key with transport.hooks.key. Receivers accept signatures from any configured secret.
 // CloudEvents receive routes require webhook verification. Without a configured webhook, the generic HTTP signing and verification helpers pass requests through unchanged.
 //
 // The helpers buffer request bodies so handlers can still read them after verification.

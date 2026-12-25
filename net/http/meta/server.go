@@ -1,17 +1,17 @@
 package meta
 
 import (
-	"github.com/alexfalkowski/go-service/v3/context"
-	"github.com/alexfalkowski/go-service/v3/env"
-	"github.com/alexfalkowski/go-service/v3/id"
-	"github.com/alexfalkowski/go-service/v3/meta"
-	"github.com/alexfalkowski/go-service/v3/net"
-	"github.com/alexfalkowski/go-service/v3/net/header"
-	"github.com/alexfalkowski/go-service/v3/net/http"
-	"github.com/alexfalkowski/go-service/v3/net/http/status"
-	"github.com/alexfalkowski/go-service/v3/slices"
-	"github.com/alexfalkowski/go-service/v3/strings"
-	"github.com/alexfalkowski/go-service/v3/telemetry/attributes"
+	"github.com/alexfalkowski/go-service/v4/context"
+	"github.com/alexfalkowski/go-service/v4/env"
+	"github.com/alexfalkowski/go-service/v4/id"
+	"github.com/alexfalkowski/go-service/v4/meta"
+	"github.com/alexfalkowski/go-service/v4/net"
+	"github.com/alexfalkowski/go-service/v4/net/header"
+	"github.com/alexfalkowski/go-service/v4/net/http"
+	"github.com/alexfalkowski/go-service/v4/net/http/status"
+	"github.com/alexfalkowski/go-service/v4/slices"
+	"github.com/alexfalkowski/go-service/v4/strings"
+	"github.com/alexfalkowski/go-service/v4/telemetry/attributes"
 )
 
 // NewHandler constructs server-side metadata middleware for HTTP requests.
@@ -19,7 +19,7 @@ import (
 // The returned handler extracts request metadata into the request context and sets standard response headers.
 // It is designed to be used early in the server middleware chain so downstream middleware and handlers can
 // rely on a populated context (for example, logging, auth, rate limiting, and tracing). When mux is non-nil,
-// the handler uses it to resolve the matched route pattern before downstream middleware runs.
+// the handler replaces any outer mux's pattern with the supplied mux's match, clearing it on a miss.
 func NewHandler(userAgent env.UserAgent, version env.Version, generator id.Generator, mux *http.ServeMux, limit meta.Limit) *Handler {
 	return &Handler{userAgent: userAgent, serviceVersion: version.String(), generator: generator, mux: mux, limit: limit}
 }
@@ -135,15 +135,12 @@ func serverRequestID(ctx context.Context, generator id.Generator, req *http.Requ
 }
 
 func serverServiceMethod(mux *http.ServeMux, req *http.Request) meta.Value {
-	if !strings.IsEmpty(req.Pattern) {
-		return meta.Ignored(req.Pattern)
+	if mux != nil {
+		_, req.Pattern = mux.Handler(req)
 	}
 
-	if mux != nil {
-		if _, pattern := mux.Handler(req); !strings.IsEmpty(pattern) {
-			req.Pattern = pattern
-			return meta.Ignored(pattern)
-		}
+	if !strings.IsEmpty(req.Pattern) {
+		return meta.Ignored(req.Pattern)
 	}
 
 	return meta.Ignored(req.URL.Path)

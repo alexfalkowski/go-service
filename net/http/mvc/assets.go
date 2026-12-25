@@ -5,13 +5,13 @@ import (
 	"html/template"
 	"path"
 
-	"github.com/alexfalkowski/go-service/v3/bytes"
-	"github.com/alexfalkowski/go-service/v3/io"
-	"github.com/alexfalkowski/go-service/v3/net/http"
-	"github.com/alexfalkowski/go-service/v3/net/http/mvc/internal/assets"
-	"github.com/alexfalkowski/go-service/v3/net/http/mvc/internal/static"
-	"github.com/alexfalkowski/go-service/v3/net/url"
-	"github.com/alexfalkowski/go-service/v3/strings"
+	"github.com/alexfalkowski/go-service/v4/bytes"
+	"github.com/alexfalkowski/go-service/v4/io"
+	"github.com/alexfalkowski/go-service/v4/net/http"
+	"github.com/alexfalkowski/go-service/v4/net/http/mvc/internal/assets"
+	"github.com/alexfalkowski/go-service/v4/net/http/mvc/internal/static"
+	"github.com/alexfalkowski/go-service/v4/net/url"
+	"github.com/alexfalkowski/go-service/v4/strings"
 )
 
 // Asset describes one static asset. Set exactly one of File, Manifest, or EntryPoint.
@@ -37,7 +37,7 @@ type Asset struct {
 
 // NewAssets loads the declared assets from fsys and fingerprints their final bytes with SHA-256.
 // Provide the result through [ServerParams.Assets] to mount the routes at startup.
-// Asset routes follow the transport's configured authentication and access policy by default.
+// Asset routes are public unless [WithStaticAuth] requires a credential.
 // Pass [StaticOption] values to configure authentication and caching for all routes in the declaration.
 // Prefix is a clean absolute URL path such as /assets. Prefix and asset names use literal URL paths
 // that require no escaping. The constructor returns an error on duplicate names, invalid paths,

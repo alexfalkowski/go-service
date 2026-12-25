@@ -1,10 +1,10 @@
 package http
 
 import (
-	"github.com/alexfalkowski/go-service/v3/config/server"
-	"github.com/alexfalkowski/go-service/v3/net/http/content/stream"
-	netserver "github.com/alexfalkowski/go-service/v3/net/server"
-	"github.com/alexfalkowski/go-service/v3/time"
+	"github.com/alexfalkowski/go-service/v4/config/server"
+	"github.com/alexfalkowski/go-service/v4/net/http/content/stream"
+	netserver "github.com/alexfalkowski/go-service/v4/net/server"
+	"github.com/alexfalkowski/go-service/v4/time"
 )
 
 // Config configures the HTTP transport stack.
@@ -24,9 +24,8 @@ import (
 //
 // The struct tags are compatible with the repository's config decoder (YAML/JSON/TOML).
 type Config struct {
-	// HTTP registers every configured token kind, so even a non-default opaque
-	// verifier requires a registry. An explicit empty list denies all tokens.
-	server.Config `yaml:",inline" json:",inline" toml:",inline" validate:"excluded_if=Token.Opaque.Tokens nil"`
+	// Config supplies common listener and authentication settings.
+	server.Config `yaml:",inline" json:",inline" toml:",inline"`
 
 	// Timeout bounds non-streaming request execution.
 	//

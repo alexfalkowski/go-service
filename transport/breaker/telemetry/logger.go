@@ -1,6 +1,6 @@
 package telemetry
 
-import "github.com/alexfalkowski/go-service/v3/internal/telemetry/operation"
+import "github.com/alexfalkowski/go-service/v4/internal/telemetry/operation"
 
 type logObserver struct {
 	event *operation.Event

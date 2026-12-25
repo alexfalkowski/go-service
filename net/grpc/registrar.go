@@ -1,6 +1,6 @@
 package grpc
 
-import "github.com/alexfalkowski/go-service/v3/token"
+import "github.com/alexfalkowski/go-service/v4/transport/auth"
 
 // NewRegistrar constructs a gRPC registrar that can attach method policy while registering services.
 func NewRegistrar(registrar ServiceRegistrar, policy *MethodPolicy) *Registrar {
@@ -31,11 +31,11 @@ func (r *Registrar) RegisterOperationService(desc *ServiceDesc, impl any) {
 	r.RegisterService(desc, impl)
 }
 
-// RegisterUnauthenticatedService registers desc with [token.None] as the service default.
+// RegisterUnauthenticatedService registers desc with [auth.None] as the service default.
 //
 // Individual method settings take precedence. Other methods bypass token verification and access control while retaining
 // normal metadata extraction, logging, and limiting.
 func (r *Registrar) RegisterUnauthenticatedService(desc *ServiceDesc, impl any) {
-	r.policy.SetServiceAuth(desc, token.None)
+	r.policy.SetServiceAuth(desc, auth.None)
 	r.RegisterService(desc, impl)
 }

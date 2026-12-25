@@ -1,17 +1,17 @@
 package grpc
 
 import (
-	tls "github.com/alexfalkowski/go-service/v3/crypto/tls/config"
-	"github.com/alexfalkowski/go-service/v3/env"
-	"github.com/alexfalkowski/go-service/v3/id"
-	"github.com/alexfalkowski/go-service/v3/id/uuid"
-	"github.com/alexfalkowski/go-service/v3/net/grpc"
-	"github.com/alexfalkowski/go-service/v3/time"
-	"github.com/alexfalkowski/go-service/v3/transport/grpc/breaker"
-	"github.com/alexfalkowski/go-service/v3/transport/grpc/limiter"
-	"github.com/alexfalkowski/go-service/v3/transport/grpc/retry"
-	"github.com/alexfalkowski/go-service/v3/transport/grpc/telemetry/logger"
-	"github.com/alexfalkowski/go-service/v3/transport/grpc/token"
+	tls "github.com/alexfalkowski/go-service/v4/crypto/tls/config"
+	"github.com/alexfalkowski/go-service/v4/env"
+	"github.com/alexfalkowski/go-service/v4/id"
+	"github.com/alexfalkowski/go-service/v4/id/uuid"
+	"github.com/alexfalkowski/go-service/v4/net/grpc"
+	"github.com/alexfalkowski/go-service/v4/time"
+	"github.com/alexfalkowski/go-service/v4/transport/grpc/breaker"
+	"github.com/alexfalkowski/go-service/v4/transport/grpc/limiter"
+	"github.com/alexfalkowski/go-service/v4/transport/grpc/retry"
+	"github.com/alexfalkowski/go-service/v4/transport/grpc/telemetry/logger"
+	"github.com/alexfalkowski/go-service/v4/transport/grpc/token"
 )
 
 // ClientOption configures gRPC client construction.
@@ -198,7 +198,7 @@ func WithClientLogger(logger *logger.Logger) ClientOption {
 //
 // The value is used in two places:
 //   - as the gRPC dial user agent ([grpc.WithUserAgent])
-//   - for metadata propagation via the [github.com/alexfalkowski/go-service/v3/net/grpc/meta] interceptors
+//   - for metadata propagation via the [github.com/alexfalkowski/go-service/v4/net/grpc/meta] interceptors
 func WithClientUserAgent(userAgent env.UserAgent) ClientOption {
 	return clientOptionFunc(func(o *clientOptions) {
 		o.userAgent = userAgent

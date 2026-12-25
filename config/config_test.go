@@ -3,17 +3,17 @@ package config_test
 import (
 	"testing"
 
-	"github.com/alexfalkowski/go-service/v3/bytes"
-	"github.com/alexfalkowski/go-service/v3/config"
-	"github.com/alexfalkowski/go-service/v3/config/options"
-	"github.com/alexfalkowski/go-service/v3/encoding/base64"
-	"github.com/alexfalkowski/go-service/v3/flag"
-	"github.com/alexfalkowski/go-service/v3/internal/test"
-	"github.com/alexfalkowski/go-service/v3/os"
-	"github.com/alexfalkowski/go-service/v3/strings"
-	"github.com/alexfalkowski/go-service/v3/time"
-	"github.com/alexfalkowski/go-service/v3/token/opaque"
-	"github.com/alexfalkowski/go-service/v3/transport/limiter"
+	"github.com/alexfalkowski/go-service/v4/bytes"
+	"github.com/alexfalkowski/go-service/v4/config"
+	"github.com/alexfalkowski/go-service/v4/config/options"
+	"github.com/alexfalkowski/go-service/v4/encoding/base64"
+	"github.com/alexfalkowski/go-service/v4/flag"
+	"github.com/alexfalkowski/go-service/v4/internal/test"
+	"github.com/alexfalkowski/go-service/v4/os"
+	"github.com/alexfalkowski/go-service/v4/strings"
+	"github.com/alexfalkowski/go-service/v4/time"
+	"github.com/alexfalkowski/go-service/v4/transport/limiter"
+	"github.com/alexfalkowski/go-service/v4/transport/token/opaque"
 	"github.com/stretchr/testify/require"
 )
 
@@ -122,6 +122,9 @@ func TestConfigEnablesTransportsWithTimeoutOnly(t *testing.T) {
 
 	cfg, err := config.NewConfig[config.Config](decoder, test.Validator)
 	require.NoError(t, err)
+
+	require.Nil(t, cfg.Transport.Debug, "HTTP and gRPC settings alone leave debug disabled")
+	require.Nil(t, cfg.Transport.Hooks, "HTTP and gRPC settings alone leave webhooks disabled")
 
 	t.Run("http", func(t *testing.T) {
 		httpConfig := cfg.Transport.HTTP
@@ -341,25 +344,17 @@ func TestNewConfigSupportsNonComparableConfig(t *testing.T) {
 func verifyConfig(t *testing.T, cfg *config.Config) {
 	t.Helper()
 
-	verifyDebugConfig(t, cfg)
 	verifyCacheConfig(t, cfg)
 	verifyCryptoConfig(t, cfg)
 	verifyFeatureConfig(t, cfg)
 	verifyIDConfig(t, cfg)
-	verifyHooksConfig(t, cfg)
 	verifySQLConfig(t, cfg)
 	verifyTelemetryConfig(t, cfg)
 	verifyTimeConfig(t, cfg)
+	verifyDebugConfig(t, cfg)
 	verifyGRPCConfig(t, cfg)
+	verifyHooksConfig(t, cfg)
 	verifyHTTPConfig(t, cfg)
-}
-
-func verifyDebugConfig(t *testing.T, cfg *config.Config) {
-	t.Helper()
-
-	require.True(t, cfg.Debug.IsEnabled())
-	require.Equal(t, "tcp://localhost:6060", cfg.Debug.Address)
-	require.False(t, cfg.Debug.TLS.IsEnabled())
 }
 
 func verifyCacheConfig(t *testing.T, cfg *config.Config) {
@@ -394,7 +389,6 @@ func verifyFeatureConfig(t *testing.T, cfg *config.Config) {
 	require.Equal(t, "development", cfg.Environment.String())
 	require.True(t, cfg.Feature.IsEnabled())
 	require.Equal(t, "localhost:9000", cfg.Feature.Endpoint)
-	require.Equal(t, "opaque", cfg.Feature.Token.Kind)
 	require.Equal(t, "env:FEATURE_TOKEN", cfg.Feature.Token.Opaque.Bearer)
 	require.Equal(t, 10*time.Second, cfg.Feature.Timeout)
 	require.Equal(t, uint32(2), cfg.Feature.Breaker.MaxRequests)
@@ -413,16 +407,6 @@ func verifyIDConfig(t *testing.T, cfg *config.Config) {
 	t.Helper()
 
 	require.Equal(t, "uuid", cfg.ID.Kind)
-}
-
-func verifyHooksConfig(t *testing.T, cfg *config.Config) {
-	t.Helper()
-
-	require.Equal(t, "current", cfg.Hooks.Key)
-	current := cfg.Hooks.Secrets.Get("current")
-	require.Equal(t, "file:../test/secrets/hooks", current)
-	previous := cfg.Hooks.Secrets.Get("previous")
-	require.Equal(t, "file:../test/secrets/hooks_previous", previous)
 }
 
 func verifySQLConfig(t *testing.T, cfg *config.Config) {
@@ -476,13 +460,20 @@ func verifyTimeConfig(t *testing.T, cfg *config.Config) {
 	require.Equal(t, "time.cloudflare.com", cfg.Time.Endpoint)
 }
 
+func verifyDebugConfig(t *testing.T, cfg *config.Config) {
+	t.Helper()
+
+	require.True(t, cfg.Transport.Debug.IsEnabled())
+	require.Equal(t, "tcp://localhost:6060", cfg.Transport.Debug.Address)
+	require.False(t, cfg.Transport.Debug.TLS.IsEnabled())
+}
+
 func verifyGRPCConfig(t *testing.T, cfg *config.Config) {
 	t.Helper()
 
 	require.Equal(t, "file:../test/configs/rbac.conf", cfg.Transport.Access.Model)
 	require.Equal(t, "file:../test/configs/rbac.csv", cfg.Transport.Access.Policy)
 	require.True(t, cfg.Transport.GRPC.Token.IsEnabled())
-	require.Equal(t, "jwt", cfg.Transport.GRPC.Token.Kind)
 	require.Equal(t, time.Hour, cfg.Transport.GRPC.Token.JWT.Expiration)
 	require.Equal(t, "iss", cfg.Transport.GRPC.Token.JWT.Issuer)
 	require.Equal(t, "1234567890", cfg.Transport.GRPC.Token.JWT.Key)
@@ -520,11 +511,20 @@ func verifyGRPCConfig(t *testing.T, cfg *config.Config) {
 	require.False(t, cfg.Transport.GRPC.TLS.IsEnabled())
 }
 
+func verifyHooksConfig(t *testing.T, cfg *config.Config) {
+	t.Helper()
+
+	require.Equal(t, "current", cfg.Transport.Hooks.Key)
+	current := cfg.Transport.Hooks.Secrets.Get("current")
+	require.Equal(t, "file:../test/secrets/hooks", current)
+	previous := cfg.Transport.Hooks.Secrets.Get("previous")
+	require.Equal(t, "file:../test/secrets/hooks_previous", previous)
+}
+
 func verifyHTTPConfig(t *testing.T, cfg *config.Config) {
 	t.Helper()
 
 	require.True(t, cfg.Transport.HTTP.Token.IsEnabled())
-	require.Equal(t, "jwt", cfg.Transport.HTTP.Token.Kind)
 	require.Equal(t, time.Hour, cfg.Transport.HTTP.Token.JWT.Expiration)
 	require.Equal(t, "iss", cfg.Transport.HTTP.Token.JWT.Issuer)
 	require.Equal(t, "1234567890", cfg.Transport.HTTP.Token.JWT.Key)

@@ -1,7 +1,7 @@
 package nanoid
 
 import (
-	"github.com/alexfalkowski/go-service/v3/runtime"
+	"github.com/alexfalkowski/go-service/v4/runtime"
 	nanoid "github.com/matoous/go-nanoid"
 )
 

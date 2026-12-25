@@ -4,11 +4,11 @@ import (
 	"database/sql"
 	"fmt"
 
-	"github.com/alexfalkowski/go-service/v3/database/sql/telemetry"
-	"github.com/alexfalkowski/go-service/v3/runtime"
-	"github.com/alexfalkowski/go-service/v3/telemetry/logger"
-	"github.com/alexfalkowski/go-service/v3/telemetry/metrics"
-	"github.com/alexfalkowski/go-service/v3/telemetry/tracer"
+	"github.com/alexfalkowski/go-service/v4/database/sql/telemetry"
+	"github.com/alexfalkowski/go-service/v4/runtime"
+	"github.com/alexfalkowski/go-service/v4/telemetry/logger"
+	"github.com/alexfalkowski/go-service/v4/telemetry/metrics"
+	"github.com/alexfalkowski/go-service/v4/telemetry/tracer"
 )
 
 // Register registers a [database/sql] driver under name.

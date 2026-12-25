@@ -2,9 +2,9 @@
 package ttlcache
 
 import (
-	"github.com/alexfalkowski/go-service/v3/cache/driver/errors"
-	"github.com/alexfalkowski/go-service/v3/context"
-	"github.com/alexfalkowski/go-service/v3/time"
+	"github.com/alexfalkowski/go-service/v4/cache/driver/errors"
+	"github.com/alexfalkowski/go-service/v4/context"
+	"github.com/alexfalkowski/go-service/v4/time"
 	"github.com/jellydator/ttlcache/v3"
 )
 

@@ -4,14 +4,15 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/alexfalkowski/go-service/v3/context"
-	"github.com/alexfalkowski/go-service/v3/internal/test"
-	"github.com/alexfalkowski/go-service/v3/net/http"
-	"github.com/alexfalkowski/go-service/v3/net/http/media"
-	"github.com/alexfalkowski/go-service/v3/net/http/meta"
-	"github.com/alexfalkowski/go-service/v3/net/http/mvc"
-	"github.com/alexfalkowski/go-service/v3/net/http/status"
-	"github.com/alexfalkowski/go-service/v3/transport/limiter"
+	"github.com/alexfalkowski/go-service/v4/context"
+	"github.com/alexfalkowski/go-service/v4/internal/test"
+	"github.com/alexfalkowski/go-service/v4/net/http"
+	"github.com/alexfalkowski/go-service/v4/net/http/media"
+	"github.com/alexfalkowski/go-service/v4/net/http/meta"
+	"github.com/alexfalkowski/go-service/v4/net/http/mvc"
+	"github.com/alexfalkowski/go-service/v4/net/http/status"
+	"github.com/alexfalkowski/go-service/v4/transport/auth"
+	"github.com/alexfalkowski/go-service/v4/transport/limiter"
 	"github.com/stretchr/testify/require"
 )
 
@@ -108,12 +109,12 @@ func TestServerLimiterSeparatesRouteMisses(t *testing.T) {
 			cfg := test.NewLimiterConfig(kind, "1m", 1)
 			cfg.Paths = map[string]limiter.PathConfig{"/api/reports": {Tokens: new(uint64(2))}}
 			world := test.NewWorld(t, test.WithWorldHTTP(), test.WithWorldServerLimiter(cfg),
-				test.WithWorldToken(nil, test.NewVerifier("test")),
+				test.WithWorldToken(auth.JWT, nil, test.NewVerifier("test")),
 				test.WithWorldAccessPolicy(t, "p, test, http:/api/reports, invoke\np, test, http:/api/users, invoke"))
 			for _, path := range []string{"/api/reports", "/api/users"} {
 				world.HandleRoute(path, http.HandlerFunc(func(res http.ResponseWriter, _ *http.Request) {
 					res.WriteHeader(http.StatusNoContent)
-				}))
+				}), http.WithRouteAuth(auth.JWT))
 			}
 			world.Start()
 
@@ -312,14 +313,15 @@ func TestClientLimiterRootPath(t *testing.T) {
 }
 
 func TestServerLimiterUsesVerifiedUserID(t *testing.T) {
-	world := test.NewStartedWorld(t,
+	world := test.NewWorld(t,
 		test.WithWorldTelemetry("otlp"),
 		test.WithWorldServerLimiter(test.NewLimiterConfig("user-id", "1s", 0)),
-		test.WithWorldToken(&test.SequenceGenerator{}, test.AcceptingVerifier{}),
+		test.WithWorldToken(auth.JWT, &test.SequenceGenerator{}, test.AcceptingVerifier{}),
 		test.WithWorldAccessPolicy(t, "p, test, http:GET /hello, invoke"),
 		test.WithWorldHTTP(),
-		test.WithWorldHello(),
 	)
+	world.HandleHello(http.WithRouteAuth(auth.JWT))
+	world.Start()
 
 	url := world.PathServerURL("http", "hello")
 

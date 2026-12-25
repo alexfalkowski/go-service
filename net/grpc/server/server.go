@@ -1,13 +1,13 @@
 package server
 
 import (
-	"github.com/alexfalkowski/go-service/v3/context"
-	"github.com/alexfalkowski/go-service/v3/net"
-	"github.com/alexfalkowski/go-service/v3/net/grpc"
-	"github.com/alexfalkowski/go-service/v3/net/grpc/config"
-	"github.com/alexfalkowski/go-service/v3/net/grpc/errors"
-	"github.com/alexfalkowski/go-service/v3/net/server"
-	"github.com/alexfalkowski/go-service/v3/telemetry/logger"
+	"github.com/alexfalkowski/go-service/v4/context"
+	"github.com/alexfalkowski/go-service/v4/net"
+	"github.com/alexfalkowski/go-service/v4/net/grpc"
+	"github.com/alexfalkowski/go-service/v4/net/grpc/config"
+	"github.com/alexfalkowski/go-service/v4/net/grpc/errors"
+	"github.com/alexfalkowski/go-service/v4/net/server"
+	"github.com/alexfalkowski/go-service/v4/telemetry/logger"
 	"github.com/alexfalkowski/go-signal/v2"
 )
 
@@ -76,7 +76,7 @@ type Server struct {
 // Serve starts serving requests on the configured listener.
 //
 // Serve normalizes [grpc.ErrServerStopped] through
-// [github.com/alexfalkowski/go-service/v3/net/grpc/errors.ServerError], so a
+// [github.com/alexfalkowski/go-service/v4/net/grpc/errors.ServerError], so a
 // graceful shutdown that occurs before serving is treated as normal completion.
 // Other errors, including listener failures, are returned unchanged.
 func (s *Server) Serve() error {

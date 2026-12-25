@@ -5,13 +5,13 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/alexfalkowski/go-service/v3/env"
-	"github.com/alexfalkowski/go-service/v3/internal/test"
-	"github.com/alexfalkowski/go-service/v3/meta"
-	"github.com/alexfalkowski/go-service/v3/net/http"
-	httpmeta "github.com/alexfalkowski/go-service/v3/net/http/meta"
-	"github.com/alexfalkowski/go-service/v3/strings"
-	"github.com/alexfalkowski/go-service/v3/telemetry/tracer"
+	"github.com/alexfalkowski/go-service/v4/env"
+	"github.com/alexfalkowski/go-service/v4/internal/test"
+	"github.com/alexfalkowski/go-service/v4/meta"
+	"github.com/alexfalkowski/go-service/v4/net/http"
+	httpmeta "github.com/alexfalkowski/go-service/v4/net/http/meta"
+	"github.com/alexfalkowski/go-service/v4/strings"
+	"github.com/alexfalkowski/go-service/v4/telemetry/tracer"
 	"github.com/stretchr/testify/require"
 )
 
@@ -283,17 +283,42 @@ func TestHandlerStoresServiceMethodFromPattern(t *testing.T) {
 	mux := http.NewServeMux()
 	router := http.NewRouter(mux, http.NewRoutePolicy())
 	router.HandleRoute("GET /users/{id}", http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
-	handler := httpmeta.NewHandler(env.UserAgent("agent"), env.Version("v1"), test.StaticIDGenerator("request-id"), mux, 1024)
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "/users/123", http.NoBody)
-	require.NoError(t, err)
-	res := httptest.NewRecorder()
 
-	handler.ServeHTTP(res, req, func(_ http.ResponseWriter, req *http.Request) {
-		require.Equal(t, meta.Ignored("http"), meta.Transport(req.Context()))
-		require.Equal(t, meta.Ignored("GET /users/{id}"), meta.ServiceMethod(req.Context()))
-		require.Equal(t, "GET /users/{id}", req.Pattern)
-		require.NotContains(t, meta.Strings(req.Context()), meta.ServiceMethodKey)
-	})
+	tests := []struct {
+		mux     *http.ServeMux
+		name    string
+		method  string
+		path    string
+		pattern string
+		service string
+		status  int
+	}{
+		{mux, "matched route", http.MethodGet, "/users/123", "GET /users/{id}", "GET /users/{id}", http.StatusOK},
+		{mux, "unknown path", http.MethodGet, "/users/123/posts", strings.Empty, "/users/123/posts", http.StatusNotFound},
+		{mux, "wrong method", http.MethodPost, "/users/123", strings.Empty, "/users/123", http.StatusMethodNotAllowed},
+		{nil, "no mux supplied", http.MethodGet, "/users/123", "/users/", "/users/", http.StatusOK},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			handler := httpmeta.NewHandler(env.UserAgent("agent"), env.Version("v1"), test.StaticIDGenerator("request-id"), tt.mux, 1024)
+			chain := http.NewChainedHandlers(handler, test.RequestMiddleware(func(req *http.Request) {
+				require.Equal(t, meta.Ignored("http"), meta.Transport(req.Context()))
+				require.Equal(t, meta.Ignored(tt.service), meta.ServiceMethod(req.Context()))
+				require.Equal(t, tt.pattern, req.Pattern)
+				require.Equal(t, strings.IsEmpty(tt.pattern), httpmeta.IsRouteMiss(req.Context()))
+				require.NotContains(t, meta.Strings(req.Context()), meta.ServiceMethodKey)
+			}))
+			chain.UseHandler(mux)
+			outer := http.NewServeMux()
+			outer.Handle("/users/", chain)
+			req := httptest.NewRequestWithContext(t.Context(), tt.method, tt.path, http.NoBody)
+			res := httptest.NewRecorder()
+
+			outer.ServeHTTP(res, req)
+
+			require.Equal(t, tt.status, res.Code)
+		})
+	}
 }
 
 func TestHandlerTrimsForwardedIPAddr(t *testing.T) {

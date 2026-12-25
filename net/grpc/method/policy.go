@@ -1,7 +1,7 @@
 package method
 
 import (
-	"github.com/alexfalkowski/go-service/v3/token"
+	"github.com/alexfalkowski/go-service/v4/transport/auth"
 	"google.golang.org/grpc"
 )
 
@@ -9,8 +9,8 @@ import (
 func NewPolicy() *Policy {
 	return &Policy{
 		operations:  map[string]struct{}{},
-		methodAuth:  map[string]token.Kind{},
-		serviceAuth: map[string]token.Kind{},
+		methodAuth:  map[string]auth.Kind{},
+		serviceAuth: map[string]auth.Kind{},
 	}
 }
 
@@ -20,8 +20,8 @@ func NewPolicy() *Policy {
 // the package documentation for the middleware behavior of each classification.
 type Policy struct {
 	operations  map[string]struct{}
-	methodAuth  map[string]token.Kind
-	serviceAuth map[string]token.Kind
+	methodAuth  map[string]auth.Kind
+	serviceAuth map[string]auth.Kind
 }
 
 // Operation marks name as an operation unless an explicit token kind is required.
@@ -43,14 +43,14 @@ func (p *Policy) OperationService(desc *grpc.ServiceDesc) {
 }
 
 // SetAuth selects authentication for a full method name, overriding [Policy.SetServiceAuth].
-// The last call wins. Use [token.Inherit] to restore the transport policy.
-func (p *Policy) SetAuth(name string, kind token.Kind) {
+// The last call wins. Use [auth.None] to make a method public even on a protected service.
+func (p *Policy) SetAuth(name string, kind auth.Kind) {
 	p.methodAuth[name] = kind
 }
 
 // SetServiceAuth sets the default for every unary and streaming method in desc.
 // The last service setting wins without changing individual method overrides.
-func (p *Policy) SetServiceAuth(desc *grpc.ServiceDesc, kind token.Kind) {
+func (p *Policy) SetServiceAuth(desc *grpc.ServiceDesc, kind auth.Kind) {
 	for _, method := range desc.Methods {
 		p.serviceAuth[fullMethodName(desc.ServiceName, method.MethodName)] = kind
 	}
@@ -59,8 +59,8 @@ func (p *Policy) SetServiceAuth(desc *grpc.ServiceDesc, kind token.Kind) {
 	}
 }
 
-// AuthKind returns the method override, the service setting, or [token.Inherit].
-func (p *Policy) AuthKind(name string) token.Kind {
+// AuthKind returns the method override, the service setting, or [auth.None].
+func (p *Policy) AuthKind(name string) auth.Kind {
 	if kind, ok := p.methodAuth[name]; ok {
 		return kind
 	}
@@ -71,12 +71,12 @@ func (p *Policy) AuthKind(name string) token.Kind {
 // requirement takes precedence regardless of registration order.
 func (p *Policy) IsOperation(name string) bool {
 	_, ok := p.operations[name]
-	return ok && !p.AuthKind(name).IsTokenRequired()
+	return ok && p.IsUnauthenticated(name)
 }
 
-// IsUnauthenticated reports whether name selects [token.None].
+// IsUnauthenticated reports whether name selects [auth.None].
 func (p *Policy) IsUnauthenticated(name string) bool {
-	return p.AuthKind(name) == token.None
+	return p.AuthKind(name) == auth.None
 }
 
 func fullMethodName(service, method string) string {

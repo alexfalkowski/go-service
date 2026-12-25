@@ -2,5 +2,5 @@
 //
 // This package integrates XID generation behind the go-service ID abstraction.
 //
-// Set id.kind to xid and request [github.com/alexfalkowski/go-service/v3/id.Generator] in your constructor. Use [Parse] to decode a stored ID.
+// Set id.kind to xid and request [github.com/alexfalkowski/go-service/v4/id.Generator] in your constructor. Use [Parse] to decode a stored ID.
 package xid

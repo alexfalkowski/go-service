@@ -1,5 +1,6 @@
 environment: production
 id:
   kind: uuid
-debug:
-  address: "tcp://localhost:invalid"
+transport:
+  debug:
+    address: "tcp://localhost:invalid"

@@ -1,8 +1,8 @@
 package grpc
 
 import (
-	"github.com/alexfalkowski/go-service/v3/net/grpc/method"
-	"github.com/alexfalkowski/go-service/v3/transport/grpc/limiter"
+	"github.com/alexfalkowski/go-service/v4/net/grpc/method"
+	"github.com/alexfalkowski/go-service/v4/transport/grpc/limiter"
 	"github.com/alexfalkowski/go-signal/v2"
 )
 

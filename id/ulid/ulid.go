@@ -1,9 +1,9 @@
 package ulid
 
 import (
-	"github.com/alexfalkowski/go-service/v3/crypto/rand"
-	"github.com/alexfalkowski/go-service/v3/runtime"
-	"github.com/alexfalkowski/go-service/v3/time"
+	"github.com/alexfalkowski/go-service/v4/crypto/rand"
+	"github.com/alexfalkowski/go-service/v4/runtime"
+	"github.com/alexfalkowski/go-service/v4/time"
 	"github.com/oklog/ulid"
 )
 

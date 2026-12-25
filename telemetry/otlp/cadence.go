@@ -1,8 +1,8 @@
 package otlp
 
 import (
-	"github.com/alexfalkowski/go-service/v3/errors"
-	"github.com/alexfalkowski/go-service/v3/time"
+	"github.com/alexfalkowski/go-service/v4/errors"
+	"github.com/alexfalkowski/go-service/v4/time"
 )
 
 // ErrInvalidCadence is returned when an OTLP export cadence is neither zero nor

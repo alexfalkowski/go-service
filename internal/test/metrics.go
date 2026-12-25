@@ -3,10 +3,10 @@ package test
 import (
 	"testing"
 
-	"github.com/alexfalkowski/go-service/v3/errors"
-	"github.com/alexfalkowski/go-service/v3/net/http"
-	"github.com/alexfalkowski/go-service/v3/telemetry/metrics"
-	httpmetrics "github.com/alexfalkowski/go-service/v3/transport/http/telemetry/metrics"
+	"github.com/alexfalkowski/go-service/v4/errors"
+	"github.com/alexfalkowski/go-service/v4/net/http"
+	"github.com/alexfalkowski/go-service/v4/telemetry/metrics"
+	httpmetrics "github.com/alexfalkowski/go-service/v4/transport/http/telemetry/metrics"
 	"github.com/alexfalkowski/go-signal/v2"
 	"github.com/alexfalkowski/go-signal/v2/signaltest"
 	"github.com/stretchr/testify/require"

@@ -1,7 +1,7 @@
 package hooks
 
 import (
-	"github.com/alexfalkowski/go-service/v3/hooks"
+	"github.com/alexfalkowski/go-service/v4/transport/hooks"
 	"github.com/alexfalkowski/go-signal/v2"
 )
 

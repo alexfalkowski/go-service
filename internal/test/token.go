@@ -4,23 +4,15 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/alexfalkowski/go-service/v3/bytes"
-	"github.com/alexfalkowski/go-service/v3/config"
-	"github.com/alexfalkowski/go-service/v3/flag"
-	"github.com/alexfalkowski/go-service/v3/strings"
-	"github.com/alexfalkowski/go-service/v3/token"
-	"github.com/alexfalkowski/go-service/v3/token/access"
+	"github.com/alexfalkowski/go-service/v4/bytes"
+	"github.com/alexfalkowski/go-service/v4/config"
+	"github.com/alexfalkowski/go-service/v4/flag"
+	"github.com/alexfalkowski/go-service/v4/strings"
+	"github.com/alexfalkowski/go-service/v4/transport/access"
+	"github.com/alexfalkowski/go-service/v4/transport/auth"
+	"github.com/alexfalkowski/go-service/v4/transport/token"
 	"github.com/stretchr/testify/require"
 )
-
-// RequireTokenKind resolves a fixture's configured token kind or fails the test.
-func RequireTokenKind(tb testing.TB, cfg *token.Config) token.Kind {
-	tb.Helper()
-
-	kind, ok := token.ParseKind(cfg.Kind)
-	require.True(tb, ok, "unknown token kind %q", cfg.Kind)
-	return kind
-}
 
 // NewOpaqueConfig loads the HTTP and gRPC token registries from the shared fixture.
 func NewOpaqueConfig(tb testing.TB) *config.Config {
@@ -48,7 +40,8 @@ p, reporting, grpc:/greet.v1.GreeterService/SayStreamHello, invoke`)
 			c = cfg.Transport.GRPC.Token
 		}
 		o.generator = generator
-		o.verifier = token.NewToken(c, token.Opaque, nil, nil, Name)
+		o.verifierKind = auth.Opaque
+		o.verifier = token.NewToken(c, auth.Opaque, nil, nil, Name)
 		policy.apply(o)
 	})
 }

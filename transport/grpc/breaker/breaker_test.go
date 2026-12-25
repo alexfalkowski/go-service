@@ -3,15 +3,15 @@ package breaker_test
 import (
 	"testing"
 
-	"github.com/alexfalkowski/go-service/v3/context"
-	"github.com/alexfalkowski/go-service/v3/internal/test"
-	"github.com/alexfalkowski/go-service/v3/net/grpc"
-	"github.com/alexfalkowski/go-service/v3/net/grpc/codes"
-	"github.com/alexfalkowski/go-service/v3/net/grpc/status"
-	"github.com/alexfalkowski/go-service/v3/time"
-	transportbreaker "github.com/alexfalkowski/go-service/v3/transport/breaker"
-	"github.com/alexfalkowski/go-service/v3/transport/grpc/breaker"
-	"github.com/alexfalkowski/go-service/v3/transport/grpc/retry"
+	"github.com/alexfalkowski/go-service/v4/context"
+	"github.com/alexfalkowski/go-service/v4/internal/test"
+	"github.com/alexfalkowski/go-service/v4/net/grpc"
+	"github.com/alexfalkowski/go-service/v4/net/grpc/codes"
+	"github.com/alexfalkowski/go-service/v4/net/grpc/status"
+	"github.com/alexfalkowski/go-service/v4/time"
+	transportbreaker "github.com/alexfalkowski/go-service/v4/transport/breaker"
+	"github.com/alexfalkowski/go-service/v4/transport/grpc/breaker"
+	"github.com/alexfalkowski/go-service/v4/transport/grpc/retry"
 	"github.com/stretchr/testify/require"
 )
 

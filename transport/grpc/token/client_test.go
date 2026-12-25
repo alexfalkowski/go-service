@@ -4,10 +4,10 @@ import (
 	"context"
 	"testing"
 
-	"github.com/alexfalkowski/go-service/v3/env"
-	"github.com/alexfalkowski/go-service/v3/net/grpc"
-	"github.com/alexfalkowski/go-service/v3/net/grpc/meta"
-	"github.com/alexfalkowski/go-service/v3/transport/grpc/token"
+	"github.com/alexfalkowski/go-service/v4/env"
+	"github.com/alexfalkowski/go-service/v4/net/grpc"
+	"github.com/alexfalkowski/go-service/v4/net/grpc/meta"
+	"github.com/alexfalkowski/go-service/v4/transport/grpc/token"
 	"github.com/stretchr/testify/require"
 )
 

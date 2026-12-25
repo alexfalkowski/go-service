@@ -3,7 +3,7 @@ package http
 import (
 	"maps"
 
-	"github.com/alexfalkowski/go-service/v3/bytes"
+	"github.com/alexfalkowski/go-service/v4/bytes"
 )
 
 // bufferedWriter holds a mux-generated response until the error handler selects a body.

@@ -3,9 +3,9 @@ package rand_test
 import (
 	"testing"
 
-	"github.com/alexfalkowski/go-service/v3/crypto/rand"
-	"github.com/alexfalkowski/go-service/v3/internal/test"
-	"github.com/alexfalkowski/go-service/v3/io"
+	"github.com/alexfalkowski/go-service/v4/crypto/rand"
+	"github.com/alexfalkowski/go-service/v4/internal/test"
+	"github.com/alexfalkowski/go-service/v4/io"
 	"github.com/stretchr/testify/require"
 )
 

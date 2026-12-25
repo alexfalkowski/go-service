@@ -1,8 +1,8 @@
 package hmac
 
 import (
-	"github.com/alexfalkowski/go-service/v3/crypto/rand"
-	"github.com/alexfalkowski/go-service/v3/errors"
+	"github.com/alexfalkowski/go-service/v4/crypto/rand"
+	"github.com/alexfalkowski/go-service/v4/errors"
 )
 
 // NewGenerator constructs a Generator that produces HMAC secret material.

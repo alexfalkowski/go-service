@@ -4,12 +4,12 @@ import (
 	"net/http"
 	"net/http/httptrace"
 
-	"github.com/alexfalkowski/go-service/v3/context"
-	httptelemetry "github.com/alexfalkowski/go-service/v3/net/http/telemetry"
-	"github.com/alexfalkowski/go-service/v3/telemetry"
-	"github.com/alexfalkowski/go-service/v3/telemetry/metrics"
-	"github.com/alexfalkowski/go-service/v3/telemetry/tracer"
-	"github.com/alexfalkowski/go-service/v3/time"
+	"github.com/alexfalkowski/go-service/v4/context"
+	httptelemetry "github.com/alexfalkowski/go-service/v4/net/http/telemetry"
+	"github.com/alexfalkowski/go-service/v4/telemetry"
+	"github.com/alexfalkowski/go-service/v4/telemetry/metrics"
+	"github.com/alexfalkowski/go-service/v4/telemetry/tracer"
+	"github.com/alexfalkowski/go-service/v4/time"
 )
 
 // ClosingRoundTripper adapts a function to RoundTripper while making request-body ownership explicit.

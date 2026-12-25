@@ -1,6 +1,4 @@
 environment: development
-debug:
-  address: tcp://localhost:6060
 cache:
   kind: redis
   encoder: protobuf
@@ -23,7 +21,6 @@ crypto:
 feature:
   endpoint: localhost:9000
   token:
-    kind: opaque
     opaque:
       bearer: env:FEATURE_TOKEN
   breaker:
@@ -39,11 +36,6 @@ feature:
     attempts: 3
     max_backoff: 5s
   timeout: 10s
-hooks:
-  key: current
-  secrets:
-    current: file:../test/secrets/hooks
-    previous: file:../test/secrets/hooks_previous
 id:
   kind: uuid
 sql:
@@ -105,9 +97,16 @@ time:
   kind: nts
   endpoint: time.cloudflare.com
 transport:
+  debug:
+    address: tcp://localhost:6060
   access:
     model: file:../test/configs/rbac.conf
     policy: file:../test/configs/rbac.csv
+  hooks:
+    key: current
+    secrets:
+      current: file:../test/secrets/hooks
+      previous: file:../test/secrets/hooks_previous
   http:
     address: tcp://localhost:11000
     max_receive_size: 2MB
@@ -126,7 +125,6 @@ transport:
       max_header_bytes: 32KB
     timeout: 10s
     token:
-      kind: "jwt"
       opaque:
         tokens:
           - id: reports
@@ -168,7 +166,6 @@ transport:
       max_send_msg_size: 8MB
     timeout: 10s
     token:
-      kind: "jwt"
       jwt:
         iss: "iss"
         exp: "1h"

@@ -1,15 +1,15 @@
 package client
 
 import (
-	"github.com/alexfalkowski/go-service/v3/config/options"
-	"github.com/alexfalkowski/go-service/v3/crypto/tls"
-	tlsconfig "github.com/alexfalkowski/go-service/v3/crypto/tls/config"
-	"github.com/alexfalkowski/go-service/v3/os"
-	"github.com/alexfalkowski/go-service/v3/time"
-	"github.com/alexfalkowski/go-service/v3/token"
-	"github.com/alexfalkowski/go-service/v3/transport/breaker"
-	"github.com/alexfalkowski/go-service/v3/transport/limiter"
-	"github.com/alexfalkowski/go-service/v3/transport/retry"
+	"github.com/alexfalkowski/go-service/v4/config/options"
+	"github.com/alexfalkowski/go-service/v4/crypto/tls"
+	tlsconfig "github.com/alexfalkowski/go-service/v4/crypto/tls/config"
+	"github.com/alexfalkowski/go-service/v4/os"
+	"github.com/alexfalkowski/go-service/v4/time"
+	"github.com/alexfalkowski/go-service/v4/transport/breaker"
+	"github.com/alexfalkowski/go-service/v4/transport/limiter"
+	"github.com/alexfalkowski/go-service/v4/transport/retry"
+	"github.com/alexfalkowski/go-service/v4/transport/token"
 )
 
 // Config configures client-side behavior shared across transports.
@@ -21,7 +21,7 @@ type Config struct {
 	TLS *tlsconfig.Config `yaml:"tls,omitempty" json:"tls,omitempty" toml:"tls,omitempty"`
 
 	// Token configures client-side token handling. Opaque clients require a bearer source.
-	Token *token.Config `yaml:"token,omitempty" json:"token,omitempty" toml:"token,omitempty" validate:"omitnil,excluded_if=Token.Kind opaque Token.Opaque.Bearer ''"`
+	Token *token.Config `yaml:"token,omitempty" json:"token,omitempty" toml:"token,omitempty" validate:"omitnil,excluded_if=Token.Opaque.Bearer ''"`
 
 	// Retry configures client-side retry behavior for outbound requests.
 	Retry *retry.Config `yaml:"retry,omitempty" json:"retry,omitempty" toml:"retry,omitempty"`

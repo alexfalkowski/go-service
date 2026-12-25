@@ -3,9 +3,9 @@ package pem_test
 import (
 	"testing"
 
-	"github.com/alexfalkowski/go-service/v3/crypto/errors"
-	"github.com/alexfalkowski/go-service/v3/crypto/pem"
-	"github.com/alexfalkowski/go-service/v3/internal/test"
+	"github.com/alexfalkowski/go-service/v4/crypto/errors"
+	"github.com/alexfalkowski/go-service/v4/crypto/pem"
+	"github.com/alexfalkowski/go-service/v4/internal/test"
 	"github.com/stretchr/testify/require"
 )
 

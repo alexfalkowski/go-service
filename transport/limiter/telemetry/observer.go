@@ -1,8 +1,8 @@
 package telemetry
 
 import (
-	"github.com/alexfalkowski/go-service/v3/context"
-	"github.com/alexfalkowski/go-service/v3/internal/telemetry/operation"
+	"github.com/alexfalkowski/go-service/v4/context"
+	"github.com/alexfalkowski/go-service/v4/internal/telemetry/operation"
 )
 
 // Observer reports the remaining quota after a successful store lookup.

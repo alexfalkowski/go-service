@@ -1,8 +1,8 @@
 package none
 
 import (
-	"github.com/alexfalkowski/go-service/v3/compress/stream/io"
-	"github.com/alexfalkowski/go-service/v3/context"
+	"github.com/alexfalkowski/go-service/v4/compress/stream/io"
+	"github.com/alexfalkowski/go-service/v4/context"
 )
 
 // NewCompressor constructs a streaming codec that copies bytes directly.
@@ -10,7 +10,7 @@ func NewCompressor() *Compressor {
 	return &Compressor{}
 }
 
-// Compressor implements [github.com/alexfalkowski/go-service/v3/compress/stream.Compressor]
+// Compressor implements [github.com/alexfalkowski/go-service/v4/compress/stream.Compressor]
 // by copying input unchanged.
 type Compressor struct{}
 

@@ -1,14 +1,14 @@
 package events
 
 import (
-	"github.com/alexfalkowski/go-service/v3/context"
-	"github.com/alexfalkowski/go-service/v3/net/http"
-	"github.com/alexfalkowski/go-service/v3/net/http/events"
-	"github.com/alexfalkowski/go-service/v3/net/http/status"
-	"github.com/alexfalkowski/go-service/v3/runtime"
-	"github.com/alexfalkowski/go-service/v3/strings"
-	"github.com/alexfalkowski/go-service/v3/token"
-	"github.com/alexfalkowski/go-service/v3/transport/http/events/hooks"
+	"github.com/alexfalkowski/go-service/v4/context"
+	"github.com/alexfalkowski/go-service/v4/net/http"
+	"github.com/alexfalkowski/go-service/v4/net/http/events"
+	"github.com/alexfalkowski/go-service/v4/net/http/status"
+	"github.com/alexfalkowski/go-service/v4/runtime"
+	"github.com/alexfalkowski/go-service/v4/strings"
+	"github.com/alexfalkowski/go-service/v4/transport/auth"
+	"github.com/alexfalkowski/go-service/v4/transport/http/events/hooks"
 )
 
 // ReceiverFunc is invoked for each received CloudEvent.
@@ -21,7 +21,7 @@ type ReceiverFunc = events.ReceiverFunc
 // Receiver registers HTTP handlers that receive CloudEvents.
 //
 // It wires CloudEvents receive handlers onto a router and wraps them with webhook verification
-// middleware (see [github.com/alexfalkowski/go-service/v3/transport/http/events/hooks]).
+// middleware (see [github.com/alexfalkowski/go-service/v4/transport/http/events/hooks]).
 type Receiver struct {
 	router *http.Router
 	hook   *hooks.Webhook
@@ -64,7 +64,7 @@ func (r *Receiver) Register(ctx context.Context, path string, receiver ReceiverF
 		return err
 	}
 
-	r.router.HandleRoute(strings.Join(strings.Space, http.MethodPost, path), verified, http.WithRouteAuth(token.None))
+	r.router.HandleRoute(strings.Join(strings.Space, http.MethodPost, path), verified, http.WithRouteAuth(auth.None))
 
 	return nil
 }

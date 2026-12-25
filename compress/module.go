@@ -1,7 +1,7 @@
 package compress
 
 import (
-	"github.com/alexfalkowski/go-service/v3/compress/stream"
+	"github.com/alexfalkowski/go-service/v4/compress/stream"
 	"github.com/alexfalkowski/go-signal/v2"
 )
 

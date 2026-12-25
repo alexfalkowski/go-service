@@ -15,7 +15,7 @@
 // returned without another attempt. The comparison uses the backoff for that attempt, including growth from the
 // configured strategy. Invalid, absent, elapsed, or shorter Retry-After values do not suppress a retry.
 //
-// Enable retries with [github.com/alexfalkowski/go-service/v3/transport/http.WithClientRetry] in your downstream client constructor.
+// Enable retries with [github.com/alexfalkowski/go-service/v4/transport/http.WithClientRetry] in your downstream client constructor.
 // By default, only GET, HEAD, OPTIONS and requests carrying a Request-Id are eligible. Deduplicate writes by Request-Id because all attempts share it.
 // Pass [SafeMethods] to limit retries to safe methods.
 package retry

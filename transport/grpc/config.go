@@ -1,8 +1,8 @@
 package grpc
 
 import (
-	"github.com/alexfalkowski/go-service/v3/config/server"
-	"github.com/alexfalkowski/go-service/v3/time"
+	"github.com/alexfalkowski/go-service/v4/config/server"
+	"github.com/alexfalkowski/go-service/v4/time"
 )
 
 // Config configures the gRPC transport stack.
@@ -21,8 +21,8 @@ import (
 //
 // The struct tags are compatible with the repository's config decoder (YAML/JSON/TOML).
 type Config struct {
-	// Every configured opaque verifier needs a registry, even under a signed default.
-	server.Config `yaml:",inline" json:",inline" toml:",inline" validate:"excluded_if=Token.Opaque.Tokens nil"`
+	// Config supplies common listener and authentication settings.
+	server.Config `yaml:",inline" json:",inline" toml:",inline"`
 
 	// Timeout bounds unary RPC execution.
 	//

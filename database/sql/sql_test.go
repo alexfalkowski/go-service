@@ -4,10 +4,10 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/alexfalkowski/go-service/v3/database/sql"
-	"github.com/alexfalkowski/go-service/v3/database/sql/driver"
-	"github.com/alexfalkowski/go-service/v3/internal/test"
-	"github.com/alexfalkowski/go-service/v3/runtime"
+	"github.com/alexfalkowski/go-service/v4/database/sql"
+	"github.com/alexfalkowski/go-service/v4/database/sql/driver"
+	"github.com/alexfalkowski/go-service/v4/internal/test"
+	"github.com/alexfalkowski/go-service/v4/runtime"
 	"github.com/alexfalkowski/go-sync"
 	"github.com/stretchr/testify/require"
 )

@@ -4,7 +4,7 @@
 // The returned [Compressor] takes a reader and writer per call and finalizes its codec state before returning.
 //
 // Streaming registrations are independent of the byte-slice registry in
-// [github.com/alexfalkowski/go-service/v3/compress]. Each streaming codec has
+// [github.com/alexfalkowski/go-service/v4/compress]. Each streaming codec has
 // its own package under compress/stream.
 //
 // # Stream formats

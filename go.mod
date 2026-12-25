@@ -1,4 +1,4 @@
-module github.com/alexfalkowski/go-service/v3
+module github.com/alexfalkowski/go-service/v4
 
 go 1.27.0
 

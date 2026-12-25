@@ -4,18 +4,18 @@ import (
 	"log/slog"
 	"testing"
 
-	"github.com/alexfalkowski/go-service/v3/cli"
-	"github.com/alexfalkowski/go-service/v3/config"
-	"github.com/alexfalkowski/go-service/v3/context"
-	"github.com/alexfalkowski/go-service/v3/internal/test"
-	"github.com/alexfalkowski/go-service/v3/module"
-	"github.com/alexfalkowski/go-service/v3/net/http"
-	"github.com/alexfalkowski/go-service/v3/net/http/media"
-	"github.com/alexfalkowski/go-service/v3/net/http/rest"
-	"github.com/alexfalkowski/go-service/v3/os"
-	"github.com/alexfalkowski/go-service/v3/strings"
-	"github.com/alexfalkowski/go-service/v3/time"
-	"github.com/alexfalkowski/go-service/v3/token"
+	"github.com/alexfalkowski/go-service/v4/cli"
+	"github.com/alexfalkowski/go-service/v4/config"
+	"github.com/alexfalkowski/go-service/v4/context"
+	"github.com/alexfalkowski/go-service/v4/internal/test"
+	"github.com/alexfalkowski/go-service/v4/module"
+	"github.com/alexfalkowski/go-service/v4/net/http"
+	"github.com/alexfalkowski/go-service/v4/net/http/media"
+	"github.com/alexfalkowski/go-service/v4/net/http/rest"
+	"github.com/alexfalkowski/go-service/v4/os"
+	"github.com/alexfalkowski/go-service/v4/strings"
+	"github.com/alexfalkowski/go-service/v4/time"
+	"github.com/alexfalkowski/go-service/v4/transport/auth"
 	"github.com/alexfalkowski/go-signal/v2"
 	"github.com/stretchr/testify/require"
 )
@@ -121,8 +121,8 @@ func TestApplicationServerRejectsInvalidConfiguration(t *testing.T) {
 		{name: "rejects invalid HTTP configuration", config: test.FilePath("configs/invalid_http.config.yaml"), want: "unknown port"},
 		{name: "rejects invalid grpc configuration", config: test.FilePath("configs/invalid_grpc.config.yaml"), want: "unknown port"},
 		{name: "rejects invalid debug configuration", config: test.FilePath("configs/invalid_debug.config.yaml"), want: "unknown port"},
-		{name: "rejects HTTP opaque auth without a registry", config: test.FilePath("configs/invalid_opaque_http.config.yaml"), want: "Token.Opaque"},
-		{name: "rejects gRPC opaque auth without a registry", config: test.FilePath("configs/invalid_opaque_grpc.config.yaml"), want: "Token.Opaque"},
+		{name: "rejects HTTP opaque auth without a registry", config: test.FilePath("configs/invalid_opaque_http.config.yaml"), want: "HTTP.Config.Token"},
+		{name: "rejects gRPC opaque auth without a registry", config: test.FilePath("configs/invalid_opaque_grpc.config.yaml"), want: "GRPC.Config.Token"},
 		{name: "rejects duplicate opaque token IDs", config: test.FilePath("configs/invalid_opaque_duplicate_id.config.yaml"), want: "opaque_tokens"},
 	}
 
@@ -321,7 +321,7 @@ func startDrainingApplication(t *testing.T) (context.CancelFunc, <-chan int) {
 				<-ctx.Done()
 
 				return ctx.Err()
-			}, http.WithRouteAuth(token.None))
+			}, http.WithRouteAuth(auth.None))
 		}),
 		signal.Register(func(lc signal.Lifecycle) {
 			lc.Append(signal.Hook{

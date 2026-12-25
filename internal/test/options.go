@@ -1,20 +1,21 @@
 package test
 
 import (
-	cache "github.com/alexfalkowski/go-service/v3/cache/config"
-	"github.com/alexfalkowski/go-service/v3/cache/driver"
-	tls "github.com/alexfalkowski/go-service/v3/crypto/tls/config"
-	"github.com/alexfalkowski/go-service/v3/database/sql/pg"
-	"github.com/alexfalkowski/go-service/v3/debug"
-	"github.com/alexfalkowski/go-service/v3/net/http"
-	"github.com/alexfalkowski/go-service/v3/telemetry"
-	"github.com/alexfalkowski/go-service/v3/telemetry/logger"
-	"github.com/alexfalkowski/go-service/v3/telemetry/tracer"
-	"github.com/alexfalkowski/go-service/v3/token"
-	"github.com/alexfalkowski/go-service/v3/token/access"
-	"github.com/alexfalkowski/go-service/v3/transport"
-	"github.com/alexfalkowski/go-service/v3/transport/breaker"
-	"github.com/alexfalkowski/go-service/v3/transport/limiter"
+	cache "github.com/alexfalkowski/go-service/v4/cache/config"
+	"github.com/alexfalkowski/go-service/v4/cache/driver"
+	tls "github.com/alexfalkowski/go-service/v4/crypto/tls/config"
+	"github.com/alexfalkowski/go-service/v4/database/sql/pg"
+	"github.com/alexfalkowski/go-service/v4/net/http"
+	"github.com/alexfalkowski/go-service/v4/telemetry"
+	"github.com/alexfalkowski/go-service/v4/telemetry/logger"
+	"github.com/alexfalkowski/go-service/v4/telemetry/tracer"
+	"github.com/alexfalkowski/go-service/v4/transport"
+	"github.com/alexfalkowski/go-service/v4/transport/access"
+	"github.com/alexfalkowski/go-service/v4/transport/auth"
+	"github.com/alexfalkowski/go-service/v4/transport/breaker"
+	"github.com/alexfalkowski/go-service/v4/transport/debug"
+	"github.com/alexfalkowski/go-service/v4/transport/limiter"
+	"github.com/alexfalkowski/go-service/v4/transport/token"
 )
 
 // WorldOption configures optional features on a World before it is created.
@@ -47,6 +48,7 @@ type options struct {
 	grpc          bool
 	debug         bool
 	hello         bool
+	verifierKind  auth.Kind
 	registerCache bool
 }
 
@@ -279,10 +281,11 @@ func WithWorldLoggerConfig(config string) WorldOption {
 	})
 }
 
-// WithWorldToken overrides the token generator and verifier used by world clients and servers.
-func WithWorldToken(generator token.Generator, verifier token.Verifier) WorldOption {
+// WithWorldToken sets a client generator and an optional server verifier for the given kind.
+func WithWorldToken(kind auth.Kind, generator token.Generator, verifier token.Verifier) WorldOption {
 	return worldOptionFunc(func(o *options) {
 		o.generator = generator
+		o.verifierKind = kind
 		o.verifier = verifier
 	})
 }

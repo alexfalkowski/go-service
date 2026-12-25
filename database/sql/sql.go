@@ -3,7 +3,7 @@ package sql
 import (
 	"database/sql"
 
-	"github.com/alexfalkowski/go-service/v3/database/sql/driver"
+	"github.com/alexfalkowski/go-service/v4/database/sql/driver"
 )
 
 // ErrConnDone aliases [database/sql.ErrConnDone].

@@ -4,10 +4,9 @@
 // standard go-service gRPC server stack, the classifications have these
 // middleware consequences:
 //
-//   - Normal methods participate in metadata extraction, logging, and any
-//     configured token verification, limiting, and access control.
-//   - Unauthenticated methods retain metadata extraction, logging, and
-//     limiting, but bypass token verification and access control.
+//   - Methods are public unless a method or service policy requires authentication.
+//     Public methods retain metadata extraction, logging and limiting.
+//   - Protected methods require a verified token and a matching access grant.
 //   - Operation unary methods skip server request telemetry and bypass metadata
 //     extraction, token verification, limiting, and access control.
 //   - Operation streams retain metadata extraction and stream limiting, but

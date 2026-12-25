@@ -4,18 +4,18 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/alexfalkowski/go-service/v3/context"
-	"github.com/alexfalkowski/go-service/v3/internal/test"
-	v1 "github.com/alexfalkowski/go-service/v3/internal/test/greet/v1"
-	"github.com/alexfalkowski/go-service/v3/net/grpc"
-	"github.com/alexfalkowski/go-service/v3/net/grpc/codes"
-	grpcmeta "github.com/alexfalkowski/go-service/v3/net/grpc/meta"
-	"github.com/alexfalkowski/go-service/v3/net/grpc/method"
-	"github.com/alexfalkowski/go-service/v3/net/grpc/status"
-	"github.com/alexfalkowski/go-service/v3/time"
-	"github.com/alexfalkowski/go-service/v3/token"
-	grpclimiter "github.com/alexfalkowski/go-service/v3/transport/grpc/limiter"
-	"github.com/alexfalkowski/go-service/v3/transport/limiter"
+	"github.com/alexfalkowski/go-service/v4/context"
+	"github.com/alexfalkowski/go-service/v4/internal/test"
+	v1 "github.com/alexfalkowski/go-service/v4/internal/test/greet/v1"
+	"github.com/alexfalkowski/go-service/v4/net/grpc"
+	"github.com/alexfalkowski/go-service/v4/net/grpc/codes"
+	grpcmeta "github.com/alexfalkowski/go-service/v4/net/grpc/meta"
+	"github.com/alexfalkowski/go-service/v4/net/grpc/method"
+	"github.com/alexfalkowski/go-service/v4/net/grpc/status"
+	"github.com/alexfalkowski/go-service/v4/time"
+	"github.com/alexfalkowski/go-service/v4/transport/auth"
+	grpclimiter "github.com/alexfalkowski/go-service/v4/transport/grpc/limiter"
+	"github.com/alexfalkowski/go-service/v4/transport/limiter"
 	"github.com/alexfalkowski/go-signal/v2/signaltest"
 	"github.com/stretchr/testify/require"
 )
@@ -227,7 +227,7 @@ func TestExplicitMethodLimitsVerifiedSubjectsBeforeAccess(t *testing.T) {
 	world := test.NewWorld(t, test.WithWorldGRPC(), test.WithWorldTransportConfig(test.NewOpaqueConfig(t).Transport),
 		test.WithWorldServerLimiter(test.NewLimiterConfig("user-id", "1m", 1)),
 		test.WithWorldAccessPolicy(t, "p, reporting, grpc:/greet.v1.GreeterService/SayHello, invoke"))
-	world.GRPCMethodPolicy.SetServiceAuth(&v1.GreeterService_ServiceDesc, token.Opaque)
+	world.GRPCMethodPolicy.SetServiceAuth(&v1.GreeterService_ServiceDesc, auth.Opaque)
 	conn := test.RequireGRPCConn(t, world.Start())
 	t.Cleanup(func() {
 		require.NoError(t, conn.Close())
@@ -250,12 +250,14 @@ func TestExplicitMethodLimitsVerifiedSubjectsBeforeAccess(t *testing.T) {
 }
 
 func TestServerLimiterUsesVerifiedUserIDUnary(t *testing.T) {
-	world := test.NewStartedWorld(t,
+	world := test.NewWorld(t,
 		test.WithWorldTelemetry("otlp"),
 		test.WithWorldServerLimiter(test.NewLimiterConfig("user-id", "1s", 0)),
-		test.WithWorldToken(&test.SequenceGenerator{}, test.AcceptingVerifier{}),
-		test.WithWorldGRPC(),
+		test.WithWorldToken(auth.JWT, &test.SequenceGenerator{}, test.AcceptingVerifier{}),
+		test.WithWorldAccessPolicy(t, "p, test, grpc:/greet.v1.GreeterService/SayHello, invoke"), test.WithWorldGRPC(),
 	)
+	world.GRPCMethodPolicy.SetServiceAuth(&v1.GreeterService_ServiceDesc, auth.JWT)
+	world.Start()
 
 	conn := test.RequireGRPCConn(t, world)
 	t.Cleanup(func() {
@@ -274,12 +276,14 @@ func TestServerLimiterUsesVerifiedUserIDUnary(t *testing.T) {
 }
 
 func TestServerLimiterUsesVerifiedUserIDStream(t *testing.T) {
-	world := test.NewStartedWorld(t,
+	world := test.NewWorld(t,
 		test.WithWorldTelemetry("otlp"),
 		test.WithWorldServerLimiter(test.NewLimiterConfig("user-id", "1s", 3)),
-		test.WithWorldToken(&test.SequenceGenerator{}, test.AcceptingVerifier{}),
-		test.WithWorldGRPC(),
+		test.WithWorldToken(auth.JWT, &test.SequenceGenerator{}, test.AcceptingVerifier{}),
+		test.WithWorldAccessPolicy(t, "p, test, grpc:/greet.v1.GreeterService/SayStreamHello, invoke"), test.WithWorldGRPC(),
 	)
+	world.GRPCMethodPolicy.SetServiceAuth(&v1.GreeterService_ServiceDesc, auth.JWT)
+	world.Start()
 
 	conn := test.RequireGRPCConn(t, world)
 	t.Cleanup(func() {
@@ -316,12 +320,14 @@ func TestLimiterAllowsUnlimitedUnaryRequests(t *testing.T) {
 }
 
 func TestLimiterUsesAuthenticatedPrincipal(t *testing.T) {
-	world := test.NewStartedWorld(t,
+	world := test.NewWorld(t,
 		test.WithWorldTelemetry("otlp"),
 		test.WithWorldServerLimiter(test.NewLimiterConfig("user-agent", "1s", 10)),
-		test.WithWorldToken(test.NewGenerator("bob", nil), test.NewVerifier("bob")),
-		test.WithWorldGRPC(),
+		test.WithWorldToken(auth.JWT, test.NewGenerator("bob", nil), test.NewVerifier("bob")),
+		test.WithWorldAccessPolicy(t, "p, test, grpc:/greet.v1.GreeterService/SayHello, invoke"), test.WithWorldGRPC(),
 	)
+	world.GRPCMethodPolicy.SetServiceAuth(&v1.GreeterService_ServiceDesc, auth.JWT)
+	world.Start()
 
 	conn := test.RequireGRPCConn(t, world)
 	t.Cleanup(func() {

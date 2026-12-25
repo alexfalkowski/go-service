@@ -1,6 +1,6 @@
 package test
 
-import "github.com/alexfalkowski/go-service/v3/crypto/rand"
+import "github.com/alexfalkowski/go-service/v4/crypto/rand"
 
 // Rand is the shared random generator for tests.
 var Rand = rand.NewGenerator(rand.NewReader())

@@ -1,7 +1,7 @@
 package cache
 
 import (
-	"github.com/alexfalkowski/go-service/v3/cache/driver"
+	"github.com/alexfalkowski/go-service/v4/cache/driver"
 	"github.com/alexfalkowski/go-signal/v2"
 )
 

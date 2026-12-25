@@ -1,8 +1,8 @@
 package snappy
 
 import (
-	"github.com/alexfalkowski/go-service/v3/compress/stream/io"
-	"github.com/alexfalkowski/go-service/v3/context"
+	"github.com/alexfalkowski/go-service/v4/compress/stream/io"
+	"github.com/alexfalkowski/go-service/v4/context"
 	"github.com/klauspost/compress/snappy"
 )
 
@@ -11,7 +11,7 @@ func NewCompressor() *Compressor {
 	return &Compressor{}
 }
 
-// Compressor implements [github.com/alexfalkowski/go-service/v3/compress/stream.Compressor]
+// Compressor implements [github.com/alexfalkowski/go-service/v4/compress/stream.Compressor]
 // using Snappy frames.
 type Compressor struct{}
 

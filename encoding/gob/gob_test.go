@@ -3,9 +3,9 @@ package gob_test
 import (
 	"testing"
 
-	"github.com/alexfalkowski/go-service/v3/encoding/errors"
-	"github.com/alexfalkowski/go-service/v3/encoding/gob"
-	"github.com/alexfalkowski/go-service/v3/internal/test"
+	"github.com/alexfalkowski/go-service/v4/encoding/errors"
+	"github.com/alexfalkowski/go-service/v4/encoding/gob"
+	"github.com/alexfalkowski/go-service/v4/internal/test"
 	"github.com/stretchr/testify/require"
 )
 

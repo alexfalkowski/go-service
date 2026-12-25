@@ -1,9 +1,9 @@
 package metrics
 
 import (
-	"github.com/alexfalkowski/go-service/v3/env"
-	"github.com/alexfalkowski/go-service/v3/net/http"
-	"github.com/alexfalkowski/go-service/v3/telemetry/metrics"
+	"github.com/alexfalkowski/go-service/v4/env"
+	"github.com/alexfalkowski/go-service/v4/net/http"
+	"github.com/alexfalkowski/go-service/v4/telemetry/metrics"
 	prometheus "github.com/prometheus/client_golang/prometheus/promhttp"
 )
 

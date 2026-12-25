@@ -78,13 +78,13 @@ The server owns the summary. Outbound calls made with its context contribute to 
 
 #### Adopting operation logs
 
-1. Upgrade `github.com/alexfalkowski/go-service/v3` to a release containing operation logs. Refresh vendored dependencies if your service uses them. Services using `module.Server` with a logger already have server logging.
+1. Upgrade `github.com/alexfalkowski/go-service/v4` to a release containing operation logs. Refresh vendored dependencies if your service uses them. Services using `module.Server` with a logger already have server logging.
 2. For outbound calls, use the injected logger with `http.WithClientLogger(log)` or `grpc.WithClientLogger(log)` in your application's client constructor. Keep the client's TLS, timeout and retry settings. See [Sharing an HTTP client](transport.md#sharing-an-http-client).
 3. Pass `req.Context()` from HTTP or the RPC context from gRPC to downstream work, including cache and SQL calls. Use methods such as `QueryContext` and `ExecContext`. Starting from `context.Background()` breaks the connection to the request.
 4. Replace routine progress messages with fields on the operation. Keep audit records and other messages that must be emitted immediately as explicit log calls. Direct `slog` and `Logger.Log` calls still produce separate records.
 5. Update dashboards that count individual outbound log records. For example, sum `http.calls` to count downstream HTTP calls in the summaries you retain. Use metrics for totals across all traffic when sampling is active.
 
-For example, an orders handler calls an inventory service and records its region. The examples use `github.com/alexfalkowski/go-service/v3/telemetry/logger`. The original handler writes a separate message when it selects a region.
+For example, an orders handler calls an inventory service and records its region. The examples use `github.com/alexfalkowski/go-service/v4/telemetry/logger`. The original handler writes a separate message when it selects a region.
 
 ```go
 log.Log(ctx, logger.NewText("region selected"), logger.String("region", region))

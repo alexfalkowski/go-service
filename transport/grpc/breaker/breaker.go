@@ -1,17 +1,17 @@
 package breaker
 
 import (
-	"github.com/alexfalkowski/go-service/v3/context"
-	"github.com/alexfalkowski/go-service/v3/errors"
-	"github.com/alexfalkowski/go-service/v3/net/grpc"
-	"github.com/alexfalkowski/go-service/v3/net/grpc/codes"
-	"github.com/alexfalkowski/go-service/v3/net/grpc/status"
-	"github.com/alexfalkowski/go-service/v3/transport/breaker"
-	"github.com/alexfalkowski/go-service/v3/transport/breaker/telemetry"
+	"github.com/alexfalkowski/go-service/v4/context"
+	"github.com/alexfalkowski/go-service/v4/errors"
+	"github.com/alexfalkowski/go-service/v4/net/grpc"
+	"github.com/alexfalkowski/go-service/v4/net/grpc/codes"
+	"github.com/alexfalkowski/go-service/v4/net/grpc/status"
+	"github.com/alexfalkowski/go-service/v4/transport/breaker"
+	"github.com/alexfalkowski/go-service/v4/transport/breaker/telemetry"
 	"github.com/alexfalkowski/go-sync"
 )
 
-// Settings is an alias for [github.com/alexfalkowski/go-service/v3/transport/breaker.Settings].
+// Settings is an alias for [github.com/alexfalkowski/go-service/v4/transport/breaker.Settings].
 //
 // It is re-exported from this package so callers can configure breaker behavior (trip thresholds, timeouts,
 // half-open probing, etc.) without importing the lower-level breaker package directly.

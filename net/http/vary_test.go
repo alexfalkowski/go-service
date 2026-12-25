@@ -3,7 +3,7 @@ package http_test
 import (
 	"testing"
 
-	"github.com/alexfalkowski/go-service/v3/net/http"
+	"github.com/alexfalkowski/go-service/v4/net/http"
 	"github.com/stretchr/testify/require"
 )
 

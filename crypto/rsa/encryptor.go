@@ -3,11 +3,11 @@ package rsa
 import (
 	"crypto/rsa"
 
-	"github.com/alexfalkowski/go-service/v3/crypto/errors"
-	"github.com/alexfalkowski/go-service/v3/crypto/message"
-	"github.com/alexfalkowski/go-service/v3/crypto/pem"
-	"github.com/alexfalkowski/go-service/v3/crypto/rand"
-	"github.com/alexfalkowski/go-service/v3/strings"
+	"github.com/alexfalkowski/go-service/v4/crypto/errors"
+	"github.com/alexfalkowski/go-service/v4/crypto/message"
+	"github.com/alexfalkowski/go-service/v4/crypto/pem"
+	"github.com/alexfalkowski/go-service/v4/crypto/rand"
+	"github.com/alexfalkowski/go-service/v4/strings"
 )
 
 // NewEncryptor constructs an RSA Encryptor when configuration is enabled.

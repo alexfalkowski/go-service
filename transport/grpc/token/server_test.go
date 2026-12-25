@@ -4,17 +4,17 @@ import (
 	"context"
 	"testing"
 
-	"github.com/alexfalkowski/go-service/v3/internal/test"
-	"github.com/alexfalkowski/go-service/v3/net/grpc"
-	"github.com/alexfalkowski/go-service/v3/net/grpc/codes"
-	"github.com/alexfalkowski/go-service/v3/net/grpc/health"
-	"github.com/alexfalkowski/go-service/v3/net/grpc/meta"
-	"github.com/alexfalkowski/go-service/v3/net/grpc/method"
-	"github.com/alexfalkowski/go-service/v3/net/grpc/status"
-	"github.com/alexfalkowski/go-service/v3/strings"
-	"github.com/alexfalkowski/go-service/v3/token"
-	"github.com/alexfalkowski/go-service/v3/token/access"
-	grpctoken "github.com/alexfalkowski/go-service/v3/transport/grpc/token"
+	"github.com/alexfalkowski/go-service/v4/internal/test"
+	"github.com/alexfalkowski/go-service/v4/net/grpc"
+	"github.com/alexfalkowski/go-service/v4/net/grpc/codes"
+	"github.com/alexfalkowski/go-service/v4/net/grpc/health"
+	"github.com/alexfalkowski/go-service/v4/net/grpc/meta"
+	"github.com/alexfalkowski/go-service/v4/net/grpc/method"
+	"github.com/alexfalkowski/go-service/v4/net/grpc/status"
+	"github.com/alexfalkowski/go-service/v4/strings"
+	"github.com/alexfalkowski/go-service/v4/transport/access"
+	"github.com/alexfalkowski/go-service/v4/transport/auth"
+	grpctoken "github.com/alexfalkowski/go-service/v4/transport/grpc/token"
 	"github.com/stretchr/testify/require"
 )
 
@@ -23,14 +23,14 @@ func TestServerMethodAuthentication(t *testing.T) {
 	const subscribe = "/events.v1.EventsService/Subscribe"
 	for _, tt := range []struct {
 		name string
-		kind token.Kind
+		kind auth.Kind
 		user string
 		code codes.Code
 	}{
-		{"public", token.None, strings.Empty, codes.OK},
-		{"verified", token.Opaque, test.UserID.String(), codes.OK},
-		{"invalid", token.JWT, strings.Empty, codes.Unauthenticated},
-		{"unavailable", token.Paseto, strings.Empty, codes.Unauthenticated},
+		{"public", auth.None, strings.Empty, codes.OK},
+		{"verified", auth.Opaque, test.UserID.String(), codes.OK},
+		{"invalid", auth.JWT, strings.Empty, codes.Unauthenticated},
+		{"unavailable", auth.Paseto, strings.Empty, codes.Unauthenticated},
 		{"unknown", 255, strings.Empty, codes.Unauthenticated},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -38,10 +38,10 @@ func TestServerMethodAuthentication(t *testing.T) {
 			policy.SetAuth(receive, tt.kind)
 			policy.SetAuth(subscribe, tt.kind)
 			verifiers := grpctoken.VerifierMap{
-				token.Opaque: test.NewVerifier("opaque"),
-				token.JWT:    test.NewVerifier("jwt"),
+				auth.Opaque: test.NewVerifier("opaque"),
+				auth.JWT:    test.NewVerifier("jwt"),
 			}
-			server := grpctoken.NewServer(policy, test.AcceptingVerifier{}, verifiers, nil)
+			server := grpctoken.NewServer(policy, verifiers, nil)
 			ctx := meta.WithAttributes(t.Context(), meta.WithAuthorization(meta.Ignored("opaque")))
 
 			unaryCalled := false
@@ -78,7 +78,7 @@ func TestServerUnaryAccessInterceptor(t *testing.T) {
 				policy.Operation(tt.method)
 			}
 			policy.SetAuth(tt.method, tt.kind)
-			interceptor := grpctoken.NewServer(policy, nil, nil, tt.controller).UnaryAccessInterceptor()
+			interceptor := grpctoken.NewServer(policy, nil, tt.controller).UnaryAccessInterceptor()
 			called := false
 
 			_, err := interceptor(ctx, nil, &grpc.UnaryServerInfo{FullMethod: tt.method}, func(context.Context, any) (any, error) {
@@ -104,7 +104,7 @@ func TestServerStreamAccessInterceptor(t *testing.T) {
 				policy.Operation(tt.method)
 			}
 			policy.SetAuth(tt.method, tt.kind)
-			interceptor := grpctoken.NewServer(policy, nil, nil, tt.controller).StreamAccessInterceptor()
+			interceptor := grpctoken.NewServer(policy, nil, tt.controller).StreamAccessInterceptor()
 			stream := &test.MetaServerStream{Ctx: ctx}
 			called := false
 
@@ -127,7 +127,7 @@ type accessServerTest struct {
 	code       codes.Code
 	called     bool
 	operation  bool
-	kind       token.Kind
+	kind       auth.Kind
 }
 
 var accessServerTests = []accessServerTest{
@@ -145,10 +145,11 @@ var accessServerTests = []accessServerTest{
 		code:       codes.OK,
 		controller: accessControllerFunc(func(context.Context) (bool, error) { return false, test.ErrInvalid }),
 		called:     true,
-		kind:       token.None,
+		kind:       auth.None,
 	},
 	{
 		name:       "missing user id is unauthenticated",
+		kind:       auth.JWT,
 		method:     "/greet.v1.GreeterService/SayHello",
 		code:       codes.Unauthenticated,
 		controller: accessControllerFunc(func(context.Context) (bool, error) { return true, nil }),
@@ -158,11 +159,11 @@ var accessServerTests = []accessServerTest{
 		method: "/greet.v1.GreeterService/SayHello",
 		code:   codes.PermissionDenied,
 		user:   "frontend",
-		kind:   token.Opaque,
+		kind:   auth.Opaque,
 	},
 	{
 		name:       "controller error is internal",
-		kind:       token.JWT,
+		kind:       auth.JWT,
 		method:     "/greet.v1.GreeterService/SayHello",
 		code:       codes.Internal,
 		user:       "frontend",
@@ -170,6 +171,7 @@ var accessServerTests = []accessServerTest{
 	},
 	{
 		name:       "access denial is permission denied",
+		kind:       auth.JWT,
 		method:     "/greet.v1.GreeterService/SayHello",
 		code:       codes.PermissionDenied,
 		user:       "frontend",
@@ -177,6 +179,7 @@ var accessServerTests = []accessServerTest{
 	},
 	{
 		name:       "access grant calls handler",
+		kind:       auth.JWT,
 		method:     "/greet.v1.GreeterService/SayHello",
 		code:       codes.OK,
 		user:       "frontend",

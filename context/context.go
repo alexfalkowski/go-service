@@ -3,7 +3,7 @@ package context
 import (
 	"context"
 
-	"github.com/alexfalkowski/go-service/v3/time"
+	"github.com/alexfalkowski/go-service/v4/time"
 )
 
 // CancelCauseFunc is an alias for [context.CancelCauseFunc].

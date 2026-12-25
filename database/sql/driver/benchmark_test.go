@@ -3,8 +3,8 @@ package driver_test
 import (
 	"testing"
 
-	"github.com/alexfalkowski/go-service/v3/database/sql"
-	"github.com/alexfalkowski/go-service/v3/internal/test"
+	"github.com/alexfalkowski/go-service/v4/database/sql"
+	"github.com/alexfalkowski/go-service/v4/internal/test"
 	"github.com/stretchr/testify/require"
 )
 

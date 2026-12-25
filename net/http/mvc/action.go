@@ -1,12 +1,12 @@
 package mvc
 
 import (
-	"github.com/alexfalkowski/go-service/v3/context"
-	"github.com/alexfalkowski/go-service/v3/errors"
-	"github.com/alexfalkowski/go-service/v3/net/http"
-	"github.com/alexfalkowski/go-service/v3/net/http/meta"
-	"github.com/alexfalkowski/go-service/v3/net/http/status"
-	"github.com/alexfalkowski/go-service/v3/strings"
+	"github.com/alexfalkowski/go-service/v4/context"
+	"github.com/alexfalkowski/go-service/v4/errors"
+	"github.com/alexfalkowski/go-service/v4/net/http"
+	"github.com/alexfalkowski/go-service/v4/net/http/meta"
+	"github.com/alexfalkowski/go-service/v4/net/http/status"
+	"github.com/alexfalkowski/go-service/v4/strings"
 )
 
 // Delete registers an HTTP DELETE route for action.
@@ -49,7 +49,7 @@ func (s *Server) Patch[Model any](pattern string, action Action[Model], opts ...
 // [Server.Error] view before writing an empty response with the status derived from the error.
 //
 // Controller errors and rendering failures are recorded as request-scoped operator diagnostics via
-// [github.com/alexfalkowski/go-service/v3/net/http/status.RecordError], surfaced through the HTTP access log.
+// [github.com/alexfalkowski/go-service/v4/net/http/status.RecordError], surfaced through the HTTP access log.
 // The first error is retained. Use [Template.Error] for the client-facing details selected by the handler.
 func (s *Server) Route[Model any](pattern string, action Action[Model], opts ...RouteOption) bool {
 	if !s.IsDefined() {

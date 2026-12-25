@@ -1,9 +1,9 @@
 package compress
 
 import (
-	"github.com/alexfalkowski/go-service/v3/compress/none"
-	"github.com/alexfalkowski/go-service/v3/compress/snappy"
-	"github.com/alexfalkowski/go-service/v3/compress/zstd"
+	"github.com/alexfalkowski/go-service/v4/compress/none"
+	"github.com/alexfalkowski/go-service/v4/compress/snappy"
+	"github.com/alexfalkowski/go-service/v4/compress/zstd"
 )
 
 // NewMap constructs a Map with the default compressors.

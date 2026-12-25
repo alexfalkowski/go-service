@@ -19,7 +19,7 @@
 //
 // Localization:
 //
-// Provide an application-owned *[github.com/alexfalkowski/go-service/v3/i18n.Catalog]
+// Provide an application-owned *[github.com/alexfalkowski/go-service/v4/i18n.Catalog]
 // alongside the filesystem and layout to enable [Template.Localizer]. Each render
 // selects a language from [WithLanguage], then Accept-Language, then the catalog
 // default. Set WithLanguage in middleware before the MVC handler runs; a
@@ -38,7 +38,7 @@
 //
 // [Server.Error] registers an application view controller for an HTTP status.
 // The HTTP transport uses it for HTML and HTMX requests when middleware or a
-// handler calls [github.com/alexfalkowski/go-service/v3/net/http/status.WriteError].
+// handler calls [github.com/alexfalkowski/go-service/v4/net/http/status.WriteError].
 // A registered controller selects a full or partial view and a model. The view
 // receives the status and its safe default message in [Template.Error].
 // The same registration covers mux-generated 404 and 405 responses. A 405

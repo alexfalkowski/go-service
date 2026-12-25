@@ -1,21 +1,22 @@
 package token
 
 import (
-	"github.com/alexfalkowski/go-service/v3/bytes"
-	"github.com/alexfalkowski/go-service/v3/env"
-	"github.com/alexfalkowski/go-service/v3/id"
-	"github.com/alexfalkowski/go-service/v3/meta"
-	"github.com/alexfalkowski/go-service/v3/net/header"
-	"github.com/alexfalkowski/go-service/v3/net/http"
-	"github.com/alexfalkowski/go-service/v3/net/http/status"
-	"github.com/alexfalkowski/go-service/v3/os"
-	"github.com/alexfalkowski/go-service/v3/strings"
-	"github.com/alexfalkowski/go-service/v3/token"
-	"github.com/alexfalkowski/go-service/v3/token/access"
+	"github.com/alexfalkowski/go-service/v4/bytes"
+	"github.com/alexfalkowski/go-service/v4/env"
+	"github.com/alexfalkowski/go-service/v4/id"
+	"github.com/alexfalkowski/go-service/v4/meta"
+	"github.com/alexfalkowski/go-service/v4/net/header"
+	"github.com/alexfalkowski/go-service/v4/net/http"
+	"github.com/alexfalkowski/go-service/v4/net/http/status"
+	"github.com/alexfalkowski/go-service/v4/os"
+	"github.com/alexfalkowski/go-service/v4/strings"
+	"github.com/alexfalkowski/go-service/v4/transport/access"
+	"github.com/alexfalkowski/go-service/v4/transport/auth"
+	"github.com/alexfalkowski/go-service/v4/transport/token"
 )
 
 // NewToken wraps [token.NewToken] for HTTP using the selected concrete kind.
-func NewToken(cfg *token.Config, kind token.Kind, fs *os.FS, gen id.Generator, name env.Name) *Token {
+func NewToken(cfg *token.Config, kind auth.Kind, fs *os.FS, gen id.Generator, name env.Name) *Token {
 	t := token.NewToken(cfg, kind, fs, gen, name)
 	if t == nil {
 		return nil
@@ -23,7 +24,7 @@ func NewToken(cfg *token.Config, kind token.Kind, fs *os.FS, gen id.Generator, n
 	return &Token{Token: t}
 }
 
-// Token wraps *[github.com/alexfalkowski/go-service/v3/token.Token] for HTTP transport integration.
+// Token wraps *[github.com/alexfalkowski/go-service/v4/transport/token.Token] for HTTP transport integration.
 //
 // It exists so transport-level wiring can keep a distinct type for HTTP token functionality while still
 // delegating generation and verification to the underlying token implementation.
@@ -31,28 +32,13 @@ type Token struct {
 	*token.Token
 }
 
-// TokenMap holds one HTTP token service per configured kind.
-type TokenMap map[token.Kind]*Token
-
-// NewVerifier returns a [Verifier] backed by token.
-//
-// If token is nil, it returns nil, disabling default verification.
-func NewVerifier(token *Token) Verifier {
-	if token != nil {
-		return token
-	}
-	return nil
-}
-
 // Verifier is the HTTP transport's [token.Verifier].
 type Verifier token.Verifier
 
 // VerifierMap associates each route authentication kind with its verifier.
-// Use [token.Inherit] for the transport default. Configure the map before serving requests.
-type VerifierMap map[token.Kind]Verifier
+type VerifierMap map[auth.Kind]Verifier
 
 // NewHandler selects a verifier by the matched route's authentication kind.
-// Routes that inherit the transport policy skip verification when [token.Inherit] is absent.
 // Routes that require an explicit token kind return 401 when its verifier is absent.
 func NewHandler(routePolicy *http.RoutePolicy, verifiers VerifierMap) *Handler {
 	return &Handler{routePolicy: routePolicy, verifiers: verifiers}
@@ -66,10 +52,10 @@ type Handler struct {
 
 // ServeHTTP verifies the request Authorization token and stores the verified subject in the context.
 //
-// Registered operation paths (health/metrics/etc.) and registered unauthenticated routes bypass verification.
+// Public routes bypass verification even when the caller sends a bearer token.
 //
 // The handler expects an Authorization value to be available in the request context (typically injected by
-// [github.com/alexfalkowski/go-service/v3/net/http/meta.Handler]). It passes the request method and path
+// [github.com/alexfalkowski/go-service/v4/net/http/meta.Handler]). It passes the request method and path
 // to the verifier as the audience. JWT and PASETO verify this audience. Opaque tokens are scoped to
 // the service. The standard server checks access for every verified subject.
 //
@@ -78,14 +64,13 @@ type Handler struct {
 //   - If verification succeeds, it stores the verified subject as the user id in the request context and calls next.
 func (h *Handler) ServeHTTP(res http.ResponseWriter, req *http.Request, next http.HandlerFunc) {
 	kind := h.routePolicy.AuthKind(req)
-	verifier := h.verifiers[kind]
-	if kind == token.None || (kind == token.Inherit && (verifier == nil || h.routePolicy.IsOperation(req))) {
+	if kind == auth.None {
 		next(res, req)
 		return
 	}
 
 	ctx := req.Context()
-	sub, err := verify(req, verifier)
+	sub, err := verify(req, h.verifiers[kind])
 	if err != nil {
 		res.Header().Set(http.WWWAuthenticateKey, header.BearerAuthorization)
 		_ = status.WriteError(req.Context(), res, status.UnauthorizedError(err))
@@ -111,11 +96,10 @@ type AccessHandler struct {
 
 // ServeHTTP checks the verified user id against the configured access policy.
 //
-// Registered operation paths (health/metrics/etc.) and registered unauthenticated routes bypass access
-// control. On protected routes, a missing verified user id returns HTTP 401 with a WWW-Authenticate: Bearer
+// Public routes bypass access control. On protected routes, a missing verified user id returns HTTP 401 with a WWW-Authenticate: Bearer
 // challenge. Policy denials return HTTP 403 and policy evaluation errors return HTTP 500.
 func (h *AccessHandler) ServeHTTP(res http.ResponseWriter, req *http.Request, next http.HandlerFunc) {
-	if h.routePolicy.IsOperation(req) || h.routePolicy.IsUnauthenticated(req) {
+	if h.routePolicy.IsUnauthenticated(req) {
 		next(res, req)
 		return
 	}
@@ -142,14 +126,6 @@ func (h *AccessHandler) ServeHTTP(res http.ResponseWriter, req *http.Request, ne
 	}
 
 	next(res, req)
-}
-
-// NewGenerator returns a [Generator] backed by token, or nil if token is nil.
-func NewGenerator(token *Token) Generator {
-	if token != nil {
-		return token
-	}
-	return nil
 }
 
 // Generator is an alias for [token.Generator].

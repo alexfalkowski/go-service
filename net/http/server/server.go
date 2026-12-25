@@ -1,15 +1,15 @@
 package server
 
 import (
-	"github.com/alexfalkowski/go-service/v3/context"
-	"github.com/alexfalkowski/go-service/v3/crypto/tls"
-	"github.com/alexfalkowski/go-service/v3/net"
-	"github.com/alexfalkowski/go-service/v3/net/http"
-	"github.com/alexfalkowski/go-service/v3/net/http/config"
-	"github.com/alexfalkowski/go-service/v3/net/http/errors"
-	"github.com/alexfalkowski/go-service/v3/net/server"
-	"github.com/alexfalkowski/go-service/v3/strings"
-	"github.com/alexfalkowski/go-service/v3/telemetry/logger"
+	"github.com/alexfalkowski/go-service/v4/context"
+	"github.com/alexfalkowski/go-service/v4/crypto/tls"
+	"github.com/alexfalkowski/go-service/v4/net"
+	"github.com/alexfalkowski/go-service/v4/net/http"
+	"github.com/alexfalkowski/go-service/v4/net/http/config"
+	"github.com/alexfalkowski/go-service/v4/net/http/errors"
+	"github.com/alexfalkowski/go-service/v4/net/server"
+	"github.com/alexfalkowski/go-service/v4/strings"
+	"github.com/alexfalkowski/go-service/v4/telemetry/logger"
 	"github.com/alexfalkowski/go-signal/v2"
 )
 
@@ -65,7 +65,7 @@ func NewServer(server *http.Server, cfg *config.Config) (*Server, error) {
 	return &Server{server: server, tls: cfg.TLS, listener: l}, nil
 }
 
-// Server adapts a *[http.Server] to the [github.com/alexfalkowski/go-service/v3/net/server.Server] interface used by go-service.
+// Server adapts a *[http.Server] to the [github.com/alexfalkowski/go-service/v4/net/server.Server] interface used by go-service.
 //
 // It holds:
 //   - the underlying HTTP server,
@@ -79,7 +79,7 @@ type Server struct {
 
 // Serve starts serving requests on the configured listener.
 //
-// Serve normalizes expected shutdown errors via [github.com/alexfalkowski/go-service/v3/net/http/errors.ServerError] so callers can treat graceful
+// Serve normalizes expected shutdown errors via [github.com/alexfalkowski/go-service/v4/net/http/errors.ServerError] so callers can treat graceful
 // termination consistently.
 func (s *Server) Serve() error {
 	return errors.ServerError(s.serve())

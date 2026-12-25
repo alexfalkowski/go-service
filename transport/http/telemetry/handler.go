@@ -1,12 +1,12 @@
 package telemetry
 
 import (
-	"github.com/alexfalkowski/go-service/v3/net/http"
-	httptelemetry "github.com/alexfalkowski/go-service/v3/net/http/telemetry"
-	"github.com/alexfalkowski/go-service/v3/strings"
-	"github.com/alexfalkowski/go-service/v3/telemetry"
-	"github.com/alexfalkowski/go-service/v3/telemetry/metrics"
-	"github.com/alexfalkowski/go-service/v3/telemetry/tracer"
+	"github.com/alexfalkowski/go-service/v4/net/http"
+	httptelemetry "github.com/alexfalkowski/go-service/v4/net/http/telemetry"
+	"github.com/alexfalkowski/go-service/v4/strings"
+	"github.com/alexfalkowski/go-service/v4/telemetry"
+	"github.com/alexfalkowski/go-service/v4/telemetry/metrics"
+	"github.com/alexfalkowski/go-service/v4/telemetry/tracer"
 )
 
 // NewHandler wraps next with HTTP server instrumentation. Operation routes and

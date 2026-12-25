@@ -7,5 +7,5 @@
 // Each server request owns a summary. Nested client calls contribute to it
 // and a client call without a parent owns its summary. Excluded requests skip ordinary request logging.
 //
-// Pass the injected logger to [github.com/alexfalkowski/go-service/v3/transport/http.WithClientLogger] and forward the request context.
+// Pass the injected logger to [github.com/alexfalkowski/go-service/v4/transport/http.WithClientLogger] and forward the request context.
 package logger

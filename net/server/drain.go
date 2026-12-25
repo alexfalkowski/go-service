@@ -1,7 +1,7 @@
 package server
 
 import (
-	"github.com/alexfalkowski/go-service/v3/errors"
+	"github.com/alexfalkowski/go-service/v4/errors"
 	"github.com/alexfalkowski/go-sync"
 )
 

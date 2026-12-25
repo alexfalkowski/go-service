@@ -4,12 +4,12 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	encodingstream "github.com/alexfalkowski/go-service/v3/encoding/stream"
-	"github.com/alexfalkowski/go-service/v3/internal/test"
-	"github.com/alexfalkowski/go-service/v3/net/http"
-	contentstream "github.com/alexfalkowski/go-service/v3/net/http/content/stream"
-	"github.com/alexfalkowski/go-service/v3/net/http/media"
-	"github.com/alexfalkowski/go-service/v3/strings"
+	encodingstream "github.com/alexfalkowski/go-service/v4/encoding/stream"
+	"github.com/alexfalkowski/go-service/v4/internal/test"
+	"github.com/alexfalkowski/go-service/v4/net/http"
+	contentstream "github.com/alexfalkowski/go-service/v4/net/http/content/stream"
+	"github.com/alexfalkowski/go-service/v4/net/http/media"
+	"github.com/alexfalkowski/go-service/v4/strings"
 	"github.com/stretchr/testify/require"
 )
 

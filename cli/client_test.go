@@ -3,13 +3,17 @@ package cli_test
 import (
 	"testing"
 
-	"github.com/alexfalkowski/go-service/v3/cli"
-	"github.com/alexfalkowski/go-service/v3/context"
-	"github.com/alexfalkowski/go-service/v3/internal/test"
-	"github.com/alexfalkowski/go-service/v3/os"
-	"github.com/alexfalkowski/go-service/v3/strings"
-	"github.com/alexfalkowski/go-service/v3/time"
+	"github.com/alexfalkowski/go-service/v4/cli"
+	"github.com/alexfalkowski/go-service/v4/context"
+	"github.com/alexfalkowski/go-service/v4/internal/test"
+	"github.com/alexfalkowski/go-service/v4/module"
+	"github.com/alexfalkowski/go-service/v4/net/http"
+	"github.com/alexfalkowski/go-service/v4/os"
+	"github.com/alexfalkowski/go-service/v4/strings"
+	"github.com/alexfalkowski/go-service/v4/time"
+	"github.com/alexfalkowski/go-service/v4/transport/http/hooks"
 	"github.com/alexfalkowski/go-signal/v2"
+	webhooks "github.com/standard-webhooks/standard-webhooks/libraries/go"
 	"github.com/stretchr/testify/require"
 )
 
@@ -48,6 +52,27 @@ func TestApplicationRunsClientCommand(t *testing.T) {
 		},
 	)
 	require.NoError(t, app.Run(t.Context()))
+}
+
+func TestApplicationClientSignsWebhook(t *testing.T) {
+	test.SetupCLI("client", "-config", test.FilePath("configs/config.yaml"))
+	req := &http.Request{Body: http.NoBody}
+
+	app := cli.NewApplication(func(c cli.Commander) {
+		cmd := c.AddClient("client", "Sign a webhook.", module.Client,
+			signal.Register(func(lc signal.Lifecycle, hook *hooks.Webhook) {
+				lc.Append(signal.Hook{
+					OnStart: func(context.Context) error {
+						return hook.Sign(req)
+					},
+				})
+			}),
+		)
+		cmd.AddConfig(strings.Empty)
+	})
+
+	require.NoError(t, app.Run(t.Context()))
+	require.NotEmpty(t, req.Header.Get(webhooks.HeaderWebhookSignature))
 }
 
 func TestApplicationClientCanRunTwice(t *testing.T) {

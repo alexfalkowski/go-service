@@ -1,18 +1,18 @@
 package http
 
 import (
-	tls "github.com/alexfalkowski/go-service/v3/crypto/tls/config"
-	"github.com/alexfalkowski/go-service/v3/env"
-	"github.com/alexfalkowski/go-service/v3/id"
-	"github.com/alexfalkowski/go-service/v3/id/uuid"
-	"github.com/alexfalkowski/go-service/v3/net/http"
-	"github.com/alexfalkowski/go-service/v3/os"
-	"github.com/alexfalkowski/go-service/v3/time"
-	"github.com/alexfalkowski/go-service/v3/transport/http/breaker"
-	"github.com/alexfalkowski/go-service/v3/transport/http/limiter"
-	"github.com/alexfalkowski/go-service/v3/transport/http/retry"
-	"github.com/alexfalkowski/go-service/v3/transport/http/telemetry/logger"
-	"github.com/alexfalkowski/go-service/v3/transport/http/token"
+	tls "github.com/alexfalkowski/go-service/v4/crypto/tls/config"
+	"github.com/alexfalkowski/go-service/v4/env"
+	"github.com/alexfalkowski/go-service/v4/id"
+	"github.com/alexfalkowski/go-service/v4/id/uuid"
+	"github.com/alexfalkowski/go-service/v4/net/http"
+	"github.com/alexfalkowski/go-service/v4/os"
+	"github.com/alexfalkowski/go-service/v4/time"
+	"github.com/alexfalkowski/go-service/v4/transport/http/breaker"
+	"github.com/alexfalkowski/go-service/v4/transport/http/limiter"
+	"github.com/alexfalkowski/go-service/v4/transport/http/retry"
+	"github.com/alexfalkowski/go-service/v4/transport/http/telemetry/logger"
+	"github.com/alexfalkowski/go-service/v4/transport/http/token"
 	"github.com/alexfalkowski/go-signal/v2"
 )
 
@@ -57,7 +57,7 @@ func (f clientOptionFunc) apply(o *clientOptions) {
 // When enabled, the composed RoundTripper will advertise support for gzip and transparently decompress
 // gzipped responses when the server sends them.
 //
-// This option uses [github.com/alexfalkowski/go-service/v3/net/http/compress] and wraps the underlying transport.
+// This option uses [github.com/alexfalkowski/go-service/v4/net/http/compress] and wraps the underlying transport.
 func WithClientCompression() ClientOption {
 	return clientOptionFunc(func(o *clientOptions) {
 		o.compression = true
@@ -164,7 +164,7 @@ func WithClientLogger(logger *logger.Logger) ClientOption {
 
 // WithClientUserAgent sets the user agent value used for metadata injection.
 //
-// The value is injected into outbound requests by the metadata RoundTripper ([github.com/alexfalkowski/go-service/v3/net/http/meta]).
+// The value is injected into outbound requests by the metadata RoundTripper ([github.com/alexfalkowski/go-service/v4/net/http/meta]).
 func WithClientUserAgent(userAgent env.UserAgent) ClientOption {
 	return clientOptionFunc(func(o *clientOptions) {
 		o.userAgent = userAgent
