@@ -269,13 +269,19 @@ See the [OpenTelemetry Contrib release notes](https://github.com/open-telemetry/
 
 ### Filesystem metrics on Linux
 
-With metrics enabled, go-service measures writable directory mounts that Linux lists with a `/dev/` source in the service process's mount table. This includes Kubernetes block storage volumes mounted that way. The configured Prometheus or OTLP exporter carries these metrics without any extra settings.
+With metrics enabled on Linux amd64 and arm64, go-service measures writable directory mounts that Linux lists with a `/dev/` source in the service process's mount table. This includes Kubernetes block storage volumes mounted that way. The configured Prometheus or OTLP exporter carries these metrics without any extra settings.
+
+Collection uses [go-linux](https://github.com/alexfalkowski/go-linux/blob/v7.21.0/docs/file.md) to read the process's mount table and check each opened directory against its mount ID. The process needs access to `/proc` and permission to call `openat2`, `statx` with `STATX_MNT_ID`, and `fstatfs`. A missing mount ID or a failed check skips that mount. Other operating systems and architectures emit no filesystem samples.
 
 `system.filesystem.limit` reports total bytes. `system.filesystem.usage` reports bytes in the `free`, `reserved`, and `used` states. For capacity alerts, use the `free` state, which reflects space available to an unprivileged process. Group the metrics by `system.filesystem.mountpoint` and service instance. Each reading describes the capacity Linux reports for the mounted directory, which can reflect a filesystem project quota. Replicas that share a volume can report the same capacity, so summing their readings can overcount it. The SDK limits each instrument to 2,000 data points by default. Each mount uses three usage points. Once the limit is reached, additional series share an `otel.metric.overflow=true` point with no mountpoint label.
 
-Collection skips FUSE filesystems (including block-backed `fuseblk`), read-only mounts, file mounts, and mounts that cannot be read for that sample. The usual container overlay, memory-backed, virtual, and network mounts have no `/dev/` source and are also skipped. Mount and device paths containing invalid UTF-8 are exported as Go-quoted strings with byte escapes. Non-Linux processes omit these metrics.
+Collection skips FUSE filesystems (including block-backed `fuseblk`), read-only mounts, file mounts, and mounts that cannot be read for that sample. The usual container overlay, memory-backed, virtual, and network mounts have no `/dev/` source and are also skipped. Mount and device paths containing invalid UTF-8 are exported as Go-quoted strings with byte escapes.
 
-A collection waits up to 100 ms for a filesystem scan. If the scan is still running, the exporter can use the last completed scan for up to two minutes from its start. After that, filesystem series are omitted until a fresh scan completes. Other instruments continue to report during a stalled scan.
+The default Linux sampler waits up to 100 ms for a filesystem scan. If the scan is still running, the exporter can use the last completed scan for up to two minutes from its start. After that, filesystem series are omitted until a fresh scan completes. Other instruments continue to report during a stalled scan.
+
+For a manually configured meter, `fs.StartWithSampler(meter, sampler)` accepts an `fs.Sampler` that supplies `[]fs.Sample` on each collection. This works on any platform and skips Linux mount discovery. Use it once per meter. The standard metrics provider already calls `fs.Start` with the platform sampler.
+
+OpenTelemetry waits for a custom sampler's `Sample` method to return before it can finish collecting metrics. Honor context cancellation and deadlines, set a time limit even when the reader supplies no deadline, and manage any snapshot reuse in the sampler.
 
 ### Prometheus
 

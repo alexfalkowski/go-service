@@ -1,24 +1,31 @@
-package fs
+//go:build linux && (amd64 || arm64)
+
+package mount
 
 import (
 	"github.com/alexfalkowski/go-service/v4/context"
-	"github.com/alexfalkowski/go-service/v4/os"
 	"github.com/alexfalkowski/go-service/v4/time"
 	"github.com/alexfalkowski/go-sync"
 )
 
-type snapshot struct {
-	started time.Time
-	mounts  []mountSample
+// NewSampler creates a sampler that runs at most one filesystem scan at a time.
+// While a scan is in flight, callers can reuse samples up to two minutes old.
+func NewSampler() Sampler {
+	return &scanner{}
 }
 
-type sampler struct {
-	fs      *os.FS
+type scanner struct {
 	latest  sync.Pointer[snapshot]
 	running sync.Bool
 }
 
-func (s *sampler) sample(ctx context.Context) []mountSample {
+type snapshot struct {
+	started time.Time
+	mounts  []Sample
+}
+
+// Sample waits for a fresh scan or returns the most recent usable snapshot.
+func (s *scanner) Sample(ctx context.Context) []Sample {
 	// Linux pathname lookup and statfs can block beyond the reader's deadline.
 	// A later scrape never queues a second probe while the worker is active.
 	if ctx.Err() != nil {
@@ -29,7 +36,7 @@ func (s *sampler) sample(ctx context.Context) []mountSample {
 		done := make(chan struct{})
 		go func() {
 			started := time.Now()
-			s.latest.Store(&snapshot{started: started, mounts: readMounts(s.fs)})
+			s.latest.Store(&snapshot{started: started, mounts: readMounts()})
 			s.running.Store(false)
 			close(done)
 		}()

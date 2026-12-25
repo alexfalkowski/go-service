@@ -9,6 +9,21 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestOpenFileCreatesExclusively(t *testing.T) {
+	path := test.FS.Join(t.TempDir(), "file.txt")
+	const flags = os.OpenWriteOnly | os.OpenCreate | os.OpenExclusive
+	file, err := os.OpenFile(path, flags, 0o600)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		require.NoError(t, file.Close())
+	})
+	_, err = file.WriteString("contents")
+	require.NoError(t, err)
+
+	_, err = os.OpenFile(path, flags, 0o600)
+	require.ErrorIs(t, err, io.ErrExist)
+}
+
 func TestOpenRootAllowsFileOperationsWithinDirectory(t *testing.T) {
 	dir := t.TempDir()
 	root, err := os.OpenRoot(dir)
