@@ -177,6 +177,8 @@ func filesystemPointsByMount(t *testing.T, result metrics.ResourceMetrics, name 
 			if m.Name != name {
 				continue
 			}
+			require.Equal(t, metrics.ScopeName, scope.Scope.Name)
+			require.Equal(t, attributes.SchemaURL, scope.Scope.SchemaURL)
 			require.Equal(t, "By", m.Unit)
 			sum, ok := m.Data.(metrics.Sum[int64])
 			require.True(t, ok, "%s must report a sum", name)

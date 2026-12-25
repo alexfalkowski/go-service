@@ -10,6 +10,7 @@ import (
 	"github.com/alexfalkowski/go-sync"
 	"go.opentelemetry.io/contrib/instrumentation/host"
 	"go.opentelemetry.io/contrib/instrumentation/runtime"
+	"go.opentelemetry.io/otel/metric"
 	sdk "go.opentelemetry.io/otel/sdk/metric"
 )
 
@@ -91,10 +92,11 @@ func NewMeterProvider(params MeterProviderParams) MeterProvider {
 
 	params.Lifecycle.Append(signal.Hook{
 		OnStart: func(_ context.Context) error {
+			meter := provider.Meter(ScopeName, metric.WithSchemaURL(attributes.SchemaURL))
 			err := errors.Join(
 				runtime.Start(runtime.WithMeterProvider(provider)),
 				host.Start(host.WithMeterProvider(provider)),
-				fs.Start(provider),
+				fs.Start(meter),
 			)
 
 			return prefix(err)
