@@ -1,7 +1,7 @@
 package cli
 
 import (
-	"github.com/alexfalkowski/go-service/v3/flag"
+	"github.com/alexfalkowski/go-service/v4/flag"
 	"github.com/alexfalkowski/go-signal/v2"
 )
 

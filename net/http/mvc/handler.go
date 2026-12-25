@@ -3,11 +3,11 @@ package mvc
 import (
 	"maps"
 
-	"github.com/alexfalkowski/go-service/v3/context"
-	"github.com/alexfalkowski/go-service/v3/net/http"
-	"github.com/alexfalkowski/go-service/v3/net/http/media"
-	"github.com/alexfalkowski/go-service/v3/net/http/meta"
-	"github.com/alexfalkowski/go-service/v3/net/http/status"
+	"github.com/alexfalkowski/go-service/v4/context"
+	"github.com/alexfalkowski/go-service/v4/net/http"
+	"github.com/alexfalkowski/go-service/v4/net/http/media"
+	"github.com/alexfalkowski/go-service/v4/net/http/meta"
+	"github.com/alexfalkowski/go-service/v4/net/http/status"
 )
 
 const (

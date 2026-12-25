@@ -4,10 +4,10 @@ import (
 	"fmt"
 
 	"github.com/alexfalkowski/go-health/v2/checker"
-	"github.com/alexfalkowski/go-service/v3/cache"
-	"github.com/alexfalkowski/go-service/v3/context"
-	"github.com/alexfalkowski/go-service/v3/errors"
-	"github.com/alexfalkowski/go-service/v3/time"
+	"github.com/alexfalkowski/go-service/v4/cache"
+	"github.com/alexfalkowski/go-service/v4/context"
+	"github.com/alexfalkowski/go-service/v4/errors"
+	"github.com/alexfalkowski/go-service/v4/time"
 	"github.com/alexfalkowski/go-sync"
 )
 

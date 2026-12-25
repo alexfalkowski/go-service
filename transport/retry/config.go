@@ -1,8 +1,8 @@
 package retry
 
 import (
-	"github.com/alexfalkowski/go-service/v3/strings"
-	"github.com/alexfalkowski/go-service/v3/time"
+	"github.com/alexfalkowski/go-service/v4/strings"
+	"github.com/alexfalkowski/go-service/v4/time"
 )
 
 // DefaultBackoff is the shared retry backoff used when [Config.Backoff] is unset.
@@ -18,11 +18,8 @@ const MaxAttempts uint64 = 10
 
 // Config configures retry behavior for an operation.
 //
-// This package defines configuration only; concrete retry behavior is implemented
-// by transport-specific packages (for example transport/http/retry and
-// transport/grpc/retry). As a result, the exact retry policy (what is retryable,
-// whether jitter is applied, etc.) is transport-defined, but these fields are
-// the common knobs most implementations interpret similarly.
+// HTTP and gRPC share these settings. Each transport decides which operations
+// and failures are eligible for retry.
 //
 // Timeout and Backoff are typed durations encoded as Go duration strings in config
 // (see [time.ParseDuration]), such as "250ms", "5s", or "1m".

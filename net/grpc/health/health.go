@@ -1,7 +1,7 @@
 package health
 
 import (
-	"github.com/alexfalkowski/go-service/v3/net/grpc"
+	"github.com/alexfalkowski/go-service/v4/net/grpc"
 	health "google.golang.org/grpc/health/grpc_health_v1"
 )
 

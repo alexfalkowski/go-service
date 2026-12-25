@@ -1,13 +1,13 @@
 package crypto
 
 import (
-	"github.com/alexfalkowski/go-service/v3/crypto/aes"
-	"github.com/alexfalkowski/go-service/v3/crypto/bcrypt"
-	"github.com/alexfalkowski/go-service/v3/crypto/ed25519"
-	"github.com/alexfalkowski/go-service/v3/crypto/hmac"
-	"github.com/alexfalkowski/go-service/v3/crypto/pem"
-	"github.com/alexfalkowski/go-service/v3/crypto/rand"
-	"github.com/alexfalkowski/go-service/v3/crypto/rsa"
+	"github.com/alexfalkowski/go-service/v4/crypto/aes"
+	"github.com/alexfalkowski/go-service/v4/crypto/bcrypt"
+	"github.com/alexfalkowski/go-service/v4/crypto/ed25519"
+	"github.com/alexfalkowski/go-service/v4/crypto/hmac"
+	"github.com/alexfalkowski/go-service/v4/crypto/pem"
+	"github.com/alexfalkowski/go-service/v4/crypto/rand"
+	"github.com/alexfalkowski/go-service/v4/crypto/rsa"
 	"github.com/alexfalkowski/go-signal/v2"
 )
 

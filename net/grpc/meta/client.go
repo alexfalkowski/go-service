@@ -1,13 +1,13 @@
 package meta
 
 import (
-	"github.com/alexfalkowski/go-service/v3/context"
-	"github.com/alexfalkowski/go-service/v3/env"
-	"github.com/alexfalkowski/go-service/v3/id"
-	"github.com/alexfalkowski/go-service/v3/meta"
-	"github.com/alexfalkowski/go-service/v3/net/header"
-	"github.com/alexfalkowski/go-service/v3/slices"
-	"github.com/alexfalkowski/go-service/v3/strings"
+	"github.com/alexfalkowski/go-service/v4/context"
+	"github.com/alexfalkowski/go-service/v4/env"
+	"github.com/alexfalkowski/go-service/v4/id"
+	"github.com/alexfalkowski/go-service/v4/meta"
+	"github.com/alexfalkowski/go-service/v4/net/header"
+	"github.com/alexfalkowski/go-service/v4/slices"
+	"github.com/alexfalkowski/go-service/v4/strings"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
 )

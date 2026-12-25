@@ -1,10 +1,10 @@
 package telemetry
 
 import (
-	"github.com/alexfalkowski/go-service/v3/telemetry/errors"
-	"github.com/alexfalkowski/go-service/v3/telemetry/logger"
-	"github.com/alexfalkowski/go-service/v3/telemetry/metrics"
-	"github.com/alexfalkowski/go-service/v3/telemetry/tracer"
+	"github.com/alexfalkowski/go-service/v4/telemetry/errors"
+	"github.com/alexfalkowski/go-service/v4/telemetry/logger"
+	"github.com/alexfalkowski/go-service/v4/telemetry/metrics"
+	"github.com/alexfalkowski/go-service/v4/telemetry/tracer"
 	"github.com/alexfalkowski/go-signal/v2"
 )
 
@@ -13,10 +13,10 @@ import (
 // Including this module in a go-signal application enables the go-service telemetry
 // wiring for:
 //
-//   - logging ([github.com/alexfalkowski/go-service/v3/telemetry/logger.Module]),
-//   - metrics ([github.com/alexfalkowski/go-service/v3/telemetry/metrics.Module]),
-//   - tracing ([github.com/alexfalkowski/go-service/v3/telemetry/tracer.Module]), and
-//   - OpenTelemetry internal error handling ([github.com/alexfalkowski/go-service/v3/telemetry/errors.Module]).
+//   - logging ([github.com/alexfalkowski/go-service/v4/telemetry/logger.Module]),
+//   - metrics ([github.com/alexfalkowski/go-service/v4/telemetry/metrics.Module]),
+//   - tracing ([github.com/alexfalkowski/go-service/v4/telemetry/tracer.Module]), and
+//   - OpenTelemetry internal error handling ([github.com/alexfalkowski/go-service/v4/telemetry/errors.Module]).
 //
 // In addition, Module constructs [NewPropagator] and registers it with
 // [RegisterPropagation], which configures the global OpenTelemetry

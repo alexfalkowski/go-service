@@ -3,9 +3,9 @@ package os_test
 import (
 	"testing"
 
-	"github.com/alexfalkowski/go-service/v3/internal/test"
-	"github.com/alexfalkowski/go-service/v3/io"
-	"github.com/alexfalkowski/go-service/v3/os"
+	"github.com/alexfalkowski/go-service/v4/internal/test"
+	"github.com/alexfalkowski/go-service/v4/io"
+	"github.com/alexfalkowski/go-service/v4/os"
 	"github.com/stretchr/testify/require"
 )
 

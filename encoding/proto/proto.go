@@ -1,9 +1,9 @@
 package proto
 
 import (
-	"github.com/alexfalkowski/go-service/v3/encoding/errors"
-	"github.com/alexfalkowski/go-service/v3/io"
-	"github.com/alexfalkowski/go-service/v3/reflect"
+	"github.com/alexfalkowski/go-service/v4/encoding/errors"
+	"github.com/alexfalkowski/go-service/v4/io"
+	"github.com/alexfalkowski/go-service/v4/reflect"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 )

@@ -4,22 +4,22 @@ import (
 	"cmp"
 	"math"
 
-	"github.com/alexfalkowski/go-service/v3/config/server"
-	"github.com/alexfalkowski/go-service/v3/env"
-	"github.com/alexfalkowski/go-service/v3/errors"
-	"github.com/alexfalkowski/go-service/v3/id"
-	"github.com/alexfalkowski/go-service/v3/meta"
-	"github.com/alexfalkowski/go-service/v3/net"
-	"github.com/alexfalkowski/go-service/v3/net/grpc"
-	"github.com/alexfalkowski/go-service/v3/net/grpc/config"
-	grpcserver "github.com/alexfalkowski/go-service/v3/net/grpc/server"
-	"github.com/alexfalkowski/go-service/v3/os"
-	"github.com/alexfalkowski/go-service/v3/telemetry"
-	"github.com/alexfalkowski/go-service/v3/token/access"
-	"github.com/alexfalkowski/go-service/v3/transport/grpc/limiter"
-	grpctelemetry "github.com/alexfalkowski/go-service/v3/transport/grpc/telemetry"
-	"github.com/alexfalkowski/go-service/v3/transport/grpc/telemetry/logger"
-	"github.com/alexfalkowski/go-service/v3/transport/grpc/token"
+	"github.com/alexfalkowski/go-service/v4/config/server"
+	"github.com/alexfalkowski/go-service/v4/env"
+	"github.com/alexfalkowski/go-service/v4/errors"
+	"github.com/alexfalkowski/go-service/v4/id"
+	"github.com/alexfalkowski/go-service/v4/meta"
+	"github.com/alexfalkowski/go-service/v4/net"
+	"github.com/alexfalkowski/go-service/v4/net/grpc"
+	"github.com/alexfalkowski/go-service/v4/net/grpc/config"
+	grpcserver "github.com/alexfalkowski/go-service/v4/net/grpc/server"
+	"github.com/alexfalkowski/go-service/v4/os"
+	"github.com/alexfalkowski/go-service/v4/telemetry"
+	"github.com/alexfalkowski/go-service/v4/transport/access"
+	"github.com/alexfalkowski/go-service/v4/transport/grpc/limiter"
+	grpctelemetry "github.com/alexfalkowski/go-service/v4/transport/grpc/telemetry"
+	"github.com/alexfalkowski/go-service/v4/transport/grpc/telemetry/logger"
+	"github.com/alexfalkowski/go-service/v4/transport/grpc/token"
 	"github.com/alexfalkowski/go-signal/v2"
 )
 
@@ -31,7 +31,6 @@ import (
 // Optional fields:
 //   - `Logger`: enables server-side RPC outcome logging when non-nil.
 //   - `Limiter`: enables server-side rate limiting when non-nil.
-//   - `Verifier`: verifies methods that inherit the transport default.
 //   - `Access`: checks grants for protected methods. Explicit token kinds require a grant.
 //   - `Unary`/`Stream`: allow callers to inject additional interceptors (and are optional in DI).
 //   - `Options`: allow callers to pass additional raw [grpc.ServerOption] values not modeled by this
@@ -44,9 +43,6 @@ type ServerParams struct {
 
 	// ID generates request IDs when one is not already present.
 	ID id.Generator
-
-	// Verifier verifies methods that inherit the transport default.
-	Verifier token.Verifier
 
 	// Access checks grants for protected methods. Explicit token kinds require a grant.
 	Access access.Controller
@@ -127,7 +123,7 @@ func NewServer(params ServerParams) (*Server, error) {
 		return nil, prefix(err)
 	}
 
-	auth := token.NewServer(params.MethodPolicy, params.Verifier, params.Verifiers, params.Access)
+	auth := token.NewServer(params.MethodPolicy, params.Verifiers, params.Access)
 	options := []grpc.ServerOption{
 		unaryServerOption(params, auth),
 		streamServerOption(params, auth),
@@ -175,7 +171,7 @@ func (s *Server) ServiceRegistrar() grpc.ServiceRegistrar {
 //
 // It returns nil if s is nil (for example, when the transport is disabled).
 // This method is commonly used by higher-level wiring to collect enabled server services for lifecycle
-// registration (see [github.com/alexfalkowski/go-service/v3/transport.NewServers] and [github.com/alexfalkowski/go-service/v3/net/server.Register]).
+// registration (see [github.com/alexfalkowski/go-service/v4/transport.NewServers] and [github.com/alexfalkowski/go-service/v4/net/server.Register]).
 func (s *Server) GetService() *grpcserver.Service {
 	if s == nil {
 		return nil

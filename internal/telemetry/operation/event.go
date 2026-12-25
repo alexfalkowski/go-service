@@ -3,9 +3,9 @@ package operation
 import (
 	"log/slog"
 
-	"github.com/alexfalkowski/go-service/v3/context"
-	"github.com/alexfalkowski/go-service/v3/strings"
-	"github.com/alexfalkowski/go-service/v3/time"
+	"github.com/alexfalkowski/go-service/v4/context"
+	"github.com/alexfalkowski/go-service/v4/strings"
+	"github.com/alexfalkowski/go-service/v4/time"
 	"github.com/alexfalkowski/go-sync"
 	"go.opentelemetry.io/otel/trace"
 )

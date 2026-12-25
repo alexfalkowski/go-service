@@ -4,13 +4,13 @@ import (
 	"path"
 	"strconv"
 
-	"github.com/alexfalkowski/go-service/v3/context"
-	"github.com/alexfalkowski/go-service/v3/errors"
-	"github.com/alexfalkowski/go-service/v3/io"
-	"github.com/alexfalkowski/go-service/v3/net/http"
-	"github.com/alexfalkowski/go-service/v3/net/http/media"
-	"github.com/alexfalkowski/go-service/v3/net/http/status"
-	"github.com/alexfalkowski/go-service/v3/strings"
+	"github.com/alexfalkowski/go-service/v4/context"
+	"github.com/alexfalkowski/go-service/v4/errors"
+	"github.com/alexfalkowski/go-service/v4/io"
+	"github.com/alexfalkowski/go-service/v4/net/http"
+	"github.com/alexfalkowski/go-service/v4/net/http/media"
+	"github.com/alexfalkowski/go-service/v4/net/http/status"
+	"github.com/alexfalkowski/go-service/v4/strings"
 )
 
 // File returns a handler for one file in fsys.

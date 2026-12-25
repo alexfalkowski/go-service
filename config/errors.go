@@ -1,6 +1,6 @@
 package config
 
-import "github.com/alexfalkowski/go-service/v3/errors"
+import "github.com/alexfalkowski/go-service/v4/errors"
 
 // ErrNoEncoder is returned when the configuration kind cannot be decoded because there is no
 // registered encoder/decoder for it.

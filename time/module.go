@@ -16,9 +16,9 @@ import "github.com/alexfalkowski/go-signal/v2"
 // This module does not force the application to use network time; it only makes the
 // provider available for optional injection.
 //
-// It also contributes a [github.com/alexfalkowski/go-service/v3/config/validate.Validation] to the
+// It also contributes a [github.com/alexfalkowski/go-service/v4/config/validate.Validation] to the
 // shared "validations" group consumed by
-// [github.com/alexfalkowski/go-service/v3/config/validate.NewValidator].
+// [github.com/alexfalkowski/go-service/v4/config/validate.NewValidator].
 var Module = signal.Module(
 	signal.Constructor(NewNetwork),
 	signal.Constructor(newValidation),

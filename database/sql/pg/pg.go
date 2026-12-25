@@ -1,10 +1,10 @@
 package pg
 
 import (
-	"github.com/alexfalkowski/go-service/v3/database/sql/driver"
-	"github.com/alexfalkowski/go-service/v3/database/sql/telemetry"
-	"github.com/alexfalkowski/go-service/v3/os"
-	"github.com/alexfalkowski/go-service/v3/telemetry/attributes"
+	"github.com/alexfalkowski/go-service/v4/database/sql/driver"
+	"github.com/alexfalkowski/go-service/v4/database/sql/telemetry"
+	"github.com/alexfalkowski/go-service/v4/os"
+	"github.com/alexfalkowski/go-service/v4/telemetry/attributes"
 	"github.com/alexfalkowski/go-signal/v2"
 	pgx "github.com/jackc/pgx/v5/stdlib"
 )
@@ -16,9 +16,9 @@ func Driver() driver.Driver {
 
 // Register registers [Driver] under the name "pg".
 //
-// The registration is performed via [github.com/alexfalkowski/go-service/v3/database/sql/driver.Register], which wraps
+// The registration is performed via [github.com/alexfalkowski/go-service/v4/database/sql/driver.Register], which wraps
 // the underlying driver with OpenTelemetry instrumentation via
-// [github.com/alexfalkowski/go-service/v3/database/sql/telemetry] when logging, tracing or metrics are enabled.
+// [github.com/alexfalkowski/go-service/v4/database/sql/telemetry] when logging, tracing or metrics are enabled.
 // The returned error from registration is intentionally ignored.
 func Register() {
 	_ = driver.Register("pg", Driver(), options()...)
@@ -39,8 +39,8 @@ func Register() {
 // database or verify network reachability. Call the returned DBs Ping helpers or
 // register a DB health checker when readiness must prove connectivity.
 //
-// The returned type is aliased by the root [github.com/alexfalkowski/go-service/v3/database/sql] package as
-// [github.com/alexfalkowski/go-service/v3/database/sql.DBs] for higher-level callers.
+// The returned type is aliased by the root [github.com/alexfalkowski/go-service/v4/database/sql] package as
+// [github.com/alexfalkowski/go-service/v4/database/sql.DBs] for higher-level callers.
 func Connect(fs *os.FS, cfg *Config) (*driver.DBs, error) {
 	if !cfg.IsEnabled() {
 		return nil, nil

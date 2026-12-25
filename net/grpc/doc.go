@@ -5,7 +5,7 @@
 //
 // # Server configuration
 //
-// Set keepalive and connection options under transport.grpc.options. The following durations default to [github.com/alexfalkowski/go-service/v3/time.DefaultTimeout].
+// Set keepalive and connection options under transport.grpc.options. The following durations default to [github.com/alexfalkowski/go-service/v4/time.DefaultTimeout].
 //
 //   - keepalive_enforcement_policy_ping_min_time
 //   - keepalive_max_connection_idle

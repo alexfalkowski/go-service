@@ -1,7 +1,7 @@
 package grpc
 
 import (
-	"github.com/alexfalkowski/go-service/v3/os"
+	"github.com/alexfalkowski/go-service/v4/os"
 )
 
 var fs *os.FS
@@ -9,7 +9,7 @@ var fs *os.FS
 // Register injects the filesystem dependency used by this package.
 //
 // The registered filesystem is consulted when constructing TLS configuration for both clients and servers.
-// It is used by [github.com/alexfalkowski/go-service/v3/config/server.NewConfig] and [github.com/alexfalkowski/go-service/v3/config/client.NewConfig] to resolve TLS
+// It is used by [github.com/alexfalkowski/go-service/v4/config/server.NewConfig] and [github.com/alexfalkowski/go-service/v4/config/client.NewConfig] to resolve TLS
 // "source strings" (for example `file:<path>` or `env:VAR`) via the
 // [os.FS.ReadSource] helper when materializing a runtime `*crypto/tls.Config`.
 //

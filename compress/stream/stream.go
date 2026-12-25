@@ -1,8 +1,8 @@
 package stream
 
 import (
-	"github.com/alexfalkowski/go-service/v3/compress/stream/io"
-	"github.com/alexfalkowski/go-service/v3/context"
+	"github.com/alexfalkowski/go-service/v4/compress/stream/io"
+	"github.com/alexfalkowski/go-service/v4/context"
 )
 
 // Compressor compresses and decompresses streams with memory bounded

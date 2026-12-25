@@ -1,13 +1,13 @@
 package config
 
 import (
-	"github.com/alexfalkowski/go-service/v3/meta"
-	"github.com/alexfalkowski/go-service/v3/os"
-	"github.com/alexfalkowski/go-service/v3/telemetry"
-	"github.com/alexfalkowski/go-service/v3/telemetry/attributes"
-	"github.com/alexfalkowski/go-service/v3/telemetry/logger"
-	"github.com/alexfalkowski/go-service/v3/telemetry/metrics"
-	"github.com/alexfalkowski/go-service/v3/telemetry/tracer"
+	"github.com/alexfalkowski/go-service/v4/meta"
+	"github.com/alexfalkowski/go-service/v4/os"
+	"github.com/alexfalkowski/go-service/v4/telemetry"
+	"github.com/alexfalkowski/go-service/v4/telemetry/attributes"
+	"github.com/alexfalkowski/go-service/v4/telemetry/logger"
+	"github.com/alexfalkowski/go-service/v4/telemetry/metrics"
+	"github.com/alexfalkowski/go-service/v4/telemetry/tracer"
 )
 
 func attributeMap(cfg *Config) attributes.Map {

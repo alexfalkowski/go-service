@@ -1,8 +1,8 @@
 package content
 
 import (
-	"github.com/alexfalkowski/go-service/v3/net/http/content/stream"
-	"github.com/alexfalkowski/go-service/v3/net/http/content/unary"
+	"github.com/alexfalkowski/go-service/v4/net/http/content/stream"
+	"github.com/alexfalkowski/go-service/v4/net/http/content/unary"
 	"github.com/alexfalkowski/go-signal/v2"
 )
 

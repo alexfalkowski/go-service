@@ -3,8 +3,8 @@ package telemetry
 import (
 	"database/sql/driver"
 
-	"github.com/alexfalkowski/go-service/v3/context"
-	"github.com/alexfalkowski/go-service/v3/io"
+	"github.com/alexfalkowski/go-service/v4/context"
+	"github.com/alexfalkowski/go-service/v4/io"
 )
 
 type otelDriver struct {

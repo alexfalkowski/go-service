@@ -3,11 +3,11 @@ package stream_test
 import (
 	"testing"
 
-	"github.com/alexfalkowski/go-service/v3/compress/stream"
-	"github.com/alexfalkowski/go-service/v3/compress/stream/none"
-	"github.com/alexfalkowski/go-service/v3/compress/stream/snappy"
-	"github.com/alexfalkowski/go-service/v3/compress/stream/zstd"
-	"github.com/alexfalkowski/go-service/v3/module"
+	"github.com/alexfalkowski/go-service/v4/compress/stream"
+	"github.com/alexfalkowski/go-service/v4/compress/stream/none"
+	"github.com/alexfalkowski/go-service/v4/compress/stream/snappy"
+	"github.com/alexfalkowski/go-service/v4/compress/stream/zstd"
+	"github.com/alexfalkowski/go-service/v4/module"
 	"github.com/alexfalkowski/go-signal/v2"
 	"github.com/stretchr/testify/require"
 )

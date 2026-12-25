@@ -1,16 +1,16 @@
 package http
 
 import (
-	"github.com/alexfalkowski/go-service/v3/config/client"
-	"github.com/alexfalkowski/go-service/v3/context"
-	"github.com/alexfalkowski/go-service/v3/net/http"
-	"github.com/alexfalkowski/go-service/v3/net/http/compress"
-	"github.com/alexfalkowski/go-service/v3/net/http/meta"
-	"github.com/alexfalkowski/go-service/v3/transport/http/breaker"
-	"github.com/alexfalkowski/go-service/v3/transport/http/limiter"
-	"github.com/alexfalkowski/go-service/v3/transport/http/retry"
-	"github.com/alexfalkowski/go-service/v3/transport/http/telemetry/logger"
-	"github.com/alexfalkowski/go-service/v3/transport/http/token"
+	"github.com/alexfalkowski/go-service/v4/config/client"
+	"github.com/alexfalkowski/go-service/v4/context"
+	"github.com/alexfalkowski/go-service/v4/net/http"
+	"github.com/alexfalkowski/go-service/v4/net/http/compress"
+	"github.com/alexfalkowski/go-service/v4/net/http/meta"
+	"github.com/alexfalkowski/go-service/v4/transport/http/breaker"
+	"github.com/alexfalkowski/go-service/v4/transport/http/limiter"
+	"github.com/alexfalkowski/go-service/v4/transport/http/retry"
+	"github.com/alexfalkowski/go-service/v4/transport/http/telemetry/logger"
+	"github.com/alexfalkowski/go-service/v4/transport/http/token"
 	"github.com/alexfalkowski/go-signal/v2"
 )
 

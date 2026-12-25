@@ -5,15 +5,15 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/alexfalkowski/go-service/v3/context"
-	"github.com/alexfalkowski/go-service/v3/encoding/json"
-	"github.com/alexfalkowski/go-service/v3/internal/test"
-	"github.com/alexfalkowski/go-service/v3/net/http"
-	"github.com/alexfalkowski/go-service/v3/net/http/content/stream"
-	"github.com/alexfalkowski/go-service/v3/net/http/media"
-	"github.com/alexfalkowski/go-service/v3/net/http/rpc"
-	"github.com/alexfalkowski/go-service/v3/strings"
-	"github.com/alexfalkowski/go-service/v3/token"
+	"github.com/alexfalkowski/go-service/v4/context"
+	"github.com/alexfalkowski/go-service/v4/encoding/json"
+	"github.com/alexfalkowski/go-service/v4/internal/test"
+	"github.com/alexfalkowski/go-service/v4/net/http"
+	"github.com/alexfalkowski/go-service/v4/net/http/content/stream"
+	"github.com/alexfalkowski/go-service/v4/net/http/media"
+	"github.com/alexfalkowski/go-service/v4/net/http/rpc"
+	"github.com/alexfalkowski/go-service/v4/strings"
+	"github.com/alexfalkowski/go-service/v4/transport/auth"
 	"github.com/stretchr/testify/require"
 )
 
@@ -43,9 +43,11 @@ func TestRouteAppliesRouteOptions(t *testing.T) {
 	router := http.NewRouter(mux, policy)
 	server := rpc.NewServer(router, test.UnaryContent, test.StreamContent, stream.Options{})
 
-	server.Route("/hello", test.SuccessSayHello, http.WithRouteOperation(), http.WithRouteAuth(token.None))
+	server.Route("/hello", test.SuccessSayHello, http.WithRouteOperation(), http.WithRouteAuth(auth.None))
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/hello", http.NoBody)
+	_, req.Pattern = mux.Handler(req)
+
 	require.True(t, policy.IsOperation(req))
 	require.True(t, policy.IsUnauthenticated(req))
 	require.True(t, policy.IsRPC(req), "unary RPC should retain its RPC identity")
@@ -74,7 +76,7 @@ func TestStreamRouteRecvAndSendOverHTTP2(t *testing.T) {
 				return err
 			}
 		}
-	}, http.WithRouteOperation(), http.WithRouteAuth(token.None))
+	}, http.WithRouteOperation(), http.WithRouteAuth(auth.None))
 
 	body := "{\"Name\":\"Bob\"}\n{\"Name\":\"Alice\"}\n"
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/hello", strings.NewReader(body))

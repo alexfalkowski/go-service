@@ -1,9 +1,9 @@
 package cache
 
 import (
-	"github.com/alexfalkowski/go-service/v3/context"
-	"github.com/alexfalkowski/go-service/v3/ptr"
-	"github.com/alexfalkowski/go-service/v3/time"
+	"github.com/alexfalkowski/go-service/v4/context"
+	"github.com/alexfalkowski/go-service/v4/ptr"
+	"github.com/alexfalkowski/go-service/v4/time"
 )
 
 var cache *Cache

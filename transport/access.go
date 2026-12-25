@@ -1,8 +1,8 @@
 package transport
 
 import (
-	"github.com/alexfalkowski/go-service/v3/os"
-	"github.com/alexfalkowski/go-service/v3/token/access"
+	"github.com/alexfalkowski/go-service/v4/os"
+	"github.com/alexfalkowski/go-service/v4/transport/access"
 )
 
 // NewAccessController constructs the shared transport access controller.

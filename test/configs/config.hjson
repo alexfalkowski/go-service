@@ -1,9 +1,6 @@
 {
   // HJSON config fixture for config decoder coverage.
   environment: development
-  debug: {
-    address: "tcp://localhost:6060"
-  }
   cache: {
     kind: redis
     encoder: protobuf
@@ -33,7 +30,6 @@
   feature: {
     endpoint: "localhost:9000"
     token: {
-      kind: opaque
       opaque: {
         bearer: "env:FEATURE_TOKEN"
       }
@@ -53,13 +49,6 @@
       max_backoff: "5s"
     }
     timeout: "10s"
-  }
-  hooks: {
-    key: current
-    secrets: {
-      current: "file:../test/secrets/hooks"
-      previous: "file:../test/secrets/hooks_previous"
-    }
   }
   id: {
     kind: uuid
@@ -152,9 +141,19 @@
     endpoint: "time.cloudflare.com"
   }
   transport: {
+    debug: {
+      address: "tcp://localhost:6060"
+    }
     access: {
       model: "file:../test/configs/rbac.conf"
       policy: "file:../test/configs/rbac.csv"
+    }
+    hooks: {
+      key: current
+      secrets: {
+        current: "file:../test/secrets/hooks"
+        previous: "file:../test/secrets/hooks_previous"
+      }
     }
     http: {
       address: "tcp://localhost:11000"
@@ -178,7 +177,6 @@
       }
       timeout: "10s"
       token: {
-        kind: jwt
         opaque: {
           tokens: [
             {
@@ -233,7 +231,6 @@
       }
       timeout: "10s"
       token: {
-        kind: jwt
         jwt: {
           iss: iss
           exp: "1h"

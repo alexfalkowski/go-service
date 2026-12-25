@@ -1,21 +1,19 @@
 package config
 
 import (
-	cache "github.com/alexfalkowski/go-service/v3/cache/config"
-	"github.com/alexfalkowski/go-service/v3/config/validate"
-	"github.com/alexfalkowski/go-service/v3/crypto"
-	"github.com/alexfalkowski/go-service/v3/database/sql"
-	"github.com/alexfalkowski/go-service/v3/database/sql/pg"
-	"github.com/alexfalkowski/go-service/v3/debug"
-	"github.com/alexfalkowski/go-service/v3/env"
-	"github.com/alexfalkowski/go-service/v3/feature"
-	"github.com/alexfalkowski/go-service/v3/hooks"
-	"github.com/alexfalkowski/go-service/v3/id"
-	"github.com/alexfalkowski/go-service/v3/ptr"
-	"github.com/alexfalkowski/go-service/v3/reflect"
-	"github.com/alexfalkowski/go-service/v3/telemetry"
-	"github.com/alexfalkowski/go-service/v3/time"
-	"github.com/alexfalkowski/go-service/v3/transport"
+	cache "github.com/alexfalkowski/go-service/v4/cache/config"
+	"github.com/alexfalkowski/go-service/v4/config/validate"
+	"github.com/alexfalkowski/go-service/v4/crypto"
+	"github.com/alexfalkowski/go-service/v4/database/sql"
+	"github.com/alexfalkowski/go-service/v4/database/sql/pg"
+	"github.com/alexfalkowski/go-service/v4/env"
+	"github.com/alexfalkowski/go-service/v4/feature"
+	"github.com/alexfalkowski/go-service/v4/id"
+	"github.com/alexfalkowski/go-service/v4/ptr"
+	"github.com/alexfalkowski/go-service/v4/reflect"
+	"github.com/alexfalkowski/go-service/v4/telemetry"
+	"github.com/alexfalkowski/go-service/v4/time"
+	"github.com/alexfalkowski/go-service/v4/transport"
 )
 
 // NewConfig decodes configuration into a newly allocated *T and validates it.
@@ -51,7 +49,7 @@ func NewConfig[T any](decoder Decoder, validator *validate.Validator) (*T, error
 
 // Config is the standard top-level configuration shape for a go-service based service.
 //
-// It composes feature configurations from other packages (debug, cache, crypto, telemetry, transports, etc.)
+// It composes feature configurations from other packages (cache, crypto, telemetry, transports, etc.)
 // so services can embed a single `config.Config` and get consistent wiring.
 //
 // # Optional pointers and "enabled" semantics
@@ -62,13 +60,10 @@ func NewConfig[T any](decoder Decoder, validator *validate.Validator) (*T, error
 //
 // # Transport-derived projections
 //
-// Some subsystems are nested (for example HTTP/GRPC under Transport, and PG under SQL). The config
+// Some subsystems are nested (for example debug, HTTP and gRPC under Transport, and PG under SQL). The config
 // module wiring provides small projection constructors (see config/module.go) that safely return nil
 // when the parent sub-config is disabled.
 type Config struct {
-	// Debug configures the debug server and related debugging endpoints.
-	Debug *debug.Config `yaml:"debug,omitempty" json:"debug,omitempty" toml:"debug,omitempty"`
-
 	// Cache configures the cache subsystem (implementation kind and implementation-specific options).
 	Cache *cache.Config `yaml:"cache,omitempty" json:"cache,omitempty" toml:"cache,omitempty"`
 
@@ -77,9 +72,6 @@ type Config struct {
 
 	// Feature configures feature client behavior used by some internal feature integrations.
 	Feature *feature.Config `yaml:"feature,omitempty" json:"feature,omitempty" toml:"feature,omitempty"`
-
-	// Hooks configures webhook behavior (for example the shared secret used to validate incoming hooks).
-	Hooks *hooks.Config `yaml:"hooks,omitempty" json:"hooks,omitempty" toml:"hooks,omitempty"`
 
 	// ID configures ID generation (for example which generator kind to use).
 	ID *id.Config `yaml:"id,omitempty" json:"id,omitempty" toml:"id,omitempty"`
@@ -93,7 +85,7 @@ type Config struct {
 	// Time configures a network time provider (for example NTP/NTS) used by the service.
 	Time *time.Config `yaml:"time,omitempty" json:"time,omitempty" toml:"time,omitempty"`
 
-	// Transport configures inbound/outbound transports (HTTP and gRPC).
+	// Transport configures the debug, HTTP and gRPC servers and shared webhook settings.
 	Transport *transport.Config `yaml:"transport,omitempty" json:"transport,omitempty" toml:"transport,omitempty"`
 
 	// Environment is the service environment (for example local/dev/stage/prod) used to drive environment-specific behavior.
@@ -102,10 +94,6 @@ type Config struct {
 
 func cacheConfig(cfg *Config) *cache.Config {
 	return cfg.Cache
-}
-
-func debugConfig(cfg *Config) *debug.Config {
-	return cfg.Debug
 }
 
 func environmentConfig(cfg *Config) env.Environment {
@@ -118,10 +106,6 @@ func featureConfig(cfg *Config) *feature.Config {
 
 func idConfig(cfg *Config) *id.Config {
 	return cfg.ID
-}
-
-func hooksConfig(cfg *Config) *hooks.Config {
-	return cfg.Hooks
 }
 
 func pgConfig(cfg *Config) *pg.Config {

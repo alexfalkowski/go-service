@@ -1,9 +1,9 @@
 package test
 
 import (
-	"github.com/alexfalkowski/go-service/v3/context"
-	"github.com/alexfalkowski/go-service/v3/net"
-	"github.com/alexfalkowski/go-service/v3/time"
+	"github.com/alexfalkowski/go-service/v4/context"
+	"github.com/alexfalkowski/go-service/v4/net"
+	"github.com/alexfalkowski/go-service/v4/time"
 )
 
 // Connect retries dialing address for up to one second until it succeeds.

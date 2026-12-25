@@ -5,17 +5,18 @@ import (
 	"testing"
 
 	"github.com/alexfalkowski/go-health/v2/server"
-	"github.com/alexfalkowski/go-service/v3/context"
-	"github.com/alexfalkowski/go-service/v3/internal/test"
-	"github.com/alexfalkowski/go-service/v3/net/grpc"
-	"github.com/alexfalkowski/go-service/v3/net/grpc/codes"
-	"github.com/alexfalkowski/go-service/v3/net/grpc/health"
-	"github.com/alexfalkowski/go-service/v3/net/grpc/meta"
-	"github.com/alexfalkowski/go-service/v3/net/grpc/status"
-	"github.com/alexfalkowski/go-service/v3/net/http"
-	netserver "github.com/alexfalkowski/go-service/v3/net/server"
-	"github.com/alexfalkowski/go-service/v3/time"
-	grpchealth "github.com/alexfalkowski/go-service/v3/transport/grpc/health"
+	"github.com/alexfalkowski/go-service/v4/context"
+	"github.com/alexfalkowski/go-service/v4/internal/test"
+	"github.com/alexfalkowski/go-service/v4/net/grpc"
+	"github.com/alexfalkowski/go-service/v4/net/grpc/codes"
+	"github.com/alexfalkowski/go-service/v4/net/grpc/health"
+	"github.com/alexfalkowski/go-service/v4/net/grpc/meta"
+	"github.com/alexfalkowski/go-service/v4/net/grpc/status"
+	"github.com/alexfalkowski/go-service/v4/net/http"
+	netserver "github.com/alexfalkowski/go-service/v4/net/server"
+	"github.com/alexfalkowski/go-service/v4/time"
+	"github.com/alexfalkowski/go-service/v4/transport/auth"
+	grpchealth "github.com/alexfalkowski/go-service/v4/transport/grpc/health"
 	"github.com/alexfalkowski/go-sync"
 	"github.com/stretchr/testify/require"
 )
@@ -204,7 +205,7 @@ func TestCheckReportsServiceNotFound(t *testing.T) {
 func TestIgnoreAuthCheck(t *testing.T) {
 	world := newGRPCHealthWorld(t, test.StatusURL("200"),
 		test.WithWorldTelemetry("otlp"),
-		test.WithWorldToken(nil, test.NewVerifier("test")),
+		test.WithWorldToken(auth.JWT, nil, test.NewVerifier("test")),
 	)
 	requireGRPCReady(t, world)
 
@@ -612,7 +613,7 @@ func TestWatchReportsServiceNotFoundWhenDraining(t *testing.T) {
 func TestIgnoreAuthWatch(t *testing.T) {
 	world := newGRPCHealthWorld(t, test.StatusURL("200"),
 		test.WithWorldTelemetry("otlp"),
-		test.WithWorldToken(nil, test.NewVerifier("test")),
+		test.WithWorldToken(auth.JWT, nil, test.NewVerifier("test")),
 	)
 	requireGRPCReady(t, world)
 

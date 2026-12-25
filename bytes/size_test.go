@@ -3,8 +3,8 @@ package bytes_test
 import (
 	"testing"
 
-	"github.com/alexfalkowski/go-service/v3/bytes"
-	"github.com/alexfalkowski/go-service/v3/encoding/json"
+	"github.com/alexfalkowski/go-service/v4/bytes"
+	"github.com/alexfalkowski/go-service/v4/encoding/json"
 	"github.com/stretchr/testify/require"
 )
 

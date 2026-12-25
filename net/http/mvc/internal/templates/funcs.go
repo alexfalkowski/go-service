@@ -3,7 +3,7 @@ package templates
 import (
 	"log/slog"
 
-	"github.com/alexfalkowski/go-service/v3/runtime"
+	"github.com/alexfalkowski/go-service/v4/runtime"
 	"github.com/go-sprout/sprout"
 	"github.com/go-sprout/sprout/registry/conversion"
 	"github.com/go-sprout/sprout/registry/maps"

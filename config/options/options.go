@@ -5,9 +5,9 @@ import (
 	"math"
 	"strconv"
 
-	"github.com/alexfalkowski/go-service/v3/bytes"
-	"github.com/alexfalkowski/go-service/v3/runtime"
-	"github.com/alexfalkowski/go-service/v3/time"
+	"github.com/alexfalkowski/go-service/v4/bytes"
+	"github.com/alexfalkowski/go-service/v4/runtime"
+	"github.com/alexfalkowski/go-service/v4/time"
 )
 
 // Map contains string key-value pairs used to represent transport- or feature-specific options.

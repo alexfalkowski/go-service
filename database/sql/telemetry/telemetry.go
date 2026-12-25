@@ -6,11 +6,11 @@ import (
 	"fmt"
 
 	"github.com/XSAM/otelsql"
-	"github.com/alexfalkowski/go-service/v3/errors"
-	"github.com/alexfalkowski/go-service/v3/internal/telemetry"
-	"github.com/alexfalkowski/go-service/v3/telemetry/attributes"
-	"github.com/alexfalkowski/go-service/v3/telemetry/metrics"
-	"github.com/alexfalkowski/go-service/v3/telemetry/tracer"
+	"github.com/alexfalkowski/go-service/v4/errors"
+	"github.com/alexfalkowski/go-service/v4/internal/telemetry"
+	"github.com/alexfalkowski/go-service/v4/telemetry/attributes"
+	"github.com/alexfalkowski/go-service/v4/telemetry/metrics"
+	"github.com/alexfalkowski/go-service/v4/telemetry/tracer"
 )
 
 // Option is an alias of [otelsql.Option].

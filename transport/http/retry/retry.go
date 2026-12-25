@@ -1,18 +1,17 @@
 package retry
 
 import (
-	"github.com/alexfalkowski/go-service/v3/context"
-	"github.com/alexfalkowski/go-service/v3/errors"
-	"github.com/alexfalkowski/go-service/v3/io"
-	"github.com/alexfalkowski/go-service/v3/meta"
-	"github.com/alexfalkowski/go-service/v3/net/http"
-	"github.com/alexfalkowski/go-service/v3/net/http/body"
-	"github.com/alexfalkowski/go-service/v3/net/http/status"
-	"github.com/alexfalkowski/go-service/v3/retry"
-	"github.com/alexfalkowski/go-service/v3/slices"
-	"github.com/alexfalkowski/go-service/v3/time"
-	config "github.com/alexfalkowski/go-service/v3/transport/retry"
-	"github.com/alexfalkowski/go-service/v3/transport/retry/telemetry"
+	"github.com/alexfalkowski/go-service/v4/context"
+	"github.com/alexfalkowski/go-service/v4/errors"
+	"github.com/alexfalkowski/go-service/v4/io"
+	"github.com/alexfalkowski/go-service/v4/meta"
+	"github.com/alexfalkowski/go-service/v4/net/http"
+	"github.com/alexfalkowski/go-service/v4/net/http/body"
+	"github.com/alexfalkowski/go-service/v4/net/http/status"
+	"github.com/alexfalkowski/go-service/v4/slices"
+	"github.com/alexfalkowski/go-service/v4/time"
+	"github.com/alexfalkowski/go-service/v4/transport/retry"
+	"github.com/alexfalkowski/go-service/v4/transport/retry/telemetry"
 	retryable "github.com/hashicorp/go-retryablehttp"
 )
 
@@ -192,7 +191,7 @@ func (r *RoundTripper) retry(ctx context.Context, req *http.Request, attempt *ro
 		return res, err
 	}
 
-	backoff := retry.WithJitterPercent(config.DefaultJitterPercent, attempt.backoff)
+	backoff := retry.WithJitterPercent(retry.DefaultJitterPercent, attempt.backoff)
 	backoff = retry.WithMaxRetries(attempt.maxRetries, backoff)
 	return retry.DoValue(ctx, backoff, operation)
 }

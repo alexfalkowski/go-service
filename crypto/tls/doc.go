@@ -11,5 +11,5 @@
 // [X509KeyPair].
 //
 // For HTTP and gRPC services, configure certificates under transport.http.tls or transport.grpc.tls.
-// See [github.com/alexfalkowski/go-service/v3/crypto/tls/config] for the certificate, private key and CA settings.
+// See [github.com/alexfalkowski/go-service/v4/crypto/tls/config] for the certificate, private key and CA settings.
 package tls

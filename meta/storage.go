@@ -3,8 +3,8 @@ package meta
 import (
 	"maps"
 
-	"github.com/alexfalkowski/go-service/v3/context"
-	"github.com/alexfalkowski/go-service/v3/strings"
+	"github.com/alexfalkowski/go-service/v4/context"
+	"github.com/alexfalkowski/go-service/v4/strings"
 )
 
 // Storage stores meta values keyed by attribute name.

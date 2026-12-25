@@ -4,11 +4,11 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	tls "github.com/alexfalkowski/go-service/v3/crypto/tls/config"
-	"github.com/alexfalkowski/go-service/v3/internal/test"
-	"github.com/alexfalkowski/go-service/v3/net/http"
-	"github.com/alexfalkowski/go-service/v3/telemetry/internal/otlp"
-	"github.com/alexfalkowski/go-service/v3/time"
+	tls "github.com/alexfalkowski/go-service/v4/crypto/tls/config"
+	"github.com/alexfalkowski/go-service/v4/internal/test"
+	"github.com/alexfalkowski/go-service/v4/net/http"
+	"github.com/alexfalkowski/go-service/v4/telemetry/internal/otlp"
+	"github.com/alexfalkowski/go-service/v4/time"
 	"github.com/stretchr/testify/require"
 )
 

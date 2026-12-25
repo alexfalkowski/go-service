@@ -3,13 +3,13 @@ package health
 import (
 	healthserver "github.com/alexfalkowski/go-health/v2/server"
 	"github.com/alexfalkowski/go-health/v2/watcher"
-	"github.com/alexfalkowski/go-service/v3/context"
-	"github.com/alexfalkowski/go-service/v3/errors"
-	"github.com/alexfalkowski/go-service/v3/net/grpc/codes"
-	"github.com/alexfalkowski/go-service/v3/net/grpc/health"
-	"github.com/alexfalkowski/go-service/v3/net/grpc/status"
-	netserver "github.com/alexfalkowski/go-service/v3/net/server"
-	"github.com/alexfalkowski/go-service/v3/strings"
+	"github.com/alexfalkowski/go-service/v4/context"
+	"github.com/alexfalkowski/go-service/v4/errors"
+	"github.com/alexfalkowski/go-service/v4/net/grpc/codes"
+	"github.com/alexfalkowski/go-service/v4/net/grpc/health"
+	"github.com/alexfalkowski/go-service/v4/net/grpc/status"
+	netserver "github.com/alexfalkowski/go-service/v4/net/server"
+	"github.com/alexfalkowski/go-service/v4/strings"
 	"github.com/alexfalkowski/go-signal/v2"
 )
 

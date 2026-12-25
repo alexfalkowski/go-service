@@ -3,10 +3,10 @@ package json_test
 import (
 	"testing"
 
-	"github.com/alexfalkowski/go-service/v3/encoding/codec"
-	"github.com/alexfalkowski/go-service/v3/encoding/stream/json"
-	"github.com/alexfalkowski/go-service/v3/internal/test"
-	"github.com/alexfalkowski/go-service/v3/io"
+	"github.com/alexfalkowski/go-service/v4/encoding/codec"
+	"github.com/alexfalkowski/go-service/v4/encoding/stream/json"
+	"github.com/alexfalkowski/go-service/v4/internal/test"
+	"github.com/alexfalkowski/go-service/v4/io"
 	"github.com/stretchr/testify/require"
 )
 

@@ -2,21 +2,37 @@
 
 [← Back to README](../README.md)
 
-Set `transport.http.token.kind` and `transport.grpc.token.kind` independently to `jwt`, `paseto` or `opaque`. With `module.Server`, the framework verifies incoming credentials before your handler runs.
+> [!WARNING]
+> **Breaking change. Authentication is opt-in.** An HTTP route without an authentication option is public. A gRPC method is public unless it has a method or service requirement. Public endpoints skip token verification and Casbin, even if the caller sends a valid bearer token.
+
+Before upgrading, review all route and service registrations, including MVC assets and internal RPCs. Remove `token.kind` from server and client configuration. Configure one or more of `jwt`, `paseto` and `opaque` under each transport's `token` block. These settings supply verifiers. Only an explicit policy requires a credential and a matching [Casbin grant](#access-control-casbin).
 
 For all three kinds, the HTTP server checks tokens and access policy on matched protected routes. If token verification fails or the access check finds no verified user ID, the server returns HTTP 401 with `WWW-Authenticate: Bearer`. A missing policy or a denied grant returns HTTP 403 without a challenge. Policy evaluation errors return HTTP 500. [HTTP route misses](transport.md#http-route-misses) keep the router's 404 or 405 response without requiring a token.
 
 ## Upgrading Go token constructors
 
-If you call `NewToken` in `token`, `transport/http/token` or `transport/grpc/token` directly, pass a `token.Kind` after the config. Import `github.com/alexfalkowski/go-service/v3/token` for the kind constants. The standard modules supply this argument for you.
+Follow the [transport import migration](transport.md#migrating-transport-imports) for token implementations and the shared Casbin controller.
 
-To keep using the configured default, resolve `cfg.Kind` with `kind, ok := token.ParseKind(cfg.Kind)` and handle an unknown name when `ok` is false. Then call `token.NewToken(cfg, kind, fs, gen, name)`. If you already know the kind, pass it directly. For example, `token.NewToken(cfg, token.Opaque, fs, gen, name)` uses `cfg.Opaque` and leaves the default unchanged.
+Import `github.com/alexfalkowski/go-service/v4/transport/auth` for `auth.Kind` and its constants. Replace `token.Kind` and the corresponding `token.JWT`, `token.Paseto`, `token.Opaque` and `token.None` values. Replace each use of `token.Inherit` with the credential the endpoint requires, or omit the policy for public access. On gRPC methods, omission keeps any service requirement.
 
-`token.Inherit` and `token.None` are routing policies. Passing either to `NewToken` returns `nil`.
+The server modules build verifier maps keyed by `auth.Kind`. For outbound clients, choose the generator for each destination. The transport modules no longer supply a default generator or verifier. Pass the kind directly to `NewToken` in `transport/token`, `transport/http/token` or `transport/grpc/token`. Remove calls to `token.ParseKind` and reads of `cfg.Token.Kind`.
+
+If you construct the middleware directly, replace `transport/http.NewTokenMap`, `transport/http.NewToken` and `transport/grpc.NewToken` with each transport's `NewVerifierMap(params)`. Remove `transport/http/token.Module` from custom bundles. For gRPC, use `ServerParams.Verifiers` and call `transport/grpc/token.NewServer(policy, verifiers, controller)` without a separate default verifier.
+
+In a custom HTTP middleware chain, [resolve the route pattern](transport.md#http-route-policy) before checking authentication and access. An empty `req.Pattern` selects `auth.None`.
+
+For example, with `token` imported from `transport/token` and `http` from `transport/http`, pass this option to your HTTP client constructor. The same pattern works with `grpc.WithClientTokenGenerator`.
+
+```go
+generator := token.NewToken(cfg.Token, auth.Opaque, fs, gen, name)
+option := http.WithClientTokenGenerator(userID, generator)
+```
+
+The HTTP and gRPC token packages no longer provide `NewGenerator` or `NewVerifier`. Pass a non-nil `*Token` directly as the generator or verifier. `NewToken` returns `nil` for a nil config, `auth.None` or an unknown kind. Check the pointer before assigning it to an interface, since an interface holding a nil pointer is non-nil. For clients that send no token, omit `WithClientTokenGenerator`.
 
 ## Selecting a token kind per HTTP route
 
-To accept an opaque token from a reporting integration while keeping JWT as the default, add the integration's [opaque token record](#opaque-integration-tokens) alongside your [JWT settings](#jwt) under `transport.http.token`.
+To accept an opaque token from a reporting integration on one route and a JWT on another, add the integration's [opaque token record](#opaque-integration-tokens) alongside your [JWT settings](#jwt) under `transport.http.token`.
 
 ```yaml
 transport:
@@ -25,7 +41,6 @@ transport:
     policy: file:./config/rbac.csv
   http:
     token:
-      kind: jwt
       jwt:
         iss: my-service
         exp: 1h
@@ -40,45 +55,43 @@ transport:
             hash: file:/etc/secrets/reports-token-hash
 ```
 
-Use the [Casbin model](#access-control-casbin) in `config/rbac.conf` and add the grants below to `config/rbac.csv`. Each route accepts one token kind. Routes without an authentication option keep the JWT default.
+Use the [Casbin model](#access-control-casbin) in `config/rbac.conf` and add the grants below to `config/rbac.csv`. Each route accepts one token kind. Omit the option for public routes.
 
-Use `http.WithRouteAuth` for REST and HTTP RPC, `mvc.WithRouteAuth` for MVC views and `mvc.WithStaticAuth` for static files and asset bundles. These options and gRPC method policies share `token.Kind` from `github.com/alexfalkowski/go-service/v3/token`.
+Use `http.WithRouteAuth` for REST and HTTP RPC, `mvc.WithRouteAuth` for MVC views and `mvc.WithStaticAuth` for static files and asset bundles. These options and gRPC method policies share `auth.Kind` from `github.com/alexfalkowski/go-service/v4/transport/auth`.
 
 | Route option value | Effect |
 | --- | --- |
-| `token.Inherit` (zero value) | Use the transport policy, just as when the option is omitted. |
-| `token.None` | Skip transport token verification and Casbin. |
-| `token.Opaque` | Require a registered opaque token and a Casbin grant. |
-| `token.JWT` | Require a JWT and a Casbin grant. |
-| `token.Paseto` | Require a PASETO token and a Casbin grant. |
+| `auth.None` (zero value) | Skip transport token verification and Casbin. |
+| `auth.Opaque` | Require a registered opaque token and a Casbin grant. |
+| `auth.JWT` | Require a JWT and a Casbin grant. |
+| `auth.Paseto` | Require a PASETO token and a Casbin grant. |
 
 Add `signal.Register(registerRoutes)` to your service module. Go-signal injects the REST and RPC servers. Your service supplies the handlers `getReport` and `listLogs`.
 
 ```go
 import (
-    "github.com/alexfalkowski/go-service/v3/net/http"
-    "github.com/alexfalkowski/go-service/v3/net/http/rest"
-    "github.com/alexfalkowski/go-service/v3/net/http/rpc"
-    "github.com/alexfalkowski/go-service/v3/token"
+    "github.com/alexfalkowski/go-service/v4/net/http"
+    "github.com/alexfalkowski/go-service/v4/net/http/rest"
+    "github.com/alexfalkowski/go-service/v4/net/http/rpc"
+    "github.com/alexfalkowski/go-service/v4/transport/auth"
 )
 
 func registerRoutes(restServer *rest.Server, rpcServer *rpc.Server) {
-    restServer.Get("/reports/{id}", getReport, http.WithRouteAuth(token.Opaque))
-    rpcServer.Route("/einblick.v1.Service/ListLogs", listLogs, http.WithRouteAuth(token.Opaque))
+    restServer.Get("/reports/{id}", getReport, http.WithRouteAuth(auth.Opaque))
+    rpcServer.Route("/einblick.v1.Service/ListLogs", listLogs, http.WithRouteAuth(auth.JWT))
 }
 ```
 
-With the RBAC model below, these grants allow the registry subject `service:reports` to invoke both routes.
+With the RBAC model below, these grants allow `service:reports` to fetch reports with its opaque credential and `service:logs` to list logs with a JWT.
 
 ```csv
-p, role:api-reader, http:GET /reports/{id}, invoke
-p, role:api-reader, http:POST /einblick.v1.Service/ListLogs, invoke
-g, service:reports, role:api-reader
+p, service:reports, http:GET /reports/{id}, invoke
+p, service:logs, http:POST /einblick.v1.Service/ListLogs, invoke
 ```
 
-Send one `Authorization: Bearer <token>` header over TLS. Redact it at proxies and in application logs. Both routes above reject a JWT even if it is valid on other routes. The server returns 401 if the selected kind is unconfigured, the request has duplicate authorization headers or the caller sends only a cookie. Malformed bearer headers return 400. There is no login redirect. After authorization, your handler can read the verified subject with `meta.UserID(ctx)`.
+Send one `Authorization: Bearer <token>` header over TLS. Redact it at proxies and in application logs. A valid JWT cannot authenticate the opaque route, and an opaque token cannot authenticate the JWT route. The server returns 401 if the selected kind is unconfigured, the request has duplicate authorization headers or the caller sends only a cookie. Malformed bearer headers return 400. There is no login redirect. After authorization, your handler can read the verified subject with `meta.UserID(ctx)`.
 
-The last authentication option wins. For example, passing `http.WithRouteAuth(token.Inherit)` after `http.WithRouteAuth(token.None)` restores the configured transport policy. Unknown enum values return HTTP 401. A specific token kind takes precedence over [operation exemptions](transport.md#http-route-policy) regardless of registration order.
+The last authentication option wins. Passing `http.WithRouteAuth(auth.None)` last makes the route public. Unknown enum values return HTTP 401. A specific token kind takes precedence over [operation exemptions](transport.md#http-route-policy) regardless of registration order.
 
 The route option applies only to incoming HTTP requests. Native gRPC methods and outbound clients have independent token settings.
 
@@ -86,20 +99,20 @@ A signed CloudEvents `POST /events` continues to require its webhook signature. 
 
 ## Selecting a token kind per gRPC method
 
-To accept opaque credentials for `ListLogs` and require JWT for the rest of the service, configure both `jwt` and `opaque` under `transport.grpc.token`. Use the [HTTP example](#selecting-a-token-kind-per-http-route) with `grpc` in place of `http` and the hash issued for this service. Keep `kind: jwt` as the transport default.
+To accept opaque credentials for `ListLogs` and require JWT for the rest of the service, configure both `jwt` and `opaque` under `transport.grpc.token`. Use the [HTTP example](#selecting-a-token-kind-per-http-route) with `grpc` in place of `http` and the hash issued for this service.
 
 With `module.Server`, add `signal.Register(registerMethodAuth)` to your service module. Use the descriptor and full method name from your generated package, shown here as `v1`.
 
 ```go
 import (
     v1 "github.com/alexfalkowski/einblick/v2/api/einblick/v1"
-    "github.com/alexfalkowski/go-service/v3/net/grpc"
-    "github.com/alexfalkowski/go-service/v3/token"
+    "github.com/alexfalkowski/go-service/v4/net/grpc"
+    "github.com/alexfalkowski/go-service/v4/transport/auth"
 )
 
 func registerMethodAuth(policy *grpc.MethodPolicy) {
-    policy.SetServiceAuth(&v1.Service_ServiceDesc, token.JWT)
-    policy.SetAuth(v1.Service_ListLogs_FullMethodName, token.Opaque)
+    policy.SetServiceAuth(&v1.Service_ServiceDesc, auth.JWT)
+    policy.SetAuth(v1.Service_ListLogs_FullMethodName, auth.Opaque)
 }
 ```
 
@@ -109,23 +122,22 @@ Grant the registry subject access to the native RPC in the shared [Casbin policy
 p, service:reports, grpc:/einblick.v1.Service/ListLogs, invoke
 ```
 
-A method setting wins over the service setting in either order. The last call at each level wins. Service settings cover unary and streaming methods.
+A method setting wins over the service setting in either order. The last call at each level wins. Service settings cover unary and streaming methods. Omit both settings to leave a method public.
 
 | Setting | Effect |
 | --- | --- |
-| `token.Inherit` (zero value) | Restore the transport default, even on a method with a different service setting. Without `transport.access`, a valid default token is sufficient. |
-| `token.None` | Skip token verification and Casbin. Ordinary methods retain logging and limiting. |
-| `token.JWT`, `token.Paseto`, `token.Opaque` | Require the selected token and a matching gRPC grant, even on an [operation method](transport.md#grpc-method-policy). |
+| `auth.None` | Override a service requirement and skip token verification and Casbin. Ordinary methods retain logging and limiting. |
+| `auth.JWT`, `auth.Paseto`, `auth.Opaque` | Require the selected token and a matching gRPC grant, even on an [operation method](transport.md#grpc-method-policy). |
 
-Send `authorization: Bearer <token>` in the RPC metadata. The server verifies once per unary call or when a stream opens, sets `meta.UserID(ctx)` before limiting, then checks access before calling the handler. Outbound token generation is unchanged.
+Send `authorization: Bearer <token>` in the RPC metadata. The server verifies once per unary call or when a stream opens, sets `meta.UserID(ctx)` before limiting, then checks access before calling the handler.
 
 Malformed bearer metadata returns `InvalidArgument`. A missing verifier for an explicit kind or a missing, invalid, expired or wrong-kind token returns `Unauthenticated` without trying another verifier. A verified explicit token without a policy or matching grant returns `PermissionDenied`. Policy evaluation errors return `Internal`.
 
 ## Opaque integration tokens
 
-To use opaque tokens by default, set `kind: opaque` under `transport.http.token`, `transport.grpc.token`, or both. Each transport verifies protected requests against its own `token.opaque.tokens` list. Include a record in both lists only if it should grant access to both transports.
+Select `auth.Opaque` on the HTTP routes or gRPC services and methods that accept opaque credentials. Each transport verifies protected requests against its own `token.opaque.tokens` list. Include a record in both lists only if it should grant access to both transports.
 
-Issue credentials offline in a provisioning command. With `module.Client`, inject `rng` as a `*rand.Generator` from go-service’s `crypto/rand` package. This example uses `token/opaque` to issue a credential for the service `example` with the public ID `reports`.
+Issue credentials offline in a provisioning command. With `module.Client`, inject `rng` as a `*rand.Generator` from go-service’s `crypto/rand` package. This example uses `transport/token/opaque` to issue a credential for the service `example` with the public ID `reports`.
 
 ```go
 issuer := opaque.NewToken(&opaque.Config{Tokens: opaque.Tokens{}}, "example")
@@ -145,7 +157,6 @@ Store `expires_at` in UTC as an RFC 3339 timestamp ending in `Z` so every instan
 transport:
   http:
     token:
-      kind: opaque
       opaque:
         tokens:
           - id: reports
@@ -154,7 +165,6 @@ transport:
             expires_at: "2027-12-31T23:59:59Z"
   grpc:
     token:
-      kind: opaque
       opaque:
         tokens:
           - id: exporter
@@ -164,11 +174,11 @@ transport:
 
 Restrict who can change these records and their hash sources. The server reads and validates each hash once at startup. The in-memory configuration then contains the resolved hashes, so keep it out of logs. Missing, unreadable, empty, or malformed hashes prevent startup. Restart every instance after changing a file or environment variable.
 
-Every server-side `opaque` block requires its own list, `transport.grpc.token.opaque.tokens` or `transport.http.token.opaque.tokens`, even when JWT or PASETO is the default. A client `bearer` alone cannot populate the registry. Startup rejects missing or duplicate IDs, IDs containing underscores, blank subjects, and expiries the decoder cannot parse. Use `tokens: []` to reject every opaque token on that transport.
+Every server-side `opaque` block requires its own list, `transport.grpc.token.opaque.tokens` or `transport.http.token.opaque.tokens`, even when JWT or PASETO is also configured. A client `bearer` alone cannot populate the registry. Startup rejects missing or duplicate IDs, IDs containing underscores, blank subjects, and expiries the decoder cannot parse. Use `tokens: []` to reject every opaque token on that transport.
 
 Send `Authorization: Bearer <token>` over HTTP or set gRPC metadata `authorization` to `Bearer <token>`. For protected HTTP requests, unary RPCs, and new gRPC streams, the middleware checks the target service, digest, and expiry. Missing, invalid, or expired tokens return HTTP 401 or gRPC `Unauthenticated`. Operations retain their exemptions unless an explicit token kind overrides them.
 
-The middleware stores the configured subject in `meta.UserID(ctx)` and uses it as the Casbin `sub` when access control is enabled. Opaque tokens have no per-request audience. Use [access control](#access-control-casbin) to restrict which operations a subject may invoke. Handlers need no verification code. The authentication middleware only verifies tokens. Provision credentials offline. Generating a bearer never adds it to a running server's registry.
+The middleware stores the configured subject in `meta.UserID(ctx)` and uses it as the Casbin `sub`. Opaque tokens have no per-request audience. Use [access control](#access-control-casbin) to restrict which operations a subject may invoke. Handlers need no verification code. The authentication middleware only verifies tokens. Provision credentials offline. Generating a bearer never adds it to a running server's registry.
 
 ### Sending a provisioned bearer
 
@@ -176,7 +186,6 @@ In the outbound client's configuration, point `token.opaque.bearer` at the crede
 
 ```yaml
 token:
-  kind: opaque
   opaque:
     bearer: env:REPORTS_TOKEN
 ```
@@ -203,9 +212,9 @@ transport:
 ```
 
 > [!IMPORTANT]
-> Before upgrading a service that relied on HTTP token verification alone, add a model, policy and grants for each protected operation. All three HTTP token kinds now require an access grant, including the default kind. Without a policy, a valid token returns 403.
+> Add a model, policy and grants for each protected operation before upgrading. A valid token without a policy or matching grant returns HTTP 403 or gRPC `PermissionDenied`.
 
-Configuring `access` enables checks on **every** protected HTTP route and native gRPC method, including internal methods. A caller must have a verified identity and a matching grant for each operation. HTTP grants do not cover native gRPC calls. Operations without an explicit token requirement and routes or methods marked unauthenticated retain their exemptions. With neither token nor access configuration, ordinary routes keep their existing behavior. An explicit HTTP or gRPC token requirement still rejects requests without a verifier.
+HTTP grants do not cover native gRPC calls. Grant each protected route or method separately, including internal methods. Public routes and methods skip Casbin. Protected endpoints reject requests when the selected verifier is missing.
 
 The model is based on Casbin RBAC: <https://github.com/casbin/casbin/blob/master/examples/rbac_model.conf>
 
@@ -250,17 +259,16 @@ HTTP access policies use the matched route pattern when available, such as `http
 > [!NOTE]
 > `access.model` and `access.policy` are resolved through `os.FS.ReadSource`; use `file:` for files, `env:` for environment-provided content, or literal content.
 >
-> HTTP and gRPC enforce the configured Casbin policy before your handlers run. Use `meta.UserID(ctx)` to read the verified user ID.
+> HTTP and gRPC enforce the configured Casbin policy before protected handlers run. Use `meta.UserID(ctx)` to read the verified user ID.
 
 ## JWT
 
-JWT config:
+Select `auth.JWT` on each protected route or RPC that accepts a JWT. Configure its keys under `jwt`.
 
 ```yaml
 transport:
   http:
     token:
-      kind: jwt
       jwt:
         iss: my-service
         exp: 1h
@@ -288,19 +296,18 @@ All token `exp` and non-zero `leeway` values are Go duration strings and must be
 
 ### Upgrading JWT callers
 
-`token/jwt` now exposes the [golang-jwt v5](https://github.com/golang-jwt/jwt/blob/main/MIGRATION_GUIDE.md) claims and signing method types. Update direct v4 imports and any custom implementations of those interfaces. Existing EdDSA tokens and key configuration keep the same format.
+`transport/token/jwt` now exposes the [golang-jwt v5](https://github.com/golang-jwt/jwt/blob/main/MIGRATION_GUIDE.md) claims and signing method types. Update direct v4 imports and any custom implementations of those interfaces. Existing EdDSA tokens and key configuration keep the same format.
 
-The `jwt.ValidationError` alias has been removed. Use `errors.Is` with `jwt.ErrTokenMalformed`, `jwt.ErrTokenSignatureInvalid`, or `jwt.ErrTokenUnverifiable` to classify parser and verification errors. The `token` facade still reports malformed tokens and bad signatures as `token/errors.ErrInvalidMatch`.
+The `jwt.ValidationError` alias has been removed. Use `errors.Is` with `jwt.ErrTokenMalformed`, `jwt.ErrTokenSignatureInvalid`, or `jwt.ErrTokenUnverifiable` to classify parser and verification errors. The `token` facade still reports malformed tokens and bad signatures as `transport/token/errors.ErrInvalidMatch`.
 
 ## Paseto
 
-Paseto config:
+Select `auth.Paseto` on each protected route or RPC that accepts a PASETO token. Configure its keys under `paseto`.
 
 ```yaml
 transport:
   http:
     token:
-      kind: paseto
       paseto:
         iss: my-service
         exp: 1h

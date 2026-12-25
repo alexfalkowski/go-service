@@ -3,9 +3,9 @@ package telemetry_test
 import (
 	"testing"
 
-	"github.com/alexfalkowski/go-service/v3/context"
-	"github.com/alexfalkowski/go-service/v3/telemetry"
-	"github.com/alexfalkowski/go-service/v3/telemetry/tracer"
+	"github.com/alexfalkowski/go-service/v4/context"
+	"github.com/alexfalkowski/go-service/v4/telemetry"
+	"github.com/alexfalkowski/go-service/v4/telemetry/tracer"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
 )

@@ -1,8 +1,8 @@
 package http
 
 import (
-	"github.com/alexfalkowski/go-service/v3/strings"
-	"github.com/alexfalkowski/go-service/v3/token"
+	"github.com/alexfalkowski/go-service/v4/strings"
+	"github.com/alexfalkowski/go-service/v4/transport/auth"
 )
 
 // StreamDirection is a bitmask of the HTTP bodies streamed by a route.
@@ -24,7 +24,7 @@ type RouteOption interface {
 }
 
 type routeOptions struct {
-	auth      token.Kind
+	auth      auth.Kind
 	stream    StreamDirection
 	operation bool
 	rpc       bool
@@ -46,7 +46,7 @@ func (f routeOptionFunc) apply(o *routeOptions) {
 //
 // Supported middleware treats an operation route as exempt from transport token verification, access control,
 // and rate limiting. Operation routes skip server request logs, spans, and metrics.
-// Use [WithRouteAuth] with [token.None] to retain rate limiting and normal outcome logging.
+// Use [WithRouteAuth] with [auth.None] to retain rate limiting and normal outcome logging.
 func WithRouteOperation() RouteOption {
 	return routeOptionFunc(func(options *routeOptions) {
 		options.operation = true
@@ -54,11 +54,11 @@ func WithRouteOperation() RouteOption {
 }
 
 // WithRouteAuth sets the authentication policy for a route. The last value wins.
-// [token.Inherit] restores the transport default. [token.None] bypasses token verification
-// and access control, so use it only when another boundary protects the route.
+// Authentication is opt-in. Omitting this option or selecting [auth.None] skips verification
+// and access control. A configured verifier alone does not protect the route.
 // A required token takes precedence over [WithRouteOperation] in either order.
 // The standard HTTP transport rejects unsupported kinds with HTTP 401.
-func WithRouteAuth(kind token.Kind) RouteOption {
+func WithRouteAuth(kind auth.Kind) RouteOption {
 	return routeOptionFunc(func(options *routeOptions) {
 		options.auth = kind
 	})
@@ -99,9 +99,9 @@ func NewRoutePolicy() *RoutePolicy {
 
 // RoutePolicy stores route policy used by HTTP transport middleware.
 //
-// Route registration code records policy here so middleware can make exact route decisions without
-// inferring intent from path substrings. RoutePolicy is intended to be populated during startup before serving
-// requests.
+// Register routes during startup. Authentication, RPC logging and streaming
+// use the mux pattern in req.Pattern. The standard server resolves it before
+// these checks. Operation exemptions also apply across methods on the same path.
 type RoutePolicy struct {
 	operations     map[string]struct{}
 	routes         map[string]routeOptions
@@ -110,18 +110,14 @@ type RoutePolicy struct {
 
 // IsRPC reports whether req matches a route registered with [WithRouteRPC].
 func (r *RoutePolicy) IsRPC(req *Request) bool {
-	if !strings.IsEmpty(req.Pattern) {
-		return r.routes[req.Pattern].rpc
-	}
-
-	return r.routes[routeRequestPattern(req)].rpc || r.routes[req.URL.Path].rpc
+	return r.routes[req.Pattern].rpc
 }
 
 // IsOperation reports whether req targets a registered operation path.
 func (r *RoutePolicy) IsOperation(req *Request) bool {
 	if !strings.IsEmpty(req.Pattern) {
 		// An operation on another method can overlap a protected route.
-		if r.routes[req.Pattern].auth.IsTokenRequired() {
+		if r.routes[req.Pattern].auth != auth.None {
 			return false
 		}
 		if _, ok := r.operations[routePatternPath(req.Pattern)]; ok {
@@ -138,47 +134,30 @@ func (r *RoutePolicy) IsOperation(req *Request) bool {
 	return ok
 }
 
-// HasTokenRoutes reports whether any route explicitly requires token verification,
-// even when the server has no default verifier.
+// HasTokenRoutes reports whether any route explicitly requires authentication.
 func (r *RoutePolicy) HasTokenRoutes() bool {
 	return r.hasTokenRoutes
 }
 
 // AuthKind returns the authentication policy for the matched route.
-// Routes without an explicit policy return [token.Inherit].
-func (r *RoutePolicy) AuthKind(req *Request) token.Kind {
-	if !strings.IsEmpty(req.Pattern) {
-		return r.routes[req.Pattern].auth
-	}
-
-	if kind := r.routes[routeRequestPattern(req)].auth; kind != token.Inherit {
-		return kind
-	}
-
-	return r.routes[req.URL.Path].auth
+// An empty req.Pattern or a route without an explicit policy returns [auth.None].
+func (r *RoutePolicy) AuthKind(req *Request) auth.Kind {
+	return r.routes[req.Pattern].auth
 }
 
-// IsUnauthenticated reports whether req targets a route registered with [token.None].
+// IsUnauthenticated reports whether req targets a public route, including routes with no auth option.
 func (r *RoutePolicy) IsUnauthenticated(req *Request) bool {
-	return r.AuthKind(req) == token.None
+	return r.AuthKind(req) == auth.None
 }
 
 // IsRequestStreaming reports whether the route streams the request body.
 func (r *RoutePolicy) IsRequestStreaming(req *Request) bool {
-	return r.streamDirection(req)&StreamRequest != 0
+	return r.routes[req.Pattern].stream&StreamRequest != 0
 }
 
 // IsResponseStreaming reports whether the route streams the response body.
 func (r *RoutePolicy) IsResponseStreaming(req *Request) bool {
-	return r.streamDirection(req)&StreamResponse != 0
-}
-
-func (r *RoutePolicy) streamDirection(req *Request) StreamDirection {
-	if !strings.IsEmpty(req.Pattern) {
-		return r.routes[req.Pattern].stream
-	}
-
-	return r.routes[routeRequestPattern(req)].stream | r.routes[req.URL.Path].stream
+	return r.routes[req.Pattern].stream&StreamResponse != 0
 }
 
 // NewRouter constructs a Router backed by mux and routePolicy.
@@ -193,24 +172,19 @@ type Router struct {
 }
 
 // HandleRoute applies options to the route policy and registers handler for pattern on the Router's mux.
+// The route is public unless [WithRouteAuth] requires a credential.
 func (r *Router) HandleRoute(pattern string, handler Handler, opts ...RouteOption) {
 	options := options(opts...)
 
 	r.mux.Handle(pattern, handler)
-	if options.auth.IsTokenRequired() {
+	if options.auth != auth.None {
 		r.routePolicy.hasTokenRoutes = true
 	} else if options.operation {
 		r.routePolicy.operations[routePatternPath(pattern)] = struct{}{}
 	}
-	if len(opts) > 0 {
-		r.routePolicy.routes[pattern] = *options
-	}
+	r.routePolicy.routes[pattern] = *options
 }
 
 func routePatternPath(pattern string) string {
 	return strings.CutAfter(pattern, strings.Space)
-}
-
-func routeRequestPattern(req *Request) string {
-	return strings.Join(strings.Space, req.Method, req.URL.Path)
 }

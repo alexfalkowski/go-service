@@ -3,7 +3,7 @@ package errors
 import (
 	"log/slog"
 
-	"github.com/alexfalkowski/go-service/v3/telemetry/logger"
+	"github.com/alexfalkowski/go-service/v4/telemetry/logger"
 )
 
 // Register installs handler as the global OpenTelemetry error handler.

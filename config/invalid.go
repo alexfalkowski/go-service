@@ -1,6 +1,6 @@
 package config
 
-import "github.com/alexfalkowski/go-service/v3/errors"
+import "github.com/alexfalkowski/go-service/v4/errors"
 
 type invalidSourceDecoder struct {
 	source string

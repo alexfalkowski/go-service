@@ -6,7 +6,7 @@ Configure PostgreSQL under `sql.pg`. Both `module.Server` and `module.Client` op
 
 Supply at least one reader or writer DSN. Each pool has its own `dsns` and `settings`. Set positive values for `max_open_conns` and `max_idle_conns`, with `max_idle_conns` at most `max_open_conns`. Use [source strings](../README.md#-source-strings-secrets-dsns-paths) for credentials. If you are upgrading an existing configuration, rename `url` to `source` in each DSN entry.
 
-Request `*sql.DBs` from `github.com/alexfalkowski/go-service/v3/database/sql` in your repository constructor. Use `Reader()` or `Writer()` to select a pool and handle the returned error. Opening a pool does not check connectivity. To verify readiness, register a [database health check](health.md) or call `Ping`, `PingReader` or `PingWriter` with a deadline.
+Request `*sql.DBs` from `github.com/alexfalkowski/go-service/v4/database/sql` in your repository constructor. Use `Reader()` or `Writer()` to select a pool and handle the returned error. Opening a pool does not check connectivity. To verify readiness, register a [database health check](health.md) or call `Ping`, `PingReader` or `PingWriter` with a deadline.
 
 Pass the request context to `QueryContext`, `ExecContext` and `BeginTx` to include database calls in the [operation summary](telemetry.md#operation-logs). Enable metrics to collect pool statistics. Traces can include the SQL statement in `db.query.text`. Use query parameters to keep sensitive values out of the statement text.
 

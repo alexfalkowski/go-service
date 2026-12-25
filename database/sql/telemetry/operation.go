@@ -1,11 +1,11 @@
 package telemetry
 
 import (
-	"github.com/alexfalkowski/go-service/v3/context"
-	"github.com/alexfalkowski/go-service/v3/internal/telemetry/operation"
-	"github.com/alexfalkowski/go-service/v3/telemetry/attributes"
-	"github.com/alexfalkowski/go-service/v3/telemetry/metrics"
-	"github.com/alexfalkowski/go-service/v3/time"
+	"github.com/alexfalkowski/go-service/v4/context"
+	"github.com/alexfalkowski/go-service/v4/internal/telemetry/operation"
+	"github.com/alexfalkowski/go-service/v4/telemetry/attributes"
+	"github.com/alexfalkowski/go-service/v4/telemetry/metrics"
+	"github.com/alexfalkowski/go-service/v4/time"
 )
 
 type operationMeterProvider struct {

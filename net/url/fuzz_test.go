@@ -3,7 +3,7 @@ package url_test
 import (
 	"testing"
 
-	"github.com/alexfalkowski/go-service/v3/net/url"
+	"github.com/alexfalkowski/go-service/v4/net/url"
 	"github.com/stretchr/testify/require"
 )
 

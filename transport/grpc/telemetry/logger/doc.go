@@ -9,5 +9,5 @@
 // Logged attributes include system ("grpc"), service/method (derived from the full method name),
 // duration, and gRPC status code. Log level is derived from the status code (see CodeToLevel).
 //
-// Pass the injected logger to [github.com/alexfalkowski/go-service/v3/transport/grpc.WithClientLogger] and forward the request context.
+// Pass the injected logger to [github.com/alexfalkowski/go-service/v4/transport/grpc.WithClientLogger] and forward the request context.
 package logger

@@ -5,14 +5,15 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/alexfalkowski/go-service/v3/env"
-	"github.com/alexfalkowski/go-service/v3/internal/test"
-	"github.com/alexfalkowski/go-service/v3/meta"
-	"github.com/alexfalkowski/go-service/v3/net/http"
-	"github.com/alexfalkowski/go-service/v3/net/http/status"
-	"github.com/alexfalkowski/go-service/v3/strings"
-	"github.com/alexfalkowski/go-service/v3/token"
-	httptoken "github.com/alexfalkowski/go-service/v3/transport/http/token"
+	"github.com/alexfalkowski/go-service/v4/env"
+	"github.com/alexfalkowski/go-service/v4/internal/test"
+	"github.com/alexfalkowski/go-service/v4/meta"
+	"github.com/alexfalkowski/go-service/v4/net/http"
+	httpmeta "github.com/alexfalkowski/go-service/v4/net/http/meta"
+	"github.com/alexfalkowski/go-service/v4/net/http/status"
+	"github.com/alexfalkowski/go-service/v4/strings"
+	"github.com/alexfalkowski/go-service/v4/transport/auth"
+	httptoken "github.com/alexfalkowski/go-service/v4/transport/http/token"
 	"github.com/stretchr/testify/require"
 )
 
@@ -77,27 +78,66 @@ func TestRoundTripperGeneratesTokenForMethodPath(t *testing.T) {
 }
 
 func TestHandlerVerifiesTokenForMethodPath(t *testing.T) {
-	verifier := &audienceVerifier{token: "fresh-token"}
-	handler := httptoken.NewHandler(http.NewRoutePolicy(), httptoken.VerifierMap{token.Inherit: verifier})
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodPatch, "/users/123", http.NoBody)
-	require.NoError(t, err)
-	req = req.WithContext(meta.WithAttributes(req.Context(), meta.WithAuthorization(meta.String("fresh-token"))))
-	res := httptest.NewRecorder()
+	mux := http.NewServeMux()
+	policy := http.NewRoutePolicy()
+	http.NewRouter(mux, policy).HandleRoute("PATCH /users/{id}", http.HandlerFunc(func(res http.ResponseWriter, _ *http.Request) {
+		res.WriteHeader(http.StatusNoContent)
+	}), http.WithRouteAuth(auth.JWT))
 
-	handler.ServeHTTP(res, req, func(http.ResponseWriter, *http.Request) {})
+	tests := []struct {
+		name   string
+		token  string
+		status int
+		allow  bool
+	}{
+		{name: "missing token", status: http.StatusUnauthorized},
+		{name: "access denied", token: "fresh-token", status: http.StatusForbidden},
+		{name: "access granted", token: "fresh-token", status: http.StatusNoContent, allow: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			verifier := &audienceVerifier{token: "fresh-token"}
+			controller := accessControllerFunc(func(ctx context.Context) (bool, error) {
+				require.Equal(t, "PATCH /users/{id}", meta.ServiceMethod(ctx).Value())
+				return tt.allow, nil
+			})
+			chain := http.NewChainedHandlers(
+				httpmeta.NewHandler(test.UserAgent, test.Version, test.StaticIDGenerator("request-id"), mux, 1024),
+				httptoken.NewHandler(policy, httptoken.VerifierMap{auth.JWT: verifier}),
+				httptoken.NewAccessHandler(policy, controller),
+			)
+			chain.UseHandler(mux)
+			outer := http.NewServeMux()
+			outer.Handle("/users/", chain)
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPatch, "/users/123", http.NoBody)
+			if !strings.IsEmpty(tt.token) {
+				req.Header.Set(http.AuthorizationKey, "Bearer "+tt.token)
+			}
+			res := httptest.NewRecorder()
 
-	require.Equal(t, http.StatusOK, res.Code)
-	require.Equal(t, "PATCH /users/123", verifier.aud)
+			outer.ServeHTTP(res, req)
+
+			require.Equal(t, tt.status, res.Code)
+			if !strings.IsEmpty(tt.token) {
+				require.Equal(t, "PATCH /users/123", verifier.aud)
+			}
+		})
+	}
 }
 
 func TestAccessHandler(t *testing.T) {
 	for _, tt := range accessHandlerTests {
 		t.Run(tt.name, func(t *testing.T) {
+			mux := http.NewServeMux()
 			policy := http.NewRoutePolicy()
-			http.NewRouter(http.NewServeMux(), policy).HandleRoute("GET /service/healthz", http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}), http.WithRouteOperation())
+			router := http.NewRouter(mux, policy)
+			handlerFunc := http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})
+			router.HandleRoute("GET /service/healthz", handlerFunc, http.WithRouteOperation())
+			router.HandleRoute("GET /users/{id}", handlerFunc, http.WithRouteAuth(auth.JWT))
 			handler := httptoken.NewAccessHandler(policy, tt.controller)
 			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, tt.path, http.NoBody)
 			require.NoError(t, err)
+			_, req.Pattern = mux.Handler(req)
 			if !strings.IsEmpty(tt.user) {
 				req = req.WithContext(meta.WithAttributes(req.Context(), meta.WithUserID(meta.String(tt.user))))
 			}

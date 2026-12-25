@@ -1,7 +1,7 @@
 package http
 
 import (
-	"github.com/alexfalkowski/go-service/v3/os"
+	"github.com/alexfalkowski/go-service/v4/os"
 )
 
 var fs *os.FS
@@ -10,12 +10,12 @@ var fs *os.FS
 //
 // The registered filesystem is used for server TLS configuration and serves as
 // the fallback for clients that can supply a filesystem with [WithClientFS].
-// It is used by [github.com/alexfalkowski/go-service/v3/config/server.NewConfig] and [github.com/alexfalkowski/go-service/v3/config/client.NewConfig] to resolve TLS
+// It is used by [github.com/alexfalkowski/go-service/v4/config/server.NewConfig] and [github.com/alexfalkowski/go-service/v4/config/client.NewConfig] to resolve TLS
 // "source strings" (for example `file:<path>` or `env:VAR`) via the
 // [os.FS.ReadSource] helper when materializing a runtime `*crypto/tls.Config`.
 //
-// The standard [github.com/alexfalkowski/go-service/v3/module.Server] and
-// [github.com/alexfalkowski/go-service/v3/module.Client] bundles register the filesystem before constructing OpenFeature
+// The standard [github.com/alexfalkowski/go-service/v4/module.Server] and
+// [github.com/alexfalkowski/go-service/v4/module.Client] bundles register the filesystem before constructing OpenFeature
 // providers. [Module] also registers the filesystem.
 func Register(f *os.FS) {
 	fs = f

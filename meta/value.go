@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"unicode/utf8"
 
-	"github.com/alexfalkowski/go-service/v3/reflect"
-	"github.com/alexfalkowski/go-service/v3/strings"
+	"github.com/alexfalkowski/go-service/v4/reflect"
+	"github.com/alexfalkowski/go-service/v4/strings"
 )
 
 type kind uint8

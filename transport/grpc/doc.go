@@ -3,8 +3,11 @@
 // # Serving RPCs
 //
 // Enable transport.grpc and add a service registration function to your application module with signal.Register.
-// Request [github.com/alexfalkowski/go-service/v3/net/grpc.ServiceRegistrar] and pass it to the generated registration function along with your service implementation.
-// [github.com/alexfalkowski/go-service/v3/module.Server] manages the listener, health service and shutdown. Configure server certificates under transport.grpc.tls.
+// Request [github.com/alexfalkowski/go-service/v4/net/grpc.ServiceRegistrar] and pass it to the generated registration function along with your service implementation.
+// [github.com/alexfalkowski/go-service/v4/module.Server] manages the listener, health service and shutdown. Configure server certificates under transport.grpc.tls.
+//
+// RPCs are public unless a service or method policy requires authentication.
+// Use [github.com/alexfalkowski/go-service/v4/net/grpc.MethodPolicy] during registration to require a token and a Casbin grant.
 //
 // The transport.grpc.timeout setting applies to unary RPCs. Use stream contexts and application deadlines to bound streaming work.
 // Graceful shutdown waits for stream handlers without canceling their contexts or interrupting an active receive.

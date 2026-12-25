@@ -3,19 +3,20 @@ package http_test
 import (
 	"testing"
 
-	"github.com/alexfalkowski/go-service/v3/bytes"
-	"github.com/alexfalkowski/go-service/v3/config/options"
-	"github.com/alexfalkowski/go-service/v3/context"
-	"github.com/alexfalkowski/go-service/v3/internal/test"
-	v1 "github.com/alexfalkowski/go-service/v3/internal/test/greet/v1"
-	"github.com/alexfalkowski/go-service/v3/net/http"
-	"github.com/alexfalkowski/go-service/v3/net/http/content"
-	"github.com/alexfalkowski/go-service/v3/net/http/content/stream"
-	"github.com/alexfalkowski/go-service/v3/net/http/content/unary"
-	"github.com/alexfalkowski/go-service/v3/net/http/media"
-	"github.com/alexfalkowski/go-service/v3/net/http/rpc"
-	"github.com/alexfalkowski/go-service/v3/net/http/status"
-	"github.com/alexfalkowski/go-service/v3/time"
+	"github.com/alexfalkowski/go-service/v4/bytes"
+	"github.com/alexfalkowski/go-service/v4/config/options"
+	"github.com/alexfalkowski/go-service/v4/context"
+	"github.com/alexfalkowski/go-service/v4/internal/test"
+	v1 "github.com/alexfalkowski/go-service/v4/internal/test/greet/v1"
+	"github.com/alexfalkowski/go-service/v4/net/http"
+	"github.com/alexfalkowski/go-service/v4/net/http/content"
+	"github.com/alexfalkowski/go-service/v4/net/http/content/stream"
+	"github.com/alexfalkowski/go-service/v4/net/http/content/unary"
+	"github.com/alexfalkowski/go-service/v4/net/http/media"
+	"github.com/alexfalkowski/go-service/v4/net/http/rpc"
+	"github.com/alexfalkowski/go-service/v4/net/http/status"
+	"github.com/alexfalkowski/go-service/v4/time"
+	"github.com/alexfalkowski/go-service/v4/transport/auth"
 	"github.com/stretchr/testify/require"
 )
 
@@ -189,10 +190,10 @@ func TestRPCRejectsDisallowedMediaType(t *testing.T) {
 		t.Run(mt, func(t *testing.T) {
 			world := test.NewStartedWorld(t,
 				test.WithWorldTelemetry("otlp"), test.WithWorldServerLimiter(test.NewLimiterConfig("user-agent", "1s", 100)),
-				test.WithWorldToken(nil, test.NewVerifier("test")), test.WithWorldHTTP(),
+				test.WithWorldToken(auth.JWT, nil, test.NewVerifier("test")), test.WithWorldHTTP(),
 			)
 
-			world.RPCServer.Route("/hello", test.SuccessSayHello)
+			world.RPCServer.Route("/hello", test.SuccessSayHello, http.WithRouteAuth(auth.JWT))
 			httpClient, err := world.NewHTTP()
 			require.NoError(t, err)
 

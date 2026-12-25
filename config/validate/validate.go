@@ -1,7 +1,7 @@
 package validate
 
 import (
-	"github.com/alexfalkowski/go-service/v3/runtime"
+	"github.com/alexfalkowski/go-service/v4/runtime"
 	"github.com/alexfalkowski/go-signal/v2"
 	"github.com/go-playground/validator/v10"
 )

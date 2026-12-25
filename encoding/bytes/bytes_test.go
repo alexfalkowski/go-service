@@ -3,12 +3,12 @@ package bytes_test
 import (
 	"testing"
 
-	"github.com/alexfalkowski/go-service/v3/bytes"
-	encoding "github.com/alexfalkowski/go-service/v3/encoding/bytes"
-	"github.com/alexfalkowski/go-service/v3/encoding/errors"
-	"github.com/alexfalkowski/go-service/v3/internal/test"
-	"github.com/alexfalkowski/go-service/v3/io"
-	"github.com/alexfalkowski/go-service/v3/strings"
+	"github.com/alexfalkowski/go-service/v4/bytes"
+	encoding "github.com/alexfalkowski/go-service/v4/encoding/bytes"
+	"github.com/alexfalkowski/go-service/v4/encoding/errors"
+	"github.com/alexfalkowski/go-service/v4/internal/test"
+	"github.com/alexfalkowski/go-service/v4/io"
+	"github.com/alexfalkowski/go-service/v4/strings"
 	"github.com/stretchr/testify/require"
 )
 

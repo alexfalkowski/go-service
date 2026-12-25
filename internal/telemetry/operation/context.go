@@ -1,6 +1,6 @@
 package operation
 
-import "github.com/alexfalkowski/go-service/v3/context"
+import "github.com/alexfalkowski/go-service/v4/context"
 
 type operationKey struct{}
 

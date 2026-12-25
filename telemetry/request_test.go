@@ -3,7 +3,7 @@ package telemetry_test
 import (
 	"testing"
 
-	"github.com/alexfalkowski/go-service/v3/telemetry"
+	"github.com/alexfalkowski/go-service/v4/telemetry"
 	"github.com/stretchr/testify/require"
 )
 

@@ -1,14 +1,14 @@
 package server
 
 import (
-	"github.com/alexfalkowski/go-service/v3/bytes"
-	"github.com/alexfalkowski/go-service/v3/config/options"
-	"github.com/alexfalkowski/go-service/v3/crypto/tls"
-	tlsconfig "github.com/alexfalkowski/go-service/v3/crypto/tls/config"
-	"github.com/alexfalkowski/go-service/v3/errors"
-	"github.com/alexfalkowski/go-service/v3/os"
-	"github.com/alexfalkowski/go-service/v3/token"
-	"github.com/alexfalkowski/go-service/v3/transport/limiter"
+	"github.com/alexfalkowski/go-service/v4/bytes"
+	"github.com/alexfalkowski/go-service/v4/config/options"
+	"github.com/alexfalkowski/go-service/v4/crypto/tls"
+	tlsconfig "github.com/alexfalkowski/go-service/v4/crypto/tls/config"
+	"github.com/alexfalkowski/go-service/v4/errors"
+	"github.com/alexfalkowski/go-service/v4/os"
+	"github.com/alexfalkowski/go-service/v4/transport/limiter"
+	"github.com/alexfalkowski/go-service/v4/transport/token"
 )
 
 // ErrMissingKeyPair is returned when server TLS is configured without a complete certificate/key pair.
@@ -67,7 +67,7 @@ type Config struct {
 	TLS *tlsconfig.Config `yaml:"tls,omitempty" json:"tls,omitempty" toml:"tls,omitempty"`
 
 	// Token configures server-side verification. Opaque servers require a registry.
-	Token *token.Config `yaml:"token,omitempty" json:"token,omitempty" toml:"token,omitempty" validate:"omitnil,excluded_if=Token.Kind opaque Token.Opaque.Tokens nil"`
+	Token *token.Config `yaml:"token,omitempty" json:"token,omitempty" toml:"token,omitempty" validate:"omitnil,excluded_if=Token.Opaque.Tokens nil"`
 
 	// Options provides transport/server-specific options as key-value pairs.
 	Options options.Map `yaml:"options,omitempty" json:"options,omitempty" toml:"options,omitempty"`

@@ -3,8 +3,8 @@ package feature_test
 import (
 	"testing"
 
-	"github.com/alexfalkowski/go-service/v3/feature"
-	"github.com/alexfalkowski/go-service/v3/internal/test"
+	"github.com/alexfalkowski/go-service/v4/feature"
+	"github.com/alexfalkowski/go-service/v4/internal/test"
 	"github.com/alexfalkowski/go-signal/v2/signaltest"
 	"github.com/open-feature/go-sdk/openfeature"
 	"github.com/stretchr/testify/require"

@@ -3,8 +3,8 @@ package runtime_test
 import (
 	"testing"
 
-	"github.com/alexfalkowski/go-service/v3/internal/test"
-	"github.com/alexfalkowski/go-service/v3/runtime"
+	"github.com/alexfalkowski/go-service/v4/internal/test"
+	"github.com/alexfalkowski/go-service/v4/runtime"
 	"github.com/stretchr/testify/require"
 )
 

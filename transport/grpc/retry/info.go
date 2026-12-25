@@ -1,9 +1,9 @@
 package retry
 
 import (
-	"github.com/alexfalkowski/go-service/v3/net/grpc/status"
-	"github.com/alexfalkowski/go-service/v3/time"
-	config "github.com/alexfalkowski/go-service/v3/transport/retry"
+	"github.com/alexfalkowski/go-service/v4/net/grpc/status"
+	"github.com/alexfalkowski/go-service/v4/time"
+	config "github.com/alexfalkowski/go-service/v4/transport/retry"
 )
 
 func retryInfoDelayExceedsBackoff(err error, backoff time.Duration) bool {

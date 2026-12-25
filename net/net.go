@@ -4,8 +4,8 @@ import (
 	"net"
 	"net/netip"
 
-	"github.com/alexfalkowski/go-service/v3/context"
-	"github.com/alexfalkowski/go-service/v3/strings"
+	"github.com/alexfalkowski/go-service/v4/context"
+	"github.com/alexfalkowski/go-service/v4/strings"
 )
 
 // Addr is an alias for [net.Addr].

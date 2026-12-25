@@ -3,9 +3,9 @@ package http
 import (
 	"net/http"
 
-	"github.com/alexfalkowski/go-service/v3/bytes"
-	config "github.com/alexfalkowski/go-service/v3/config/options"
-	"github.com/alexfalkowski/go-service/v3/time"
+	"github.com/alexfalkowski/go-service/v4/bytes"
+	config "github.com/alexfalkowski/go-service/v4/config/options"
+	"github.com/alexfalkowski/go-service/v4/time"
 )
 
 // NewServer constructs an HTTP server with common timeout defaults and supported protocol settings.

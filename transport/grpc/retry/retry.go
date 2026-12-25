@@ -1,17 +1,16 @@
 package retry
 
 import (
-	"github.com/alexfalkowski/go-service/v3/context"
-	"github.com/alexfalkowski/go-service/v3/meta"
-	"github.com/alexfalkowski/go-service/v3/net/grpc"
-	"github.com/alexfalkowski/go-service/v3/net/grpc/codes"
-	"github.com/alexfalkowski/go-service/v3/net/grpc/status"
-	"github.com/alexfalkowski/go-service/v3/retry"
-	"github.com/alexfalkowski/go-service/v3/slices"
-	"github.com/alexfalkowski/go-service/v3/strings"
-	"github.com/alexfalkowski/go-service/v3/time"
-	config "github.com/alexfalkowski/go-service/v3/transport/retry"
-	"github.com/alexfalkowski/go-service/v3/transport/retry/telemetry"
+	"github.com/alexfalkowski/go-service/v4/context"
+	"github.com/alexfalkowski/go-service/v4/meta"
+	"github.com/alexfalkowski/go-service/v4/net/grpc"
+	"github.com/alexfalkowski/go-service/v4/net/grpc/codes"
+	"github.com/alexfalkowski/go-service/v4/net/grpc/status"
+	"github.com/alexfalkowski/go-service/v4/slices"
+	"github.com/alexfalkowski/go-service/v4/strings"
+	"github.com/alexfalkowski/go-service/v4/time"
+	"github.com/alexfalkowski/go-service/v4/transport/retry"
+	"github.com/alexfalkowski/go-service/v4/transport/retry/telemetry"
 )
 
 // Policy decides whether a unary RPC is eligible for retry.
@@ -96,7 +95,7 @@ func (c *Client) UnaryInterceptor() grpc.UnaryClientInterceptor {
 		}
 
 		strategyBackoff := cappedBackoff(strategy, backoff, maxBackoff)
-		retries := retry.WithJitterPercent(config.DefaultJitterPercent, strategyBackoff)
+		retries := retry.WithJitterPercent(retry.DefaultJitterPercent, strategyBackoff)
 		retries = retry.WithMaxRetries(maxAttempts-1, retries)
 
 		observer := telemetry.FromContext(ctx)

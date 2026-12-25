@@ -4,11 +4,11 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/alexfalkowski/go-service/v3/internal/test"
-	"github.com/alexfalkowski/go-service/v3/io"
-	"github.com/alexfalkowski/go-service/v3/net/http"
-	"github.com/alexfalkowski/go-service/v3/strings"
-	"github.com/alexfalkowski/go-service/v3/transport/http/body"
+	"github.com/alexfalkowski/go-service/v4/internal/test"
+	"github.com/alexfalkowski/go-service/v4/io"
+	"github.com/alexfalkowski/go-service/v4/net/http"
+	"github.com/alexfalkowski/go-service/v4/strings"
+	"github.com/alexfalkowski/go-service/v4/transport/http/body"
 	"github.com/stretchr/testify/require"
 )
 
@@ -45,12 +45,14 @@ func TestHandlerBuffersNonStreamingRoutes(t *testing.T) {
 }
 
 func TestHandlerDoesNotLimitRequestStreamingRoutesMidStream(t *testing.T) {
+	mux := http.NewServeMux()
 	routePolicy := http.NewRoutePolicy()
-	http.NewRouter(http.NewServeMux(), routePolicy).HandleRoute("POST /stream", http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}), http.WithRouteStream(http.StreamBoth))
+	http.NewRouter(mux, routePolicy).HandleRoute("POST /stream", http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}), http.WithRouteStream(http.StreamBoth))
 	handler := body.NewHandler(routePolicy, 64)
 
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "/stream", &test.UnknownLengthReader{Reader: strings.NewReader(strings.Repeat("a", 100))})
 	require.NoError(t, err)
+	_, req.Pattern = mux.Handler(req)
 	res := httptest.NewRecorder()
 
 	var (
@@ -68,12 +70,14 @@ func TestHandlerDoesNotLimitRequestStreamingRoutesMidStream(t *testing.T) {
 }
 
 func TestHandlerRejectsStreamingRouteContentLengthOverLimit(t *testing.T) {
+	mux := http.NewServeMux()
 	routePolicy := http.NewRoutePolicy()
-	http.NewRouter(http.NewServeMux(), routePolicy).HandleRoute("POST /stream", http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}), http.WithRouteStream(http.StreamBoth))
+	http.NewRouter(mux, routePolicy).HandleRoute("POST /stream", http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}), http.WithRouteStream(http.StreamBoth))
 	handler := body.NewHandler(routePolicy, 64)
 
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "/stream", strings.NewReader(strings.Repeat("a", 100)))
 	require.NoError(t, err)
+	_, req.Pattern = mux.Handler(req)
 	res := httptest.NewRecorder()
 
 	handler.ServeHTTP(res, req, func(http.ResponseWriter, *http.Request) {

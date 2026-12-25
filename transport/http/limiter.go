@@ -1,7 +1,7 @@
 package http
 
 import (
-	"github.com/alexfalkowski/go-service/v3/transport/http/limiter"
+	"github.com/alexfalkowski/go-service/v4/transport/http/limiter"
 	"github.com/alexfalkowski/go-signal/v2"
 )
 

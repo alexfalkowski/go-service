@@ -4,30 +4,31 @@ import (
 	"testing"
 
 	health "github.com/alexfalkowski/go-health/v2/server"
-	"github.com/alexfalkowski/go-service/v3/bytes"
-	"github.com/alexfalkowski/go-service/v3/cache"
-	"github.com/alexfalkowski/go-service/v3/context"
-	"github.com/alexfalkowski/go-service/v3/database/sql"
-	"github.com/alexfalkowski/go-service/v3/database/sql/pg"
-	"github.com/alexfalkowski/go-service/v3/errors"
-	"github.com/alexfalkowski/go-service/v3/id/uuid"
-	"github.com/alexfalkowski/go-service/v3/io"
-	"github.com/alexfalkowski/go-service/v3/net"
-	"github.com/alexfalkowski/go-service/v3/net/http/content/stream"
-	"github.com/alexfalkowski/go-service/v3/net/http/events"
-	"github.com/alexfalkowski/go-service/v3/net/http/mvc"
-	"github.com/alexfalkowski/go-service/v3/net/http/rest"
-	"github.com/alexfalkowski/go-service/v3/net/http/rpc"
-	"github.com/alexfalkowski/go-service/v3/net/server"
-	"github.com/alexfalkowski/go-service/v3/net/url"
-	"github.com/alexfalkowski/go-service/v3/runtime"
-	"github.com/alexfalkowski/go-service/v3/strings"
-	"github.com/alexfalkowski/go-service/v3/telemetry"
-	"github.com/alexfalkowski/go-service/v3/telemetry/logger"
-	"github.com/alexfalkowski/go-service/v3/telemetry/tracer"
-	"github.com/alexfalkowski/go-service/v3/transport/grpc"
-	"github.com/alexfalkowski/go-service/v3/transport/http"
-	transportevents "github.com/alexfalkowski/go-service/v3/transport/http/events"
+	"github.com/alexfalkowski/go-service/v4/bytes"
+	"github.com/alexfalkowski/go-service/v4/cache"
+	"github.com/alexfalkowski/go-service/v4/context"
+	"github.com/alexfalkowski/go-service/v4/database/sql"
+	"github.com/alexfalkowski/go-service/v4/database/sql/pg"
+	"github.com/alexfalkowski/go-service/v4/errors"
+	"github.com/alexfalkowski/go-service/v4/id/uuid"
+	"github.com/alexfalkowski/go-service/v4/io"
+	"github.com/alexfalkowski/go-service/v4/net"
+	nethttp "github.com/alexfalkowski/go-service/v4/net/http"
+	"github.com/alexfalkowski/go-service/v4/net/http/content/stream"
+	"github.com/alexfalkowski/go-service/v4/net/http/events"
+	"github.com/alexfalkowski/go-service/v4/net/http/mvc"
+	"github.com/alexfalkowski/go-service/v4/net/http/rest"
+	"github.com/alexfalkowski/go-service/v4/net/http/rpc"
+	"github.com/alexfalkowski/go-service/v4/net/server"
+	"github.com/alexfalkowski/go-service/v4/net/url"
+	"github.com/alexfalkowski/go-service/v4/runtime"
+	"github.com/alexfalkowski/go-service/v4/strings"
+	"github.com/alexfalkowski/go-service/v4/telemetry"
+	"github.com/alexfalkowski/go-service/v4/telemetry/logger"
+	"github.com/alexfalkowski/go-service/v4/telemetry/tracer"
+	"github.com/alexfalkowski/go-service/v4/transport/grpc"
+	"github.com/alexfalkowski/go-service/v4/transport/http"
+	transportevents "github.com/alexfalkowski/go-service/v4/transport/http/events"
 	"github.com/alexfalkowski/go-signal/v2/signaltest"
 	"github.com/stretchr/testify/require"
 )
@@ -100,7 +101,7 @@ func NewWorld(tb testing.TB, opts ...WorldOption) *World {
 		GRPCLimiter:  grpcServerLimiter,
 		HTTPLimiter:  httpServerLimiter,
 		HTTPHandlers: os.httpHandlers,
-		Verifier:     os.verifier, Access: os.access, Generator: generator,
+		VerifierKind: os.verifierKind, Verifier: os.verifier, Access: os.access, Generator: generator,
 		RegisterHTTP: os.http, RegisterGRPC: os.grpc, RegisterDebug: os.debug,
 		RequestFilter: os.requestFilter,
 		MVC:           mvcServer,
@@ -228,10 +229,10 @@ func (w *World) Start() *World {
 }
 
 // HandleHello registers a simple HTTP hello endpoint on the world's mux.
-func (w *World) HandleHello() {
+func (w *World) HandleHello(opts ...nethttp.RouteOption) {
 	w.HandleRoute("GET /hello", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write(strings.Bytes("hello!"))
-	}))
+	}), opts...)
 }
 
 // NamedServerURL returns a server URL rooted at `/<service-name>/<path>`.

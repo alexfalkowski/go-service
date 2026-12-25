@@ -3,7 +3,7 @@ package limiter
 import (
 	"cmp"
 
-	"github.com/alexfalkowski/go-service/v3/time"
+	"github.com/alexfalkowski/go-service/v4/time"
 )
 
 // DefaultMaxKeys is the default maximum number of caller-derived keys with independent limiter buckets.

@@ -3,13 +3,13 @@ package http_test
 import (
 	"testing"
 
-	"github.com/alexfalkowski/go-service/v3/bytes"
-	"github.com/alexfalkowski/go-service/v3/config/options"
-	"github.com/alexfalkowski/go-service/v3/config/server"
-	"github.com/alexfalkowski/go-service/v3/internal/test"
-	"github.com/alexfalkowski/go-service/v3/time"
-	"github.com/alexfalkowski/go-service/v3/token/opaque"
-	"github.com/alexfalkowski/go-service/v3/transport/http"
+	"github.com/alexfalkowski/go-service/v4/bytes"
+	"github.com/alexfalkowski/go-service/v4/config/options"
+	"github.com/alexfalkowski/go-service/v4/config/server"
+	"github.com/alexfalkowski/go-service/v4/internal/test"
+	"github.com/alexfalkowski/go-service/v4/time"
+	"github.com/alexfalkowski/go-service/v4/transport/http"
+	"github.com/alexfalkowski/go-service/v4/transport/token/opaque"
 	"github.com/stretchr/testify/require"
 )
 
@@ -57,17 +57,13 @@ func TestConfigRejectsNegativeUnaryTimeout(t *testing.T) {
 }
 
 func TestConfigRequiresRegistryForOpaqueRoutes(t *testing.T) {
-	for _, kind := range []string{"jwt", "paseto"} {
-		t.Run(kind, func(t *testing.T) {
-			cfg := test.NewHTTPTransportConfig()
-			cfg.Token = test.NewToken(kind)
-			require.NoError(t, test.Validator.Struct(cfg))
+	cfg := test.NewHTTPTransportConfig()
+	cfg.Token = test.NewToken()
+	require.NoError(t, test.Validator.Struct(cfg))
 
-			cfg.Token.Opaque = test.NewOpaqueClientToken("env:REPORTS_TOKEN").Opaque
-			require.Error(t, test.Validator.Struct(cfg))
+	cfg.Token.Opaque = test.NewOpaqueClientToken("env:REPORTS_TOKEN").Opaque
+	require.Error(t, test.Validator.Struct(cfg))
 
-			cfg.Token.Opaque.Tokens = opaque.Tokens{}
-			require.NoError(t, test.Validator.Struct(cfg))
-		})
-	}
+	cfg.Token.Opaque.Tokens = opaque.Tokens{}
+	require.NoError(t, test.Validator.Struct(cfg))
 }

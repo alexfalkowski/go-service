@@ -1,45 +1,45 @@
 package test
 
 import (
-	"github.com/alexfalkowski/go-service/v3/bytes"
-	cache "github.com/alexfalkowski/go-service/v3/cache/config"
-	"github.com/alexfalkowski/go-service/v3/config"
-	configoptions "github.com/alexfalkowski/go-service/v3/config/options"
-	"github.com/alexfalkowski/go-service/v3/config/server"
-	"github.com/alexfalkowski/go-service/v3/config/validate"
-	"github.com/alexfalkowski/go-service/v3/crypto/aes"
-	"github.com/alexfalkowski/go-service/v3/crypto/ed25519"
-	"github.com/alexfalkowski/go-service/v3/crypto/hmac"
-	"github.com/alexfalkowski/go-service/v3/crypto/rsa"
-	tls "github.com/alexfalkowski/go-service/v3/crypto/tls/config"
-	sql "github.com/alexfalkowski/go-service/v3/database/sql/config"
-	"github.com/alexfalkowski/go-service/v3/database/sql/pg"
-	"github.com/alexfalkowski/go-service/v3/debug"
-	"github.com/alexfalkowski/go-service/v3/flag"
-	"github.com/alexfalkowski/go-service/v3/hooks"
-	"github.com/alexfalkowski/go-service/v3/net/grpc/codes"
-	"github.com/alexfalkowski/go-service/v3/net/http"
-	"github.com/alexfalkowski/go-service/v3/runtime"
-	"github.com/alexfalkowski/go-service/v3/telemetry/header"
-	"github.com/alexfalkowski/go-service/v3/telemetry/logger"
-	"github.com/alexfalkowski/go-service/v3/telemetry/metrics"
-	"github.com/alexfalkowski/go-service/v3/telemetry/otlp"
-	"github.com/alexfalkowski/go-service/v3/telemetry/tracer"
-	"github.com/alexfalkowski/go-service/v3/time"
-	"github.com/alexfalkowski/go-service/v3/token"
-	"github.com/alexfalkowski/go-service/v3/token/access"
-	"github.com/alexfalkowski/go-service/v3/token/jwt"
-	"github.com/alexfalkowski/go-service/v3/token/keys"
-	"github.com/alexfalkowski/go-service/v3/token/opaque"
-	"github.com/alexfalkowski/go-service/v3/token/paseto"
-	"github.com/alexfalkowski/go-service/v3/transport"
-	"github.com/alexfalkowski/go-service/v3/transport/breaker"
-	"github.com/alexfalkowski/go-service/v3/transport/grpc"
-	grpcretry "github.com/alexfalkowski/go-service/v3/transport/grpc/retry"
-	transporthttp "github.com/alexfalkowski/go-service/v3/transport/http"
-	httpretry "github.com/alexfalkowski/go-service/v3/transport/http/retry"
-	"github.com/alexfalkowski/go-service/v3/transport/limiter"
-	"github.com/alexfalkowski/go-service/v3/transport/retry"
+	"github.com/alexfalkowski/go-service/v4/bytes"
+	cache "github.com/alexfalkowski/go-service/v4/cache/config"
+	"github.com/alexfalkowski/go-service/v4/config"
+	configoptions "github.com/alexfalkowski/go-service/v4/config/options"
+	"github.com/alexfalkowski/go-service/v4/config/server"
+	"github.com/alexfalkowski/go-service/v4/config/validate"
+	"github.com/alexfalkowski/go-service/v4/crypto/aes"
+	"github.com/alexfalkowski/go-service/v4/crypto/ed25519"
+	"github.com/alexfalkowski/go-service/v4/crypto/hmac"
+	"github.com/alexfalkowski/go-service/v4/crypto/rsa"
+	tls "github.com/alexfalkowski/go-service/v4/crypto/tls/config"
+	sql "github.com/alexfalkowski/go-service/v4/database/sql/config"
+	"github.com/alexfalkowski/go-service/v4/database/sql/pg"
+	"github.com/alexfalkowski/go-service/v4/flag"
+	"github.com/alexfalkowski/go-service/v4/net/grpc/codes"
+	"github.com/alexfalkowski/go-service/v4/net/http"
+	"github.com/alexfalkowski/go-service/v4/runtime"
+	"github.com/alexfalkowski/go-service/v4/telemetry/header"
+	"github.com/alexfalkowski/go-service/v4/telemetry/logger"
+	"github.com/alexfalkowski/go-service/v4/telemetry/metrics"
+	"github.com/alexfalkowski/go-service/v4/telemetry/otlp"
+	"github.com/alexfalkowski/go-service/v4/telemetry/tracer"
+	"github.com/alexfalkowski/go-service/v4/time"
+	"github.com/alexfalkowski/go-service/v4/transport"
+	"github.com/alexfalkowski/go-service/v4/transport/access"
+	"github.com/alexfalkowski/go-service/v4/transport/breaker"
+	"github.com/alexfalkowski/go-service/v4/transport/debug"
+	"github.com/alexfalkowski/go-service/v4/transport/grpc"
+	grpcretry "github.com/alexfalkowski/go-service/v4/transport/grpc/retry"
+	"github.com/alexfalkowski/go-service/v4/transport/hooks"
+	transporthttp "github.com/alexfalkowski/go-service/v4/transport/http"
+	httpretry "github.com/alexfalkowski/go-service/v4/transport/http/retry"
+	"github.com/alexfalkowski/go-service/v4/transport/limiter"
+	"github.com/alexfalkowski/go-service/v4/transport/retry"
+	"github.com/alexfalkowski/go-service/v4/transport/token"
+	"github.com/alexfalkowski/go-service/v4/transport/token/jwt"
+	"github.com/alexfalkowski/go-service/v4/transport/token/keys"
+	"github.com/alexfalkowski/go-service/v4/transport/token/opaque"
+	"github.com/alexfalkowski/go-service/v4/transport/token/paseto"
 	"github.com/alexfalkowski/go-signal/v2"
 )
 
@@ -52,7 +52,7 @@ const (
 // Validator is the shared config validator used by test helpers.
 var Validator = newValidator()
 
-// newValidator registers the same validation rules as [github.com/alexfalkowski/go-service/v3/module.Library].
+// newValidator registers the same validation rules as [github.com/alexfalkowski/go-service/v4/module.Library].
 func newValidator() *validate.Validator {
 	var v *validate.Validator
 
@@ -102,9 +102,8 @@ func NewDecoder(set *flag.FlagSet) config.Decoder {
 }
 
 // NewToken returns a token config populated with the standard JWT and Paseto test fixtures.
-func NewToken(kind string) *token.Config {
+func NewToken() *token.Config {
 	return &token.Config{
-		Kind: kind,
 		JWT: &jwt.Config{
 			Issuer:     "iss",
 			Expiration: time.Hour,
@@ -130,7 +129,7 @@ func NewToken(kind string) *token.Config {
 
 // NewOpaqueClientToken configures a client to read its provisioned bearer from source.
 func NewOpaqueClientToken(source string) *token.Config {
-	return &token.Config{Kind: "opaque", Opaque: &opaque.Config{Bearer: source}}
+	return &token.Config{Opaque: &opaque.Config{Bearer: source}}
 }
 
 // NewEd25519 returns Ed25519 key sources that point at the shared test secret fixtures.

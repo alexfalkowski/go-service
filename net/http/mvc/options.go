@@ -1,6 +1,6 @@
 package mvc
 
-import "github.com/alexfalkowski/go-service/v3/token"
+import "github.com/alexfalkowski/go-service/v4/transport/auth"
 
 // RouteOption configures MVC route registration.
 // The last authentication option wins.
@@ -10,7 +10,7 @@ type RouteOption interface {
 
 type routeOptions struct {
 	cacheControl string
-	auth         token.Kind
+	auth         auth.Kind
 }
 
 // StaticOption configures static file response behavior.
@@ -36,8 +36,9 @@ func (f staticOptionFunc) apply(o *staticOptions) {
 }
 
 // WithRouteAuth sets the authentication policy for an MVC route.
-// See [github.com/alexfalkowski/go-service/v3/net/http.WithRouteAuth] for the supported policies.
-func WithRouteAuth(kind token.Kind) RouteOption {
+// Omitting this option leaves the route public.
+// See [github.com/alexfalkowski/go-service/v4/net/http.WithRouteAuth] for the supported policies.
+func WithRouteAuth(kind auth.Kind) RouteOption {
 	return routeOptionFunc(func(options *routeOptions) {
 		options.auth = kind
 	})
@@ -52,8 +53,9 @@ func WithRouteCacheControl(value string) RouteOption {
 }
 
 // WithStaticAuth sets the authentication policy for each static route.
-// See [github.com/alexfalkowski/go-service/v3/net/http.WithRouteAuth] for the supported policies.
-func WithStaticAuth(kind token.Kind) StaticOption {
+// Omitting this option leaves the route public.
+// See [github.com/alexfalkowski/go-service/v4/net/http.WithRouteAuth] for the supported policies.
+func WithStaticAuth(kind auth.Kind) StaticOption {
 	return staticOptionFunc(func(options *staticOptions) {
 		options.auth = kind
 	})

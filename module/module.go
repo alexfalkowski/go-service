@@ -1,28 +1,27 @@
 package module
 
 import (
-	"github.com/alexfalkowski/go-service/v3/bytes"
-	"github.com/alexfalkowski/go-service/v3/cache"
-	"github.com/alexfalkowski/go-service/v3/compress"
-	"github.com/alexfalkowski/go-service/v3/config"
-	"github.com/alexfalkowski/go-service/v3/crypto"
-	"github.com/alexfalkowski/go-service/v3/database/sql"
-	"github.com/alexfalkowski/go-service/v3/debug"
-	"github.com/alexfalkowski/go-service/v3/encoding"
-	"github.com/alexfalkowski/go-service/v3/env"
-	"github.com/alexfalkowski/go-service/v3/feature"
-	"github.com/alexfalkowski/go-service/v3/health"
-	"github.com/alexfalkowski/go-service/v3/id"
-	"github.com/alexfalkowski/go-service/v3/net/http/content"
-	"github.com/alexfalkowski/go-service/v3/sync"
-	"github.com/alexfalkowski/go-service/v3/telemetry"
-	"github.com/alexfalkowski/go-service/v3/telemetry/otlp"
-	"github.com/alexfalkowski/go-service/v3/time"
-	"github.com/alexfalkowski/go-service/v3/token"
-	"github.com/alexfalkowski/go-service/v3/transport"
-	"github.com/alexfalkowski/go-service/v3/transport/http"
-	"github.com/alexfalkowski/go-service/v3/transport/http/hooks"
-	"github.com/alexfalkowski/go-service/v3/transport/limiter"
+	"github.com/alexfalkowski/go-service/v4/bytes"
+	"github.com/alexfalkowski/go-service/v4/cache"
+	"github.com/alexfalkowski/go-service/v4/compress"
+	"github.com/alexfalkowski/go-service/v4/config"
+	"github.com/alexfalkowski/go-service/v4/crypto"
+	"github.com/alexfalkowski/go-service/v4/database/sql"
+	"github.com/alexfalkowski/go-service/v4/encoding"
+	"github.com/alexfalkowski/go-service/v4/env"
+	"github.com/alexfalkowski/go-service/v4/feature"
+	"github.com/alexfalkowski/go-service/v4/health"
+	"github.com/alexfalkowski/go-service/v4/id"
+	"github.com/alexfalkowski/go-service/v4/net/http/content"
+	"github.com/alexfalkowski/go-service/v4/sync"
+	"github.com/alexfalkowski/go-service/v4/telemetry"
+	"github.com/alexfalkowski/go-service/v4/telemetry/otlp"
+	"github.com/alexfalkowski/go-service/v4/time"
+	"github.com/alexfalkowski/go-service/v4/transport"
+	"github.com/alexfalkowski/go-service/v4/transport/http"
+	"github.com/alexfalkowski/go-service/v4/transport/http/hooks"
+	"github.com/alexfalkowski/go-service/v4/transport/limiter"
+	"github.com/alexfalkowski/go-service/v4/transport/token"
 	"github.com/alexfalkowski/go-signal/v2"
 )
 
@@ -33,7 +32,7 @@ import (
 //   - [compress.Module] (compression registry and default codecs)
 //   - [compressstream.Module] (streaming compression registry and default codecs)
 //   - [encoding.Module] (encoding registry and default encoders)
-//   - [github.com/alexfalkowski/go-service/v3/encoding/stream.Module] (streaming encoding registry and default streaming encoders/decoders)
+//   - [github.com/alexfalkowski/go-service/v4/encoding/stream.Module] (streaming encoding registry and default streaming encoders/decoders)
 //   - [crypto.Module] (crypto primitives and helpers)
 //   - [bytes.Module], [time.Module], [otlp.Module], [token.Module] (time providers/utilities, plus the `config_size`,
 //     `duration_second_precision`, `otlp_cadence`, `otlp_batch_config`, and `opaque_tokens` validation rules consumed
@@ -59,14 +58,13 @@ var Library = signal.Module(
 // Server provides the standard go-signal module composition for a go-service server.
 //
 // It builds on [Library] and adds server-oriented wiring commonly needed by services:
-//   - [debug.Module] (debug server + diagnostic endpoints)
 //   - [config.Module] (config decoding + validation + common sub-config projections)
 //   - [telemetry.Module] (logging/tracing/metrics wiring)
 //   - [cache.Module] (cache drivers, cache facade, and package-level cache registration)
 //   - [feature.Module] (OpenFeature client + optional provider registration)
 //   - [sql.Module] (SQL database wiring; currently PostgreSQL)
 //   - [limiter.Module] (rate limiter key map wiring; transport modules typically construct limiters)
-//   - [transport.Module] (HTTP/gRPC transports, transport health endpoint registration, CloudEvents
+//   - [transport.Module] (debug, HTTP and gRPC servers, transport health endpoint registration, CloudEvents
 //     HTTP receiver hooks, and server lifecycle wiring)
 //   - [health.Module] (shared go-health server/observer lifecycle used by transport health endpoints)
 //
@@ -77,7 +75,6 @@ var Library = signal.Module(
 // This is the primary entrypoint for server applications built from `go-service-template`.
 var Server = signal.Module(
 	Library,
-	debug.Module,
 	config.Module,
 	telemetry.Module,
 	cache.Module,

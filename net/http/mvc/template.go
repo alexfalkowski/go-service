@@ -1,8 +1,8 @@
 package mvc
 
 import (
-	"github.com/alexfalkowski/go-service/v3/i18n"
-	"github.com/alexfalkowski/go-service/v3/meta"
+	"github.com/alexfalkowski/go-service/v4/i18n"
+	"github.com/alexfalkowski/go-service/v4/meta"
 )
 
 // Template is the composite model rendered by View templates.

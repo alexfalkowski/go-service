@@ -25,12 +25,12 @@
 // For typed configuration, use `NewConfig[T]`, which:
 //   - decodes into a newly allocated `*T` using a [Decoder],
 //   - rejects empty decoded values by returning [ErrInvalidConfig], and
-//   - validates the decoded value using [github.com/alexfalkowski/go-service/v3/config/validate.Validator]
+//   - validates the decoded value using [github.com/alexfalkowski/go-service/v4/config/validate.Validator]
 //     (go-playground/validator).
 //
 // # Application configuration
 //
-// [github.com/alexfalkowski/go-service/v3/module.Server] and [github.com/alexfalkowski/go-service/v3/module.Client] decode and validate the standard [Config] at startup.
+// [github.com/alexfalkowski/go-service/v4/module.Server] and [github.com/alexfalkowski/go-service/v4/module.Client] decode and validate the standard [Config] at startup.
 // Request the configuration your component needs in its constructor.
 //
 // For application-specific settings, embed *[Config] in your service configuration type and register [NewConfig] for that type in your service module.

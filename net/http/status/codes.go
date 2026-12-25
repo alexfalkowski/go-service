@@ -1,8 +1,8 @@
 package status
 
 import (
-	"github.com/alexfalkowski/go-service/v3/net/grpc/codes"
-	"github.com/alexfalkowski/go-service/v3/net/http"
+	"github.com/alexfalkowski/go-service/v4/net/grpc/codes"
+	"github.com/alexfalkowski/go-service/v4/net/http"
 )
 
 // statusCodes maps gRPC status codes to HTTP status codes.

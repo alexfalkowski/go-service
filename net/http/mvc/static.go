@@ -1,9 +1,9 @@
 package mvc
 
 import (
-	"github.com/alexfalkowski/go-service/v3/net/http"
-	"github.com/alexfalkowski/go-service/v3/net/http/mvc/internal/static"
-	"github.com/alexfalkowski/go-service/v3/strings"
+	"github.com/alexfalkowski/go-service/v4/net/http"
+	"github.com/alexfalkowski/go-service/v4/net/http/mvc/internal/static"
+	"github.com/alexfalkowski/go-service/v4/strings"
 )
 
 // StaticFile registers an HTTP GET route that serves the named file from the configured filesystem.

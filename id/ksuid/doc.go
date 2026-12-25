@@ -4,5 +4,5 @@
 // KSUID values are operational identifiers with time-sortable characteristics;
 // they are not secret material or bearer tokens.
 //
-// Set id.kind to ksuid and request [github.com/alexfalkowski/go-service/v3/id.Generator] in your constructor. Use [Parse] to decode a stored ID.
+// Set id.kind to ksuid and request [github.com/alexfalkowski/go-service/v4/id.Generator] in your constructor. Use [Parse] to decode a stored ID.
 package ksuid

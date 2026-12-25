@@ -3,13 +3,13 @@ package server_test
 import (
 	"testing"
 
-	"github.com/alexfalkowski/go-service/v3/context"
-	"github.com/alexfalkowski/go-service/v3/internal/test"
-	v1 "github.com/alexfalkowski/go-service/v3/internal/test/greet/v1"
-	"github.com/alexfalkowski/go-service/v3/net/grpc"
-	"github.com/alexfalkowski/go-service/v3/net/grpc/config"
-	"github.com/alexfalkowski/go-service/v3/net/grpc/server"
-	"github.com/alexfalkowski/go-service/v3/time"
+	"github.com/alexfalkowski/go-service/v4/context"
+	"github.com/alexfalkowski/go-service/v4/internal/test"
+	v1 "github.com/alexfalkowski/go-service/v4/internal/test/greet/v1"
+	"github.com/alexfalkowski/go-service/v4/net/grpc"
+	"github.com/alexfalkowski/go-service/v4/net/grpc/config"
+	"github.com/alexfalkowski/go-service/v4/net/grpc/server"
+	"github.com/alexfalkowski/go-service/v4/time"
 	"github.com/stretchr/testify/require"
 )
 

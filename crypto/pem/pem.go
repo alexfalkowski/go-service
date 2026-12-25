@@ -3,10 +3,10 @@ package pem
 import (
 	"encoding/pem"
 
-	crypto "github.com/alexfalkowski/go-service/v3/crypto/errors"
-	"github.com/alexfalkowski/go-service/v3/errors"
-	"github.com/alexfalkowski/go-service/v3/os"
-	"github.com/alexfalkowski/go-service/v3/strings"
+	crypto "github.com/alexfalkowski/go-service/v4/crypto/errors"
+	"github.com/alexfalkowski/go-service/v4/errors"
+	"github.com/alexfalkowski/go-service/v4/os"
+	"github.com/alexfalkowski/go-service/v4/strings"
 )
 
 // ErrInvalidBlock is returned when the provided data cannot be decoded into a PEM block.

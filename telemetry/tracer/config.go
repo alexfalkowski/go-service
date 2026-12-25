@@ -1,11 +1,11 @@
 package tracer
 
 import (
-	tls "github.com/alexfalkowski/go-service/v3/crypto/tls/config"
-	"github.com/alexfalkowski/go-service/v3/strings"
-	"github.com/alexfalkowski/go-service/v3/telemetry/header"
-	"github.com/alexfalkowski/go-service/v3/telemetry/internal/otlp"
-	"github.com/alexfalkowski/go-service/v3/time"
+	tls "github.com/alexfalkowski/go-service/v4/crypto/tls/config"
+	"github.com/alexfalkowski/go-service/v4/strings"
+	"github.com/alexfalkowski/go-service/v4/telemetry/header"
+	"github.com/alexfalkowski/go-service/v4/telemetry/internal/otlp"
+	"github.com/alexfalkowski/go-service/v4/time"
 )
 
 // Config configures OpenTelemetry tracing export.

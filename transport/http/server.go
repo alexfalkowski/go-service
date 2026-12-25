@@ -3,30 +3,30 @@ package http
 import (
 	"cmp"
 
-	"github.com/alexfalkowski/go-service/v3/config/server"
-	"github.com/alexfalkowski/go-service/v3/env"
-	"github.com/alexfalkowski/go-service/v3/errors"
-	"github.com/alexfalkowski/go-service/v3/id"
-	"github.com/alexfalkowski/go-service/v3/meta"
-	"github.com/alexfalkowski/go-service/v3/net"
-	"github.com/alexfalkowski/go-service/v3/net/http"
-	"github.com/alexfalkowski/go-service/v3/net/http/compress"
-	"github.com/alexfalkowski/go-service/v3/net/http/config"
-	httpmeta "github.com/alexfalkowski/go-service/v3/net/http/meta"
-	"github.com/alexfalkowski/go-service/v3/net/http/mvc"
-	httpserver "github.com/alexfalkowski/go-service/v3/net/http/server"
-	"github.com/alexfalkowski/go-service/v3/net/http/status"
-	"github.com/alexfalkowski/go-service/v3/os"
-	"github.com/alexfalkowski/go-service/v3/telemetry"
-	"github.com/alexfalkowski/go-service/v3/token/access"
-	"github.com/alexfalkowski/go-service/v3/transport/http/body"
-	"github.com/alexfalkowski/go-service/v3/transport/http/internal/middleware"
-	"github.com/alexfalkowski/go-service/v3/transport/http/internal/recovery"
-	"github.com/alexfalkowski/go-service/v3/transport/http/internal/timeout"
-	"github.com/alexfalkowski/go-service/v3/transport/http/limiter"
-	httptelemetry "github.com/alexfalkowski/go-service/v3/transport/http/telemetry"
-	"github.com/alexfalkowski/go-service/v3/transport/http/telemetry/logger"
-	"github.com/alexfalkowski/go-service/v3/transport/http/token"
+	"github.com/alexfalkowski/go-service/v4/config/server"
+	"github.com/alexfalkowski/go-service/v4/env"
+	"github.com/alexfalkowski/go-service/v4/errors"
+	"github.com/alexfalkowski/go-service/v4/id"
+	"github.com/alexfalkowski/go-service/v4/meta"
+	"github.com/alexfalkowski/go-service/v4/net"
+	"github.com/alexfalkowski/go-service/v4/net/http"
+	"github.com/alexfalkowski/go-service/v4/net/http/compress"
+	"github.com/alexfalkowski/go-service/v4/net/http/config"
+	httpmeta "github.com/alexfalkowski/go-service/v4/net/http/meta"
+	"github.com/alexfalkowski/go-service/v4/net/http/mvc"
+	httpserver "github.com/alexfalkowski/go-service/v4/net/http/server"
+	"github.com/alexfalkowski/go-service/v4/net/http/status"
+	"github.com/alexfalkowski/go-service/v4/os"
+	"github.com/alexfalkowski/go-service/v4/telemetry"
+	"github.com/alexfalkowski/go-service/v4/transport/access"
+	"github.com/alexfalkowski/go-service/v4/transport/http/body"
+	"github.com/alexfalkowski/go-service/v4/transport/http/internal/middleware"
+	"github.com/alexfalkowski/go-service/v4/transport/http/internal/recovery"
+	"github.com/alexfalkowski/go-service/v4/transport/http/internal/timeout"
+	"github.com/alexfalkowski/go-service/v4/transport/http/limiter"
+	httptelemetry "github.com/alexfalkowski/go-service/v4/transport/http/telemetry"
+	"github.com/alexfalkowski/go-service/v4/transport/http/telemetry/logger"
+	"github.com/alexfalkowski/go-service/v4/transport/http/token"
 	"github.com/alexfalkowski/go-signal/v2"
 	sync "github.com/alexfalkowski/go-sync"
 )
@@ -39,7 +39,7 @@ import (
 // Optional fields:
 //   - `Logger`: enables server-side request logging middleware when non-nil.
 //   - `Limiter`: enables server-side rate limiting middleware when non-nil.
-//   - `Verifiers`: supplies the default verifier and verifiers for explicit token kinds.
+//   - `Verifiers`: supplies verifiers for protected routes.
 //   - `Access`: authorizes verified identities. A nil controller denies token-protected requests.
 //   - `Handlers`: allows callers to inject additional chained middleware (and is optional in DI).
 type ServerParams struct {
@@ -51,7 +51,7 @@ type ServerParams struct {
 	// ID generates request IDs when one is not already present.
 	ID id.Generator
 
-	// Verifiers maps token kinds to verifiers, including the transport default.
+	// Verifiers maps authentication policies to their configured verifiers.
 	Verifiers token.VerifierMap
 
 	// Access authorizes verified identities. A nil controller denies token-protected requests.
@@ -115,32 +115,32 @@ type ServerParams struct {
 //
 // The server is built using Negroni and composes middleware in this order inside that instrumentation wrapper
 // (first listed runs first):
-//   - metadata extraction/injection, route-pattern resolution, and response headers ([github.com/alexfalkowski/go-service/v3/net/http/meta])
+//   - metadata extraction/injection, route-pattern resolution, and response headers ([github.com/alexfalkowski/go-service/v4/net/http/meta])
 //   - the unary request timeout from `params.Config.GetTimeout()` and, when write_timeout is omitted,
-//     a socket write deadline [github.com/alexfalkowski/go-service/v3/time.DefaultTimeout] later. Routes marked request- or response-streaming
+//     a socket write deadline [github.com/alexfalkowski/go-service/v4/time.DefaultTimeout] later. Routes marked request- or response-streaming
 //     in `params.RoutePolicy` keep their stream-specific deadlines.
-//   - optional logging ([github.com/alexfalkowski/go-service/v3/transport/http/telemetry/logger]) when `params.Logger` is non-nil
+//   - optional logging ([github.com/alexfalkowski/go-service/v4/transport/http/telemetry/logger]) when `params.Logger` is non-nil
 //   - panic recovery that converts a downstream panic into a safe `500 Internal Server Error` response when the
 //     response has not already been committed
 //   - token verification using the matched route's authentication kind in `params.Verifiers`
-//   - optional rate limiting ([github.com/alexfalkowski/go-service/v3/transport/http/limiter]) when `params.Limiter` is non-nil
+//   - optional rate limiting ([github.com/alexfalkowski/go-service/v4/transport/http/limiter]) when `params.Limiter` is non-nil
 //   - access control for every token-protected route, denying access when no policy is configured
-//   - inbound request body size limiting ([github.com/alexfalkowski/go-service/v3/transport/http/body]);
+//   - inbound request body size limiting ([github.com/alexfalkowski/go-service/v4/transport/http/body]);
 //     bidirectional streaming routes (see `params.RoutePolicy`) are never buffered by this middleware and
 //     cap each decoded request value independently at the content layer instead (see
-//     [github.com/alexfalkowski/go-service/v3/net/http/content/stream.RequestStream.Recv])
+//     [github.com/alexfalkowski/go-service/v4/net/http/content/stream.RequestStream.Recv])
 //   - optional user-provided handlers (`params.Handlers`, in the order supplied)
 //   - gzip compression wrapping the final mux handler, including 404 and 405 fallbacks
-//     ([github.com/alexfalkowski/go-service/v3/net/http/compress.GzipHandler] with [http.NewMuxErrorHandler])
+//     ([github.com/alexfalkowski/go-service/v4/net/http/compress.GzipHandler] with [http.NewMuxErrorHandler])
 //
 // When token verification or access control is enabled, mux misses skip both checks and
 // user-provided handlers. Rate and body limits still apply before the mux renders a 404 or 405.
 //
 // Route policy from `params.RoutePolicy` controls middleware bypasses. Registered operation routes
 // (health/metrics/etc.) bypass logging, token verification, rate limiting, and access control.
-// Registered unauthenticated routes bypass token verification and access control only. Registered
+// Ordinary routes without an authentication requirement skip token verification and access control. Registered
 // bidirectional streaming routes are never buffered by the inbound body middleware (see
-// [github.com/alexfalkowski/go-service/v3/transport/http/body.NewHandler]); they keep the
+// [github.com/alexfalkowski/go-service/v4/transport/http/body.NewHandler]); they keep the
 // declared-Content-Length short-circuit but no cumulative mid-stream limit. Response-only streaming
 // routes retain the normal cumulative request-body limit.
 //
@@ -173,8 +173,8 @@ func NewServer(params ServerParams) (*Server, error) {
 
 	neg.Use(&recovery.Handler{})
 
-	// Routes can be registered after server construction. Even without a default
-	// verifier, a route that selects a token kind must reject the request.
+	// Routes can be registered after server construction. A protected route must
+	// reject requests even when its verifier is missing.
 	middleware.UseRouteHandler(neg, token.NewHandler(params.RoutePolicy, params.Verifiers))
 
 	if params.Limiter != nil {
@@ -224,7 +224,7 @@ type Server struct {
 //
 // It returns nil if s is nil (for example, when the transport is disabled).
 // This method is commonly used by higher-level wiring to collect enabled server services for lifecycle
-// registration (see [github.com/alexfalkowski/go-service/v3/transport.NewServers] and [github.com/alexfalkowski/go-service/v3/net/server.Register]).
+// registration (see [github.com/alexfalkowski/go-service/v4/transport.NewServers] and [github.com/alexfalkowski/go-service/v4/net/server.Register]).
 func (s *Server) GetService() *httpserver.Service {
 	if s == nil {
 		return nil

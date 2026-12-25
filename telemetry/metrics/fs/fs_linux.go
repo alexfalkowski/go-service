@@ -1,9 +1,9 @@
 package fs
 
 import (
-	"github.com/alexfalkowski/go-service/v3/context"
-	"github.com/alexfalkowski/go-service/v3/os"
-	"github.com/alexfalkowski/go-service/v3/telemetry/attributes"
+	"github.com/alexfalkowski/go-service/v4/context"
+	"github.com/alexfalkowski/go-service/v4/os"
+	"github.com/alexfalkowski/go-service/v4/telemetry/attributes"
 	"go.opentelemetry.io/otel/metric"
 )
 
@@ -12,7 +12,7 @@ import (
 // A slow filesystem probe can outlive collection. Readers can reuse the last
 // completed sample for up to two minutes while that probe is in flight.
 func Start(provider metric.MeterProvider) error {
-	meter := provider.Meter("github.com/alexfalkowski/go-service/v3/telemetry/metrics", metric.WithSchemaURL(attributes.SchemaURL))
+	meter := provider.Meter("github.com/alexfalkowski/go-service/v4/telemetry/metrics", metric.WithSchemaURL(attributes.SchemaURL))
 
 	usage, err := attributes.NewFilesystemUsageObservable(meter)
 	if err != nil {

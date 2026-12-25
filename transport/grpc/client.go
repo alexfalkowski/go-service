@@ -1,16 +1,16 @@
 package grpc
 
 import (
-	"github.com/alexfalkowski/go-service/v3/config/client"
-	"github.com/alexfalkowski/go-service/v3/net/grpc"
-	"github.com/alexfalkowski/go-service/v3/net/grpc/meta"
-	"github.com/alexfalkowski/go-service/v3/net/grpc/telemetry"
-	"github.com/alexfalkowski/go-service/v3/telemetry/metrics"
-	"github.com/alexfalkowski/go-service/v3/telemetry/tracer"
-	"github.com/alexfalkowski/go-service/v3/transport/grpc/breaker"
-	"github.com/alexfalkowski/go-service/v3/transport/grpc/retry"
-	"github.com/alexfalkowski/go-service/v3/transport/grpc/telemetry/logger"
-	"github.com/alexfalkowski/go-service/v3/transport/grpc/token"
+	"github.com/alexfalkowski/go-service/v4/config/client"
+	"github.com/alexfalkowski/go-service/v4/net/grpc"
+	"github.com/alexfalkowski/go-service/v4/net/grpc/meta"
+	"github.com/alexfalkowski/go-service/v4/net/grpc/telemetry"
+	"github.com/alexfalkowski/go-service/v4/telemetry/metrics"
+	"github.com/alexfalkowski/go-service/v4/telemetry/tracer"
+	"github.com/alexfalkowski/go-service/v4/transport/grpc/breaker"
+	"github.com/alexfalkowski/go-service/v4/transport/grpc/retry"
+	"github.com/alexfalkowski/go-service/v4/transport/grpc/telemetry/logger"
+	"github.com/alexfalkowski/go-service/v4/transport/grpc/token"
 )
 
 // NewDialOptions builds [grpc.DialOption] values from [ClientOption].

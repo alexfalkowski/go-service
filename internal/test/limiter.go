@@ -1,11 +1,11 @@
 package test
 
 import (
-	"github.com/alexfalkowski/go-service/v3/context"
-	"github.com/alexfalkowski/go-service/v3/net/grpc/method"
-	grpc "github.com/alexfalkowski/go-service/v3/transport/grpc/limiter"
-	http "github.com/alexfalkowski/go-service/v3/transport/http/limiter"
-	"github.com/alexfalkowski/go-service/v3/transport/limiter"
+	"github.com/alexfalkowski/go-service/v4/context"
+	"github.com/alexfalkowski/go-service/v4/net/grpc/method"
+	grpc "github.com/alexfalkowski/go-service/v4/transport/grpc/limiter"
+	http "github.com/alexfalkowski/go-service/v4/transport/http/limiter"
+	"github.com/alexfalkowski/go-service/v4/transport/limiter"
 	"github.com/alexfalkowski/go-signal/v2"
 )
 
@@ -32,7 +32,7 @@ func NewGRPCServerLimiter(lc signal.Lifecycle, keys limiter.KeyMap, cfg *limiter
 	return grpc.NewServer(lc, keys, cfg, policy)
 }
 
-// AllowAllLimiter is a [github.com/alexfalkowski/go-service/v3/net/http/meta.RateLimiter] test double
+// AllowAllLimiter is a [github.com/alexfalkowski/go-service/v4/net/http/meta.RateLimiter] test double
 // whose Take always allows.
 type AllowAllLimiter struct{}
 
@@ -41,7 +41,7 @@ func (*AllowAllLimiter) Take(context.Context) (bool, string, error) {
 	return true, "", nil
 }
 
-// CountingLimiter is a [github.com/alexfalkowski/go-service/v3/net/http/meta.RateLimiter] test double
+// CountingLimiter is a [github.com/alexfalkowski/go-service/v4/net/http/meta.RateLimiter] test double
 // that allows exactly Remaining Take calls before denying every call after, used to verify per-message
 // limiter charging deterministically without depending on transport/limiter's concrete type.
 type CountingLimiter struct {
@@ -59,7 +59,7 @@ func (l *CountingLimiter) Take(context.Context) (bool, string, error) {
 	return true, "", nil
 }
 
-// ErrorLimiter is a [github.com/alexfalkowski/go-service/v3/net/http/meta.RateLimiter] test double
+// ErrorLimiter is a [github.com/alexfalkowski/go-service/v4/net/http/meta.RateLimiter] test double
 // whose Take always fails with ErrFailed.
 type ErrorLimiter struct{}
 

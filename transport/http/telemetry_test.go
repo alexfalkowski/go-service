@@ -3,15 +3,16 @@ package http_test
 import (
 	"testing"
 
-	"github.com/alexfalkowski/go-service/v3/context"
-	"github.com/alexfalkowski/go-service/v3/id/uuid"
-	"github.com/alexfalkowski/go-service/v3/internal/test"
-	"github.com/alexfalkowski/go-service/v3/net/http"
-	"github.com/alexfalkowski/go-service/v3/net/http/mvc"
-	"github.com/alexfalkowski/go-service/v3/telemetry"
-	"github.com/alexfalkowski/go-service/v3/telemetry/tracer"
-	"github.com/alexfalkowski/go-service/v3/time"
-	"github.com/alexfalkowski/go-service/v3/token"
+	"github.com/alexfalkowski/go-service/v4/context"
+	"github.com/alexfalkowski/go-service/v4/id/uuid"
+	"github.com/alexfalkowski/go-service/v4/internal/test"
+	"github.com/alexfalkowski/go-service/v4/net/http"
+	"github.com/alexfalkowski/go-service/v4/net/http/mvc"
+	"github.com/alexfalkowski/go-service/v4/telemetry"
+	"github.com/alexfalkowski/go-service/v4/telemetry/tracer"
+	"github.com/alexfalkowski/go-service/v4/time"
+	"github.com/alexfalkowski/go-service/v4/transport/auth"
+	"github.com/alexfalkowski/go-service/v4/transport/token"
 	"github.com/stretchr/testify/require"
 )
 
@@ -70,10 +71,10 @@ func TestHTTPServerSkipsSpansAndMetrics(t *testing.T) {
 }
 
 func TestPrometheusEndpointExportsMetrics(t *testing.T) {
-	jwt := token.NewToken(test.NewToken("jwt"), token.JWT, test.FS, uuid.NewGenerator(), test.Name)
+	jwt := token.NewToken(test.NewToken(), auth.JWT, test.FS, uuid.NewGenerator(), test.Name)
 	for name, auth := range map[string]test.WorldOption{
-		"without authentication": test.WithWorldToken(nil, nil),
-		"with JWT":               test.WithWorldToken(jwt, jwt),
+		"without authentication": test.WithWorldToken(auth.JWT, nil, nil),
+		"with JWT":               test.WithWorldToken(auth.JWT, jwt, jwt),
 	} {
 		t.Run(name, func(t *testing.T) {
 			world := test.NewStartedWorld(t, auth, test.WithWorldHTTP(), test.WithWorldPGConfig(nil),

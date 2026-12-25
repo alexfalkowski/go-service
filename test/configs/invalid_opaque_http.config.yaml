@@ -2,4 +2,4 @@ transport:
   http:
     address: tcp://localhost:0
     token:
-      kind: opaque
+      opaque: {}

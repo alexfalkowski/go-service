@@ -20,5 +20,5 @@
 // interceptor returns a locally marked gRPC ResourceExhausted status error. Retry middleware treats
 // the local marker as terminal while preserving the status code and wrapped breaker cause.
 //
-// Apply the breaker policy to a downstream client with [github.com/alexfalkowski/go-service/v3/transport/grpc.WithClientBreaker].
+// Apply the breaker policy to a downstream client with [github.com/alexfalkowski/go-service/v4/transport/grpc.WithClientBreaker].
 package breaker

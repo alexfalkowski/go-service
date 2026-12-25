@@ -1,7 +1,7 @@
 // Package limiter applies rate limits to HTTP requests.
 //
 // Configure transport.http.limiter for incoming requests.
-// Use [github.com/alexfalkowski/go-service/v3/transport/http.WithClientLimiter] in your downstream client constructor for outgoing requests.
+// Use [github.com/alexfalkowski/go-service/v4/transport/http.WithClientLimiter] in your downstream client constructor for outgoing requests.
 //
 // Security note: treat the built-in limiter as a last-resort local protection
 // layer, not as the primary production abuse-control mechanism. Prefer an

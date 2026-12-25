@@ -4,8 +4,8 @@ import (
 	"cmp"
 	"log/slog"
 
-	"github.com/alexfalkowski/go-service/v3/context"
-	"github.com/alexfalkowski/go-service/v3/meta"
+	"github.com/alexfalkowski/go-service/v4/context"
+	"github.com/alexfalkowski/go-service/v4/meta"
 )
 
 // Meta extracts context metadata and returns it as slog attributes.

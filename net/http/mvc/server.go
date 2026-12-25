@@ -1,11 +1,11 @@
 package mvc
 
 import (
-	"github.com/alexfalkowski/go-service/v3/context"
-	"github.com/alexfalkowski/go-service/v3/i18n"
-	"github.com/alexfalkowski/go-service/v3/io"
-	"github.com/alexfalkowski/go-service/v3/net/http"
-	"github.com/alexfalkowski/go-service/v3/net/http/media"
+	"github.com/alexfalkowski/go-service/v4/context"
+	"github.com/alexfalkowski/go-service/v4/i18n"
+	"github.com/alexfalkowski/go-service/v4/io"
+	"github.com/alexfalkowski/go-service/v4/net/http"
+	"github.com/alexfalkowski/go-service/v4/net/http/media"
 	"github.com/alexfalkowski/go-signal/v2"
 	"github.com/alexfalkowski/go-sync"
 )
@@ -114,7 +114,7 @@ func (s *Server) IsDefined() bool {
 // for a code wins. It returns false if MVC is disabled, code is outside 400–599 or controller is nil.
 //
 // The HTTP transport uses the controller for HTML and HTMX responses written by
-// [github.com/alexfalkowski/go-service/v3/net/http/status.WriteError] and for mux-generated
+// [github.com/alexfalkowski/go-service/v4/net/http/status.WriteError] and for mux-generated
 // 404 and 405 responses. MVC actions use it when [Action.OnFailure] omits a response.
 // The view receives the original status and a safe default message through [Template.Error],
 // and the controller's model through [Template.Model].

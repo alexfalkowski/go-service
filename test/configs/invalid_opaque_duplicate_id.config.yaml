@@ -1,7 +1,6 @@
 transport:
   grpc:
     token:
-      kind: opaque
       opaque:
         tokens:
           - id: reports

@@ -3,13 +3,13 @@ package test
 import (
 	"testing"
 
-	"github.com/alexfalkowski/go-service/v3/context"
-	"github.com/alexfalkowski/go-service/v3/errors"
-	v1 "github.com/alexfalkowski/go-service/v3/internal/test/greet/v1"
-	"github.com/alexfalkowski/go-service/v3/io"
-	"github.com/alexfalkowski/go-service/v3/net/grpc"
-	"github.com/alexfalkowski/go-service/v3/net/grpc/health"
-	"github.com/alexfalkowski/go-service/v3/net/grpc/meta"
+	"github.com/alexfalkowski/go-service/v4/context"
+	"github.com/alexfalkowski/go-service/v4/errors"
+	v1 "github.com/alexfalkowski/go-service/v4/internal/test/greet/v1"
+	"github.com/alexfalkowski/go-service/v4/io"
+	"github.com/alexfalkowski/go-service/v4/net/grpc"
+	"github.com/alexfalkowski/go-service/v4/net/grpc/health"
+	"github.com/alexfalkowski/go-service/v4/net/grpc/meta"
 	"github.com/stretchr/testify/require"
 )
 

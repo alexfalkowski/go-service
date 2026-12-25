@@ -3,19 +3,20 @@ package transport_test
 import (
 	"testing"
 
-	"github.com/alexfalkowski/go-service/v3/debug"
-	"github.com/alexfalkowski/go-service/v3/env"
-	"github.com/alexfalkowski/go-service/v3/flag"
-	"github.com/alexfalkowski/go-service/v3/internal/test"
-	"github.com/alexfalkowski/go-service/v3/module"
-	"github.com/alexfalkowski/go-service/v3/net/server"
-	"github.com/alexfalkowski/go-service/v3/os"
-	"github.com/alexfalkowski/go-service/v3/token/errors"
-	"github.com/alexfalkowski/go-service/v3/transport"
-	transportgrpc "github.com/alexfalkowski/go-service/v3/transport/grpc"
-	grpctoken "github.com/alexfalkowski/go-service/v3/transport/grpc/token"
-	transporthttp "github.com/alexfalkowski/go-service/v3/transport/http"
-	httptoken "github.com/alexfalkowski/go-service/v3/transport/http/token"
+	"github.com/alexfalkowski/go-service/v4/env"
+	"github.com/alexfalkowski/go-service/v4/flag"
+	"github.com/alexfalkowski/go-service/v4/internal/test"
+	"github.com/alexfalkowski/go-service/v4/module"
+	"github.com/alexfalkowski/go-service/v4/net/server"
+	"github.com/alexfalkowski/go-service/v4/os"
+	"github.com/alexfalkowski/go-service/v4/transport"
+	"github.com/alexfalkowski/go-service/v4/transport/auth"
+	"github.com/alexfalkowski/go-service/v4/transport/debug"
+	transportgrpc "github.com/alexfalkowski/go-service/v4/transport/grpc"
+	grpctoken "github.com/alexfalkowski/go-service/v4/transport/grpc/token"
+	transporthttp "github.com/alexfalkowski/go-service/v4/transport/http"
+	httptoken "github.com/alexfalkowski/go-service/v4/transport/http/token"
+	"github.com/alexfalkowski/go-service/v4/transport/token/errors"
 	"github.com/alexfalkowski/go-signal/v2"
 	"github.com/stretchr/testify/require"
 )
@@ -80,10 +81,8 @@ func TestNewServersReturnsConfiguredServicesInOrder(t *testing.T) {
 
 func TestServerUsesSeparateOpaqueRegistries(t *testing.T) {
 	var (
-		http          httptoken.Verifier
-		grpc          grpctoken.Verifier
-		httpGenerator httptoken.Generator
-		grpcGenerator grpctoken.Generator
+		http httptoken.Verifier
+		grpc grpctoken.Verifier
 	)
 
 	app, err := signal.NewApp(
@@ -93,16 +92,15 @@ func TestServerUsesSeparateOpaqueRegistries(t *testing.T) {
 			set.AddConfig(test.FilePath("configs/opaque_sources.config.yaml"))
 			return test.FS, test.Name, test.Version, set
 		}),
-		signal.Register(func(h httptoken.Verifier, g grpctoken.Verifier) {
-			http, grpc = h, g
-		}),
-		signal.Register(func(h httptoken.Generator, g grpctoken.Generator) {
-			httpGenerator, grpcGenerator = h, g
+		signal.Register(func(h httptoken.VerifierMap, g grpctoken.VerifierMap) {
+			http, grpc = h[auth.Opaque], g[auth.Opaque]
 		}),
 	)
 	require.NoError(t, err)
 	require.NoError(t, app.Run(t.Context()))
 
+	require.NotNil(t, http)
+	require.NotNil(t, grpc)
 	bearer := []byte(test.OpaqueToken("reports"))
 	subject, err := http.Verify(bearer, "GET /reports")
 	require.NoError(t, err)
@@ -118,16 +116,6 @@ func TestServerUsesSeparateOpaqueRegistries(t *testing.T) {
 	subject, err = grpc.Verify(bearer, "/greet.v1.GreeterService/SayHello")
 	require.NoError(t, err)
 	require.Equal(t, "reporting", subject)
-
-	require.NotNil(t, httpGenerator)
-	issued, err := httpGenerator.Generate("GET /reports", subject)
-	require.ErrorIs(t, err, errors.ErrInvalidConfig)
-	require.Empty(t, issued)
-
-	require.NotNil(t, grpcGenerator)
-	issued, err = grpcGenerator.Generate("/greet.v1.GreeterService/SayHello", subject)
-	require.ErrorIs(t, err, errors.ErrInvalidConfig)
-	require.Empty(t, issued)
 }
 
 func newService(name string) *server.Service {

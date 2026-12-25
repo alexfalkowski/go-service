@@ -3,13 +3,13 @@ package test
 import (
 	"testing"
 
-	"github.com/alexfalkowski/go-service/v3/context"
-	"github.com/alexfalkowski/go-service/v3/hooks"
-	"github.com/alexfalkowski/go-service/v3/id"
-	"github.com/alexfalkowski/go-service/v3/net/http"
-	"github.com/alexfalkowski/go-service/v3/net/http/events"
-	transportevents "github.com/alexfalkowski/go-service/v3/transport/http/events"
-	httphooks "github.com/alexfalkowski/go-service/v3/transport/http/hooks"
+	"github.com/alexfalkowski/go-service/v4/context"
+	"github.com/alexfalkowski/go-service/v4/id"
+	"github.com/alexfalkowski/go-service/v4/net/http"
+	"github.com/alexfalkowski/go-service/v4/net/http/events"
+	"github.com/alexfalkowski/go-service/v4/transport/hooks"
+	transportevents "github.com/alexfalkowski/go-service/v4/transport/http/events"
+	httphooks "github.com/alexfalkowski/go-service/v4/transport/http/hooks"
 	"github.com/stretchr/testify/require"
 )
 

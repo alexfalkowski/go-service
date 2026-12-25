@@ -3,7 +3,7 @@ package mvc
 import (
 	"log/slog"
 
-	"github.com/alexfalkowski/go-service/v3/net/http/mvc/internal/templates"
+	"github.com/alexfalkowski/go-service/v4/net/http/mvc/internal/templates"
 	"github.com/alexfalkowski/go-signal/v2"
 	"github.com/go-sprout/sprout"
 )

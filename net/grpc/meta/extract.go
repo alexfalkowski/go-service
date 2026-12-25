@@ -1,6 +1,6 @@
 package meta
 
-import "github.com/alexfalkowski/go-service/v3/context"
+import "github.com/alexfalkowski/go-service/v4/context"
 
 // ExtractIncoming extracts incoming gRPC metadata from ctx.
 //

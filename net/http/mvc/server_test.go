@@ -7,16 +7,16 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/alexfalkowski/go-service/v3/bytes"
-	"github.com/alexfalkowski/go-service/v3/context"
-	"github.com/alexfalkowski/go-service/v3/internal/test"
-	"github.com/alexfalkowski/go-service/v3/io"
-	"github.com/alexfalkowski/go-service/v3/net/http"
-	"github.com/alexfalkowski/go-service/v3/net/http/media"
-	"github.com/alexfalkowski/go-service/v3/net/http/meta"
-	"github.com/alexfalkowski/go-service/v3/net/http/mvc"
-	"github.com/alexfalkowski/go-service/v3/net/http/status"
-	"github.com/alexfalkowski/go-service/v3/token"
+	"github.com/alexfalkowski/go-service/v4/bytes"
+	"github.com/alexfalkowski/go-service/v4/context"
+	"github.com/alexfalkowski/go-service/v4/internal/test"
+	"github.com/alexfalkowski/go-service/v4/io"
+	"github.com/alexfalkowski/go-service/v4/net/http"
+	"github.com/alexfalkowski/go-service/v4/net/http/media"
+	"github.com/alexfalkowski/go-service/v4/net/http/meta"
+	"github.com/alexfalkowski/go-service/v4/net/http/mvc"
+	"github.com/alexfalkowski/go-service/v4/net/http/status"
+	"github.com/alexfalkowski/go-service/v4/transport/auth"
 	"github.com/stretchr/testify/require"
 )
 
@@ -990,7 +990,7 @@ func TestGetAppliesRouteOptions(t *testing.T) {
 			return view, &test.Page{}, nil
 		},
 	}
-	require.True(t, server.Get("/hello", action, mvc.WithRouteAuth(token.JWT), mvc.WithRouteAuth(token.None), mvc.WithRouteCacheControl(cacheControl)))
+	require.True(t, server.Get("/hello", action, mvc.WithRouteAuth(auth.JWT), mvc.WithRouteAuth(auth.None), mvc.WithRouteCacheControl(cacheControl)))
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/hello", http.NoBody)
 	res := httptest.NewRecorder()
@@ -1013,7 +1013,7 @@ func TestStaticFileAppliesRouteOptions(t *testing.T) {
 		Layout:      test.Layout,
 	})
 
-	require.True(t, server.StaticFile("/robots.txt", "static/robots.txt", mvc.WithStaticAuth(token.JWT), mvc.WithStaticAuth(token.None)))
+	require.True(t, server.StaticFile("/robots.txt", "static/robots.txt", mvc.WithStaticAuth(auth.JWT), mvc.WithStaticAuth(auth.None)))
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/robots.txt", http.NoBody)
 	res := httptest.NewRecorder()

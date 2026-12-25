@@ -1,23 +1,26 @@
 package test
 
 import (
-	"github.com/alexfalkowski/go-service/v3/context"
-	"github.com/alexfalkowski/go-service/v3/debug"
-	"github.com/alexfalkowski/go-service/v3/id"
-	v1 "github.com/alexfalkowski/go-service/v3/internal/test/greet/v1"
-	"github.com/alexfalkowski/go-service/v3/net/http/mvc"
-	"github.com/alexfalkowski/go-service/v3/net/server"
-	"github.com/alexfalkowski/go-service/v3/telemetry"
-	"github.com/alexfalkowski/go-service/v3/telemetry/logger"
-	"github.com/alexfalkowski/go-service/v3/telemetry/metrics"
-	"github.com/alexfalkowski/go-service/v3/telemetry/tracer"
-	"github.com/alexfalkowski/go-service/v3/token"
-	"github.com/alexfalkowski/go-service/v3/token/access"
-	"github.com/alexfalkowski/go-service/v3/transport"
-	"github.com/alexfalkowski/go-service/v3/transport/grpc"
-	grpclimiter "github.com/alexfalkowski/go-service/v3/transport/grpc/limiter"
-	"github.com/alexfalkowski/go-service/v3/transport/http"
-	httplimiter "github.com/alexfalkowski/go-service/v3/transport/http/limiter"
+	"github.com/alexfalkowski/go-service/v4/context"
+	"github.com/alexfalkowski/go-service/v4/id"
+	v1 "github.com/alexfalkowski/go-service/v4/internal/test/greet/v1"
+	"github.com/alexfalkowski/go-service/v4/net/http/mvc"
+	"github.com/alexfalkowski/go-service/v4/net/server"
+	"github.com/alexfalkowski/go-service/v4/telemetry"
+	"github.com/alexfalkowski/go-service/v4/telemetry/logger"
+	"github.com/alexfalkowski/go-service/v4/telemetry/metrics"
+	"github.com/alexfalkowski/go-service/v4/telemetry/tracer"
+	"github.com/alexfalkowski/go-service/v4/transport"
+	"github.com/alexfalkowski/go-service/v4/transport/access"
+	"github.com/alexfalkowski/go-service/v4/transport/auth"
+	"github.com/alexfalkowski/go-service/v4/transport/debug"
+	"github.com/alexfalkowski/go-service/v4/transport/grpc"
+	grpclimiter "github.com/alexfalkowski/go-service/v4/transport/grpc/limiter"
+	grpctoken "github.com/alexfalkowski/go-service/v4/transport/grpc/token"
+	"github.com/alexfalkowski/go-service/v4/transport/http"
+	httplimiter "github.com/alexfalkowski/go-service/v4/transport/http/limiter"
+	httptoken "github.com/alexfalkowski/go-service/v4/transport/http/token"
+	"github.com/alexfalkowski/go-service/v4/transport/token"
 	"github.com/alexfalkowski/go-signal/v2"
 )
 
@@ -71,6 +74,8 @@ type Server struct {
 	RegisterHTTP bool
 	// RegisterGRPC enables gRPC server construction.
 	RegisterGRPC bool
+	// VerifierKind selects the server verifier to override.
+	VerifierKind auth.Kind
 	// RegisterDebug enables debug server construction.
 	RegisterDebug bool
 }
@@ -87,7 +92,6 @@ func (s *Server) Register() error {
 	servers := []*server.Service{}
 
 	if s.RegisterHTTP {
-		tokens := http.NewTokenMap(http.TokenParams{Config: s.TransportConfig.HTTP, FS: FS, ID: s.Generator, Name: Name})
 		params := http.ServerParams{
 			Shutdowner: sh, Mux: s.Mux,
 			MVC:       s.MVC,
@@ -96,7 +100,7 @@ func (s *Server) Register() error {
 			Logger:    s.Logger,
 			Limiter:   s.HTTPLimiter,
 			Handlers:  s.HTTPHandlers,
-			Verifiers: http.NewVerifierMap(tokens, s.Verifier),
+			Verifiers: s.httpVerifiers(),
 			Access:    s.Access, ID: s.Generator,
 			UserAgent: UserAgent, Version: Version,
 			RoutePolicy: s.RoutePolicy, RequestFilter: s.RequestFilter,
@@ -113,13 +117,12 @@ func (s *Server) Register() error {
 	}
 
 	if s.RegisterGRPC {
-		tokens := grpc.TokenParams{Config: s.TransportConfig.GRPC, FS: FS, ID: s.Generator, Name: Name}
 		params := grpc.ServerParams{
 			Shutdowner: sh,
 			Config:     s.TransportConfig.GRPC,
 			Logger:     s.Logger,
-			Verifiers:  grpc.NewVerifierMap(tokens, grpc.NewToken(tokens)),
-			Verifier:   s.Verifier, Access: s.Access, ID: s.Generator,
+			Verifiers:  s.grpcVerifiers(),
+			Access:     s.Access, ID: s.Generator,
 			UserAgent: UserAgent, Version: Version,
 			Limiter:      s.GRPCLimiter,
 			MethodPolicy: s.GRPCMethodPolicy, RequestFilter: s.RequestFilter,
@@ -151,6 +154,28 @@ func (s *Server) Register() error {
 	server.Register(server.RegisterParams{Lifecycle: s.Lifecycle, Drain: s.Drain, Services: servers})
 
 	return nil
+}
+
+func (s *Server) httpVerifiers() httptoken.VerifierMap {
+	verifiers := http.NewVerifierMap(http.TokenParams{Config: s.TransportConfig.HTTP, FS: FS, ID: s.Generator, Name: Name})
+	if s.Verifier != nil {
+		if verifiers == nil {
+			verifiers = make(httptoken.VerifierMap)
+		}
+		verifiers[s.VerifierKind] = s.Verifier
+	}
+	return verifiers
+}
+
+func (s *Server) grpcVerifiers() grpctoken.VerifierMap {
+	verifiers := grpc.NewVerifierMap(grpc.TokenParams{Config: s.TransportConfig.GRPC, FS: FS, ID: s.Generator, Name: Name})
+	if s.Verifier != nil {
+		if verifiers == nil {
+			verifiers = make(grpctoken.VerifierMap)
+		}
+		verifiers[s.VerifierKind] = s.Verifier
+	}
+	return verifiers
 }
 
 // HeaderHandler marks responses that pass through application middleware.

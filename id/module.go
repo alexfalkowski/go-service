@@ -1,11 +1,11 @@
 package id
 
 import (
-	"github.com/alexfalkowski/go-service/v3/id/ksuid"
-	"github.com/alexfalkowski/go-service/v3/id/nanoid"
-	"github.com/alexfalkowski/go-service/v3/id/ulid"
-	"github.com/alexfalkowski/go-service/v3/id/uuid"
-	"github.com/alexfalkowski/go-service/v3/id/xid"
+	"github.com/alexfalkowski/go-service/v4/id/ksuid"
+	"github.com/alexfalkowski/go-service/v4/id/nanoid"
+	"github.com/alexfalkowski/go-service/v4/id/ulid"
+	"github.com/alexfalkowski/go-service/v4/id/uuid"
+	"github.com/alexfalkowski/go-service/v4/id/xid"
 	"github.com/alexfalkowski/go-signal/v2"
 )
 
@@ -24,9 +24,9 @@ import (
 // Default behavior: when *[Config] is nil/disabled, [NewGenerator] returns the "uuid" generator so
 // downstream consumers always have a usable ID source.
 //
-// The ULID generator requires [github.com/alexfalkowski/go-service/v3/crypto/rand.Reader]. Standard
-// top-level wiring supplies that dependency through [github.com/alexfalkowski/go-service/v3/module.Library]
-// via [github.com/alexfalkowski/go-service/v3/crypto.Module].
+// The ULID generator requires [github.com/alexfalkowski/go-service/v4/crypto/rand.Reader]. Standard
+// top-level wiring supplies that dependency through [github.com/alexfalkowski/go-service/v4/module.Library]
+// via [github.com/alexfalkowski/go-service/v4/crypto.Module].
 var Module = signal.Module(
 	signal.Constructor(ksuid.NewGenerator),
 	signal.Constructor(nanoid.NewGenerator),

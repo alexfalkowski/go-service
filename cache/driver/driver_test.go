@@ -3,9 +3,9 @@ package driver_test
 import (
 	"testing"
 
-	"github.com/alexfalkowski/go-service/v3/cache/config"
-	"github.com/alexfalkowski/go-service/v3/cache/driver"
-	drivererrors "github.com/alexfalkowski/go-service/v3/cache/driver/errors"
+	"github.com/alexfalkowski/go-service/v4/cache/config"
+	"github.com/alexfalkowski/go-service/v4/cache/driver"
+	drivererrors "github.com/alexfalkowski/go-service/v4/cache/driver/errors"
 	"github.com/stretchr/testify/require"
 )
 

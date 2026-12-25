@@ -3,10 +3,10 @@ package stream
 import (
 	"maps"
 
-	"github.com/alexfalkowski/go-service/v3/compress/stream/none"
-	"github.com/alexfalkowski/go-service/v3/compress/stream/snappy"
-	"github.com/alexfalkowski/go-service/v3/compress/stream/zstd"
-	"github.com/alexfalkowski/go-service/v3/slices"
+	"github.com/alexfalkowski/go-service/v4/compress/stream/none"
+	"github.com/alexfalkowski/go-service/v4/compress/stream/snappy"
+	"github.com/alexfalkowski/go-service/v4/compress/stream/zstd"
+	"github.com/alexfalkowski/go-service/v4/slices"
 )
 
 // NewMap constructs a Map with the default streaming codecs "zstd", "snappy",

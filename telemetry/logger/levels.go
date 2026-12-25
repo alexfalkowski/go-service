@@ -3,7 +3,7 @@ package logger
 import (
 	"log/slog"
 
-	"github.com/alexfalkowski/go-service/v3/strings"
+	"github.com/alexfalkowski/go-service/v4/strings"
 )
 
 var levels = map[string]slog.Level{

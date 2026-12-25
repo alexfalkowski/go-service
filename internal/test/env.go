@@ -1,7 +1,7 @@
 package test
 
 import (
-	"github.com/alexfalkowski/go-service/v3/env"
+	"github.com/alexfalkowski/go-service/v4/env"
 )
 
 // ID is the shared deterministic ID fixture used in tests.
