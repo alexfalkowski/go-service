@@ -11,6 +11,11 @@ import (
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 )
 
+// ScopeName is the OpenTelemetry instrumentation scope name for metrics collected
+// directly by go-service, currently Linux filesystem capacity and usage.
+// Application, host and runtime metrics use separate scopes.
+const ScopeName = "github.com/alexfalkowski/go-service/v4/telemetry/metrics"
+
 // MeterProvider is an alias for [metric.MeterProvider].
 type MeterProvider = metric.MeterProvider
 
