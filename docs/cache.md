@@ -2,7 +2,9 @@
 
 [← Back to README](../README.md)
 
-Cache configuration is defined in `cache/config.Config`:
+Use `cache.Get` and `cache.Persist` with the request context. Omit the `cache` block to disable caching.
+
+The following example configures Redis using `cache/config.Config`.
 
 ```yaml
 cache:

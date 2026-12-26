@@ -25,6 +25,10 @@ func transportConfigs(cfg *Config, fs *os.FS) (*debug.Config, *grpc.Config, *htt
 		h.Token.Opaque.Tokens.MustSecrets(fs)
 	}
 
+	if h.IsEnabled() && h.Session.IsEnabled() {
+		h.Session.Users.MustSecrets(fs)
+	}
+
 	return cfg.Transport.Debug, g, h
 }
 

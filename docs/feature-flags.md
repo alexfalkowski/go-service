@@ -2,7 +2,7 @@
 
 [← Back to README](../README.md)
 
-Choose an OpenFeature provider for your service. Register its constructor in your application module with `signal.Constructor`. The constructor receives `*feature.Config` and returns an `openfeature.FeatureProvider`. The framework registers the provider with OpenFeature and manages its lifecycle.
+Choose an OpenFeature provider for your service. Register its constructor in your application module with `signal.Constructor`. The constructor receives `*feature.Config` and returns an `openfeature.FeatureProvider`. The framework registers the provider with OpenFeature and manages its lifecycle. Request `*openfeature.Client` in the components that evaluate flags.
 
 Configure your provider under `feature`. The available client settings are listed below.
 

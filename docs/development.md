@@ -2,6 +2,14 @@
 
 [← Back to README](../README.md)
 
+## Repository layout
+
+- `cli/` and `module/` provide application commands and module bundles.
+- `config/` defines the standard configuration and validates the settings your service loads.
+- `net/http/rest`, `net/http/rpc` and `net/http/mvc` provide the servers you use to register routes and views.
+- `transport/` provides HTTP and gRPC clients and server configuration, including authentication, retries and limits.
+- `cache/`, `database/sql/`, `feature/` and `telemetry/` provide dependencies your application can request through DI.
+
 ## Style
 
 This repo generally follows the [Uber Go Style Guide](https://github.com/uber-go/guide/blob/master/style.md).

@@ -4,7 +4,7 @@
 
 Configure PostgreSQL under `sql.pg`. Both `module.Server` and `module.Client` open the configured pools and close them on shutdown. Omit `sql.pg` to disable PostgreSQL. When disabled, the injected `*sql.DBs` is nil.
 
-Supply at least one reader or writer DSN. Each pool has its own `dsns` and `settings`. Set positive values for `max_open_conns` and `max_idle_conns`, with `max_idle_conns` at most `max_open_conns`. Use [source strings](../README.md#-source-strings-secrets-dsns-paths) for credentials. If you are upgrading an existing configuration, rename `url` to `source` in each DSN entry.
+Supply at least one reader or writer DSN. Each pool has its own `dsns` and `settings`. Set positive values for `max_open_conns` and `max_idle_conns`, with `max_idle_conns` at most `max_open_conns`. Use [source strings](configuration.md#source-strings) for credentials. If you are upgrading an existing configuration, rename `url` to `source` in each DSN entry.
 
 Request `*sql.DBs` from `github.com/alexfalkowski/go-service/v4/database/sql` in your repository constructor. Use `Reader()` or `Writer()` to select a pool and handle the returned error. Opening a pool does not check connectivity. To verify readiness, register a [database health check](health.md) or call `Ping`, `PingReader` or `PingWriter` with a deadline.
 
