@@ -9,7 +9,7 @@ require (
 	github.com/KimMachineGun/automemlimit v1.0.2
 	github.com/XSAM/otelsql v0.44.0
 	github.com/alexfalkowski/go-health/v2 v2.45.0
-	github.com/alexfalkowski/go-linux/v7 v7.22.0
+	github.com/alexfalkowski/go-linux/v7 v7.24.0
 	github.com/alexfalkowski/go-signal/v2 v2.2.0
 	github.com/alexfalkowski/go-sync v1.40.0
 	github.com/arl/statsviz v0.8.2
@@ -88,7 +88,7 @@ require (
 	github.com/beorn7/perks v1.0.1 // indirect
 	github.com/bmatcuk/doublestar/v4 v4.10.7 // indirect
 	github.com/casbin/govaluate v1.11.0 // indirect
-	github.com/cenkalti/backoff/v7 v7.1.1 // indirect
+	github.com/cenkalti/backoff/v7 v7.1.3 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/ebitengine/purego v0.11.3 // indirect
 	github.com/gabriel-vasile/mimetype v1.4.17 // indirect
