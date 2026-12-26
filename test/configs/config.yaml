@@ -123,6 +123,10 @@ transport:
       idle_timeout: 10s
       read_header_timeout: 10s
       max_header_bytes: 32KB
+    session:
+      users:
+        - name: alice
+          password_hash: file:../test/secrets/alice-password-hash
     timeout: 10s
     token:
       opaque:

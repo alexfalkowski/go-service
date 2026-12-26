@@ -491,7 +491,7 @@ transport:
 
 ## TLS for transports
 
-Use [source strings](../README.md#-source-strings-secrets-dsns-paths) for the certificate, private key and CA on each listener.
+Use [source strings](configuration.md#source-strings) for the certificate, private key and CA on each listener.
 
 ```yaml
 transport:

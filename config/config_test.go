@@ -65,6 +65,10 @@ func TestConfigRejectsInvalidFileSources(t *testing.T) {
 		file string
 	}{
 		{name: "rejects invalid configuration", file: test.FilePath("configs/invalid.yaml")},
+		{name: "rejects HTTP opaque auth without a registry", file: test.FilePath("configs/invalid_opaque_http.config.yaml")},
+		{name: "rejects gRPC opaque auth without a registry", file: test.FilePath("configs/invalid_opaque_grpc.config.yaml")},
+		{name: "rejects duplicate opaque token IDs", file: test.FilePath("configs/invalid_opaque_duplicate_id.config.yaml")},
+		{name: "rejects a null session user", file: test.FilePath("configs/invalid_session_user.config.yaml")},
 		{name: "rejects invalid logger kind", file: test.FilePath("configs/invalid_logger_kind.yaml")},
 		{name: "rejects invalid metrics kind", file: test.FilePath("configs/invalid_metrics_kind.yaml")},
 		{name: "rejects invalid telemetry configuration", file: test.FilePath("configs/invalid_telemetry.config.yaml")},
@@ -92,13 +96,14 @@ func TestConfigRejectsInvalidFileSources(t *testing.T) {
 	}
 }
 
-func TestConfigAcceptsValidTelemetrySettings(t *testing.T) {
+func TestConfigAcceptsValidSettings(t *testing.T) {
 	tests := []struct {
 		name string
 		file string
 	}{
 		{name: "accepts batch configuration", file: test.FilePath("configs/valid_telemetry_batch.yaml")},
 		{name: "accepts ignored telemetry tuning", file: test.FilePath("configs/valid_ignored_telemetry_tuning.yaml")},
+		{name: "accepts an empty session user list", file: test.FilePath("configs/valid_empty_session_users.yaml")},
 	}
 
 	for _, tt := range tests {
@@ -130,6 +135,7 @@ func TestConfigEnablesTransportsWithTimeoutOnly(t *testing.T) {
 		httpConfig := cfg.Transport.HTTP
 
 		require.True(t, httpConfig.IsEnabled())
+		require.Nil(t, httpConfig.Session)
 		require.Zero(t, httpConfig.Config)
 		require.Equal(t, 5*time.Second, httpConfig.GetTimeout())
 		require.Equal(t, bytes.DefaultSize, httpConfig.GetMaxReceiveSize())
@@ -524,6 +530,8 @@ func verifyHooksConfig(t *testing.T, cfg *config.Config) {
 func verifyHTTPConfig(t *testing.T, cfg *config.Config) {
 	t.Helper()
 
+	require.True(t, cfg.Transport.HTTP.Session.IsEnabled())
+	require.Equal(t, "file:../test/secrets/alice-password-hash", cfg.Transport.HTTP.Session.Users.Get("alice"))
 	require.True(t, cfg.Transport.HTTP.Token.IsEnabled())
 	require.Equal(t, time.Hour, cfg.Transport.HTTP.Token.JWT.Expiration)
 	require.Equal(t, "iss", cfg.Transport.HTTP.Token.JWT.Issuer)

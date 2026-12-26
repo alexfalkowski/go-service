@@ -200,6 +200,37 @@ A missing or empty bearer fails the call before transmission. The destination se
 
 To rotate a token, add a new ID and digest with the same subject, restart every instance, and deliver the new bearer token to the caller. Once the caller has switched, remove the old ID and restart every instance again. Each instance keeps the registry it loaded at startup. A token stops verifying at its expiry. Changing the service name invalidates previously issued tokens and requires issuing replacements for the new name.
 
+## Local MVC accounts
+
+List manually provisioned accounts under `transport.http.session.users`. Each record must contain a unique, nonblank `name` and a `password_hash` [source string](configuration.md#source-strings). Startup rejects null entries. Names are matched exactly, including whitespace. Omit `session` to disable local accounts. Bearer tokens are configured independently.
+
+```yaml
+transport:
+  http:
+    session:
+      users:
+        - name: alice
+          password_hash: file:/secrets/alice-password-hash
+        - name: bob
+          password_hash: env:BOB_PASSWORD_HASH
+```
+
+Keep passwords and production hashes out of Git and logs. A copy of a hash allows offline password guessing.
+
+1. Read a nonempty password securely in your offline provisioning tool. Pass its bytes to `bcrypt.NewSigner().Sign(password)` from `github.com/alexfalkowski/go-service/v4/crypto/bcrypt`. Handle the error before saving anything. The signer uses cost 10 and rejects [passwords over 72 bytes](https://pkg.go.dev/golang.org/x/crypto/bcrypt#GenerateFromPassword). Count UTF-8 bytes and never truncate input.
+2. Store only the returned hash in the protected file or environment variable. Use cost 10 or higher. Use the same cost for all accounts to keep verification work comparable.
+3. Restart every instance. `module.Server` resolves each hash once before binding listeners. Startup rejects unreadable sources, hashes whose cost bcrypt cannot read and costs below 10. The cost check alone cannot detect every malformed hash.
+
+To reset a password, replace its hash. To revoke an account, remove its record. Use `users: []` to deny all logins. Restart every instance after each change. Running instances keep their previous accounts until restarted.
+
+Inject `*http.Config` from `transport/http` and `*bcrypt.Signer` from `crypto/bcrypt` into your MVC route registration function. Check `cfg.IsEnabled() && cfg.Session.IsEnabled()` before registering the login action. Skip registration if either HTTP or local accounts are disabled.
+
+When both are enabled, create the verifier with `verifier := user.NewVerifier(cfg.Session.Users, signer)` from `transport/http/session/user` and pass it to the login action. Treat the resolved configuration as sensitive.
+
+For each login, call `subject, err := verifier.Verify(name, password)`. A match for `alice` returns `user:alice`. Every failure returns an empty subject and `user.ErrInvalidCredentials`. Show the same failure message for all rejected credentials. Unknown names skip bcrypt, so response times can reveal whether an account exists.
+
+Your service still supplies the login action, session handling and access checks. Keep grants in [Casbin](#access-control-casbin). Configuring accounts alone leaves route access unchanged.
+
 ## Access control (Casbin)
 
 Access control is configured once at the transport level and shared by all enabled HTTP and gRPC server stacks:

@@ -148,6 +148,10 @@ idle_timeout = "10s"
 read_header_timeout = "10s"
 max_header_bytes = "32KB"
 
+[[transport.http.session.users]]
+name = "alice"
+password_hash = "file:../test/secrets/alice-password-hash"
+
 [[transport.http.token.opaque.tokens]]
 id = "reports"
 subject = "service:reporting"

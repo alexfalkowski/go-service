@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/alexfalkowski/go-service/v4/cli"
-	"github.com/alexfalkowski/go-service/v4/config"
 	"github.com/alexfalkowski/go-service/v4/context"
 	"github.com/alexfalkowski/go-service/v4/internal/test"
 	"github.com/alexfalkowski/go-service/v4/module"
@@ -24,7 +23,7 @@ func TestApplicationRunsServerCommand(t *testing.T) {
 	require.NoError(t, runServer(t, test.FilePath("configs/config.yaml")))
 }
 
-func TestApplicationServerRunCodeWithError(t *testing.T) {
+func TestApplicationServerReportsStartupFailure(t *testing.T) {
 	config := test.FilePath("configs/invalid_http.config.yaml")
 	test.SetupCLI("server", "-config", config)
 
@@ -35,6 +34,7 @@ func TestApplicationServerRunCodeWithError(t *testing.T) {
 		},
 	)
 
+	require.ErrorContains(t, app.Run(t.Context()), "server: failed to run")
 	require.Equal(t, os.ExitCodeFailure, app.RunCode(t.Context()))
 }
 
@@ -49,22 +49,6 @@ func TestApplicationServerRunWithInvalidFlag(t *testing.T) {
 	)
 
 	require.Error(t, app.Run(t.Context()))
-}
-
-func TestApplicationServerRunWithMissingEnvConfig(t *testing.T) {
-	t.Setenv("MISSING_CONFIG", "")
-	test.SetupCLI("server", "-config", "env:MISSING_CONFIG")
-
-	app := cli.NewApplication(
-		func(c cli.Commander) {
-			cmd := c.AddServer("server", "Start the server.", test.Options()...)
-			cmd.AddConfig(strings.Empty)
-		},
-	)
-
-	err := app.Run(t.Context())
-	require.ErrorIs(t, err, config.ErrEnvMissing)
-	require.ErrorContains(t, err, "env MISSING_CONFIG")
 }
 
 func TestApplicationServerRunWithConfigFlag(t *testing.T) {
@@ -110,36 +94,6 @@ func TestApplicationServerDrainsStreamingRoute(t *testing.T) {
 
 	requireDrainedStream(t, streamErr)
 	requireServerExit(t, code)
-}
-
-func TestApplicationServerRejectsInvalidConfiguration(t *testing.T) {
-	tests := []struct {
-		name   string
-		config string
-		want   string
-	}{
-		{name: "rejects invalid HTTP configuration", config: test.FilePath("configs/invalid_http.config.yaml"), want: "unknown port"},
-		{name: "rejects invalid grpc configuration", config: test.FilePath("configs/invalid_grpc.config.yaml"), want: "unknown port"},
-		{name: "rejects invalid debug configuration", config: test.FilePath("configs/invalid_debug.config.yaml"), want: "unknown port"},
-		{name: "rejects HTTP opaque auth without a registry", config: test.FilePath("configs/invalid_opaque_http.config.yaml"), want: "HTTP.Config.Token"},
-		{name: "rejects gRPC opaque auth without a registry", config: test.FilePath("configs/invalid_opaque_grpc.config.yaml"), want: "GRPC.Config.Token"},
-		{name: "rejects duplicate opaque token IDs", config: test.FilePath("configs/invalid_opaque_duplicate_id.config.yaml"), want: "opaque_tokens"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			require.ErrorContains(t, runServer(t, tt.config), tt.want)
-		})
-	}
-}
-
-func TestApplicationServerStartsAfterInvalidHTTPOpaqueTokenHash(t *testing.T) {
-	err := runServer(t, test.FilePath("configs/invalid_opaque_digest.config.yaml"))
-	require.ErrorContains(t, err, "invalid opaque token hash")
-	require.NotContains(t, err.Error(), "invalid-opaque-digest")
-
-	// Both configurations use the same gRPC address.
-	require.NoError(t, runServer(t, test.FilePath("configs/config.yaml")))
 }
 
 func TestApplicationRunsWhenServerIsDisabled(t *testing.T) {

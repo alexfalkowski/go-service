@@ -9,6 +9,8 @@ import (
 	"github.com/alexfalkowski/go-service/v4/internal/test"
 	"github.com/alexfalkowski/go-service/v4/time"
 	"github.com/alexfalkowski/go-service/v4/transport/http"
+	"github.com/alexfalkowski/go-service/v4/transport/http/session"
+	"github.com/alexfalkowski/go-service/v4/transport/http/session/user"
 	"github.com/alexfalkowski/go-service/v4/transport/token/opaque"
 	"github.com/stretchr/testify/require"
 )
@@ -66,4 +68,21 @@ func TestConfigRequiresRegistryForOpaqueRoutes(t *testing.T) {
 
 	cfg.Token.Opaque.Tokens = opaque.Tokens{}
 	require.NoError(t, test.Validator.Struct(cfg))
+}
+
+func TestConfigRequiresNonblankUniqueSessionUserNames(t *testing.T) {
+	cfg := test.NewHTTPTransportConfig()
+	cfg.Session = &session.Config{Users: user.Users{
+		{Name: "alice", PasswordHash: test.FilePath("secrets/alice")},
+		{Name: "bob", PasswordHash: test.FilePath("secrets/bob")},
+	}}
+	require.NoError(t, test.Validator.Struct(cfg))
+
+	cfg.Session.Users[1].Name = "alice"
+	require.ErrorContains(t, test.Validator.Struct(cfg), "unique")
+
+	for _, name := range []string{"", " \t "} {
+		cfg.Session.Users[1].Name = name
+		require.ErrorContains(t, test.Validator.Struct(cfg), "notblank")
+	}
 }

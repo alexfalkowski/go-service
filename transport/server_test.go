@@ -79,6 +79,42 @@ func TestNewServersReturnsConfiguredServicesInOrder(t *testing.T) {
 	}
 }
 
+func TestServerRejectsInvalidListenerAddresses(t *testing.T) {
+	for _, file := range []string{"invalid_http.config.yaml", "invalid_grpc.config.yaml", "invalid_debug.config.yaml"} {
+		t.Run(file, func(t *testing.T) {
+			_, err := signal.NewApp(module.Server, serverConfig(file))
+			require.ErrorContains(t, err, "unknown port")
+		})
+	}
+}
+
+func TestServerChecksCredentialsBeforeBindingListeners(t *testing.T) {
+	tokenHash, err := test.FS.ReadFile(test.Path("secrets/reports-token-hash"))
+	require.NoError(t, err)
+	passwordHash, err := test.FS.ReadFile(test.Path("secrets/alice-password-hash"))
+	require.NoError(t, err)
+	t.Setenv("REPORTS_TOKEN_HASH", string(tokenHash))
+	t.Setenv("ALICE_PASSWORD_HASH", string(passwordHash))
+
+	// With valid credentials, startup reaches the intentionally invalid listener ports.
+	cfg := serverConfig("invalid_credentials.config.yaml")
+	_, err = signal.NewApp(module.Server, cfg)
+	require.ErrorContains(t, err, "unknown port")
+
+	for _, tt := range []struct{ name, source, want string }{
+		{name: "opaque token", source: "REPORTS_TOKEN_HASH", want: "invalid opaque token hash"},
+		{name: "password", source: "ALICE_PASSWORD_HASH", want: "session.users[0].password_hash"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv(tt.source, "invalid-private-hash")
+
+			_, err := signal.NewApp(module.Server, cfg)
+			require.ErrorContains(t, err, tt.want)
+			require.NotContains(t, err.Error(), "invalid-private-hash")
+		})
+	}
+}
+
 func TestServerUsesSeparateOpaqueRegistries(t *testing.T) {
 	var (
 		http httptoken.Verifier
@@ -87,11 +123,7 @@ func TestServerUsesSeparateOpaqueRegistries(t *testing.T) {
 
 	app, err := signal.NewApp(
 		module.Server,
-		signal.Constructor(func() (*os.FS, env.Name, env.Version, *flag.FlagSet) {
-			set := flag.NewFlagSet("test")
-			set.AddConfig(test.FilePath("configs/opaque_sources.config.yaml"))
-			return test.FS, test.Name, test.Version, set
-		}),
+		serverConfig("opaque_sources.config.yaml"),
 		signal.Register(func(h httptoken.VerifierMap, g grpctoken.VerifierMap) {
 			http, grpc = h[auth.Opaque], g[auth.Opaque]
 		}),
@@ -116,6 +148,14 @@ func TestServerUsesSeparateOpaqueRegistries(t *testing.T) {
 	subject, err = grpc.Verify(bearer, "/greet.v1.GreeterService/SayHello")
 	require.NoError(t, err)
 	require.Equal(t, "reporting", subject)
+}
+
+func serverConfig(file string) signal.Option {
+	return signal.Constructor(func() (*os.FS, env.Name, env.Version, *flag.FlagSet) {
+		set := flag.NewFlagSet("test")
+		set.AddConfig(test.FilePath("configs/" + file))
+		return test.FS, test.Name, test.Version, set
+	})
 }
 
 func newService(name string) *server.Service {

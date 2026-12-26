@@ -5,6 +5,7 @@ import (
 	"github.com/alexfalkowski/go-service/v4/net/http/content/stream"
 	netserver "github.com/alexfalkowski/go-service/v4/net/server"
 	"github.com/alexfalkowski/go-service/v4/time"
+	"github.com/alexfalkowski/go-service/v4/transport/http/session"
 )
 
 // Config configures the HTTP transport stack.
@@ -24,6 +25,9 @@ import (
 //
 // The struct tags are compatible with the repository's config decoder (YAML/JSON/TOML).
 type Config struct {
+	// Session supplies local MVC accounts independently of bearer authentication.
+	Session *session.Config `yaml:"session,omitempty" json:"session,omitempty" toml:"session,omitempty"`
+
 	// Config supplies common listener and authentication settings.
 	server.Config `yaml:",inline" json:",inline" toml:",inline"`
 

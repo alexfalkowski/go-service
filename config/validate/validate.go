@@ -4,6 +4,7 @@ import (
 	"github.com/alexfalkowski/go-service/v4/runtime"
 	"github.com/alexfalkowski/go-signal/v2"
 	"github.com/go-playground/validator/v10"
+	"github.com/go-playground/validator/v10/non-standard/validators"
 )
 
 // FieldLevel aliases the upstream validator field-level interface for custom validation rules.
@@ -41,11 +42,12 @@ type ValidatorParams struct {
 
 // NewValidator constructs a Validator backed by go-playground/validator.
 //
-// It enables required-struct validation ([validator.WithRequiredStructEnabled]), which causes
-// validation tags like `required` to be applied to nested struct fields in a more strict/consistent
-// way, and registers every Validation contributed to the "validations" group.
+// It enables [validator.WithRequiredStructEnabled], registers `notblank` to reject
+// empty and whitespace-only strings, and adds the rules from the "validations" group.
 func NewValidator(params ValidatorParams) *Validator {
 	validate := validator.New(validator.WithRequiredStructEnabled(), validator.WithTagNameFuncBlankOmit())
+	runtime.Must(validate.RegisterValidation("notblank", validators.NotBlank))
+
 	for _, v := range params.Validations {
 		runtime.Must(validate.RegisterValidation(v.Tag, v.Func))
 	}
