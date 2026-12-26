@@ -8,16 +8,15 @@ import (
 
 	"github.com/alexfalkowski/go-linux/v7/file"
 	"github.com/alexfalkowski/go-linux/v7/procfs"
-	"github.com/alexfalkowski/go-service/v4/os"
 	"github.com/alexfalkowski/go-service/v4/strings"
 )
 
 // ReadSamples reads space usage for writable directories that still match
 // the mount IDs recorded during discovery.
 func ReadSamples(mounts []procfs.MountInfo) []Sample {
-	// file.Open needs a live descriptor even for absolute paths. A path-only
+	// file.OpenAt needs a live descriptor even for absolute paths. A path-only
 	// handle lets services traverse / without permission to list it.
-	root, err := os.OpenFile("/", int(file.Path|file.Directory), 0)
+	root, err := file.Open("/", file.Path|file.Directory, 0)
 	if err != nil {
 		return nil
 	}
