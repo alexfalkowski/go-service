@@ -10,11 +10,43 @@ commands:
       - checkout:
           method: blobless
       - sync-submodules
+  prepare-service:
+    steps:
+      - checkout-submodules
+      - run: make source-key
+      - restore_cache:
+          name: restore go cache
+          keys:
+            - go-service-go-cache-v2-{{ checksum "go.sum" }}-{{ checksum "~/.go-version" }}
+            - go-service-go-cache-v2-
+      - run: make clean
+      - run: make dep
+      - restore_cache:
+          name: restore go build cache
+          keys:
+            - go-service-go-build-cache-v2-{{ .Environment.CIRCLE_JOB }}-{{ checksum "go.sum" }}-{{ checksum "~/.go-version" }}-{{ checksum ".source-key" }}
+            - go-service-go-build-cache-v2-{{ .Environment.CIRCLE_JOB }}-
+  prepare-integration:
+    steps:
+      - prepare-service
+      - run: mkcert -install
+      - run: make create-certs
+      - run: dockerize -wait tcp://localhost:5432 -wait tcp://localhost:6379 -wait tcp://localhost:6000 -wait tcp://localhost:4318 -timeout 1m
+  save-go-build-cache:
+    steps:
+      - save_cache:
+          name: save go build cache
+          key: go-service-go-build-cache-v2-{{ .Environment.CIRCLE_JOB }}-{{ checksum "go.sum" }}-{{ checksum "~/.go-version" }}-{{ checksum ".source-key" }}
+          paths:
+            - ~/.cache/go-build
 
 executors:
+  go:
+    docker:
+      - image: &go_image alexfalkowski/go:5.40
   go-with-postgres-valkey-status-observability:
     docker:
-      - image: alexfalkowski/go:5.40
+      - image: *go_image
       - image: postgres:19-trixie
         environment:
           POSTGRES_DB: test
@@ -35,31 +67,15 @@ executors:
 
 jobs:
   build:
-    executor: go-with-postgres-valkey-status-observability
+    executor: go
     working_directory: ~/go-service
     steps:
-      - checkout-submodules
-      - run: make source-key
-      - run: mkcert -install
-      - run: make create-certs
-      - run: dockerize -wait tcp://localhost:5432 -wait tcp://localhost:6379 -wait tcp://localhost:6000 -wait tcp://localhost:4318 -timeout 1m
-      - restore_cache:
-          name: restore go cache
-          keys:
-            - go-service-go-cache-v2-{{ checksum "go.sum" }}-{{ checksum "~/.go-version" }}
-            - go-service-go-cache-v2-
-      - run: make clean
-      - run: make dep
+      - prepare-service
       - save_cache:
           name: save go cache
           key: go-service-go-cache-v2-{{ checksum "go.sum" }}-{{ checksum "~/.go-version" }}
           paths:
             - ~/go/pkg/mod
-      - restore_cache:
-          name: restore go build cache
-          keys:
-            - go-service-go-build-cache-v2-{{ checksum "go.sum" }}-{{ checksum "~/.go-version" }}-{{ checksum ".source-key" }}
-            - go-service-go-build-cache-v2-
       - restore_cache:
           name: restore go lint cache
           keys:
@@ -74,20 +90,39 @@ jobs:
             - ~/.cache/golangci-lint
       - run: make generate-stale
       - run: make sec
+      - save-go-build-cache
+    resource_class: arm.large
+  specs:
+    executor: go-with-postgres-valkey-status-observability
+    working_directory: ~/go-service
+    steps:
+      - prepare-integration
       - run: make specs
-      - run: make fuzzes
-      - run: make benchmarks
-      - save_cache:
-          name: save go build cache
-          key: go-service-go-build-cache-v2-{{ checksum "go.sum" }}-{{ checksum "~/.go-version" }}-{{ checksum ".source-key" }}
-          paths:
-            - ~/.cache/go-build
+      - save-go-build-cache
       - run: make coverage
       - store_test_results:
           path: test/reports
       - store_artifacts:
           path: test/reports
       - run: make codecov-upload
+    resource_class: arm.large
+  fuzzes:
+    executor: go
+    working_directory: ~/go-service
+    steps:
+      - prepare-service
+      - run: make fuzzes
+      - save-go-build-cache
+    resource_class: arm.large
+  benchmarks:
+    executor: go-with-postgres-valkey-status-observability
+    working_directory: ~/go-service
+    steps:
+      - prepare-integration
+      - run: make benchmarks
+      - save-go-build-cache
+      - store_artifacts:
+          path: test/reports
     resource_class: arm.large
   sync:
     executor: release
@@ -115,18 +150,30 @@ workflows:
     max_auto_reruns: 3
     jobs:
       - build
+      - specs
+      - fuzzes
+      - benchmarks
       - sync:
           requires:
             - build
+            - specs
+            - fuzzes
+            - benchmarks
           filters: 'pipeline.git.branch != "master"'
       - version:
           context: gh
           serial-group: << pipeline.project.slug >>/version
           requires:
             - build
+            - specs
+            - fuzzes
+            - benchmarks
           filters: 'pipeline.git.branch == "master"'
       - wait-all:
           requires:
             - build
+            - specs
+            - fuzzes
+            - benchmarks
             - sync
             - version
