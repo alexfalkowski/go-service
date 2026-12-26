@@ -11,7 +11,7 @@ import (
 )
 
 func readSpace(root *os.File, info procfs.MountInfo) (file.FilesystemStats, bool) {
-	dir, err := file.Open(root, info.MountPoint, file.OpenOptions{Flags: file.Path | file.Directory})
+	dir, err := file.OpenAt(root, info.MountPoint, file.OpenOptions{Flags: file.Path | file.Directory})
 	if err != nil {
 		return file.FilesystemStats{}, false
 	}

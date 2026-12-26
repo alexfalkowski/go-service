@@ -70,12 +70,6 @@ type LinkError = os.LinkError
 // Root aliases [os.Root] for filesystem operations within a directory tree.
 type Root = os.Root
 
-// OpenFile wraps [os.OpenFile] to open a host file with the supplied flags.
-// The creation mode perm applies only to new files. The caller must close the returned file.
-func OpenFile(name string, flag int, perm FileMode) (*File, error) {
-	return os.OpenFile(name, flag, perm)
-}
-
 // OpenRoot wraps [os.OpenRoot] to open a directory for rooted filesystem
 // operations. The caller must close the returned root.
 func OpenRoot(name string) (*Root, error) {
