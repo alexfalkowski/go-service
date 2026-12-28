@@ -1,0 +1,5 @@
+{{ define "content" }}
+<form method="post" action="/login" data-csrf="{{ .Model.CSRF }}">
+    {{ with .Error }}{{ .Message }}{{ end }}
+</form>
+{{ end }}

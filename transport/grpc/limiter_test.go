@@ -226,7 +226,7 @@ func TestClientLimiterStreamSendRejected(t *testing.T) {
 func TestExplicitMethodLimitsVerifiedSubjectsBeforeAccess(t *testing.T) {
 	world := test.NewWorld(t, test.WithWorldGRPC(), test.WithWorldTransportConfig(test.NewOpaqueConfig(t).Transport),
 		test.WithWorldServerLimiter(test.NewLimiterConfig("user-id", "1m", 1)),
-		test.WithWorldAccessPolicy(t, "p, reporting, grpc:/greet.v1.GreeterService/SayHello, invoke"))
+		test.WithWorldAccessPolicy(t, "grpc-reporting-unary.csv"))
 	world.GRPCMethodPolicy.SetServiceAuth(&v1.GreeterService_ServiceDesc, auth.Opaque)
 	conn := test.RequireGRPCConn(t, world.Start())
 	t.Cleanup(func() {
@@ -254,7 +254,7 @@ func TestServerLimiterUsesVerifiedUserIDUnary(t *testing.T) {
 		test.WithWorldTelemetry("otlp"),
 		test.WithWorldServerLimiter(test.NewLimiterConfig("user-id", "1s", 0)),
 		test.WithWorldToken(auth.JWT, &test.SequenceGenerator{}, test.AcceptingVerifier{}),
-		test.WithWorldAccessPolicy(t, "p, test, grpc:/greet.v1.GreeterService/SayHello, invoke"), test.WithWorldGRPC(),
+		test.WithWorldAccessPolicy(t, "grpc-unary.csv"), test.WithWorldGRPC(),
 	)
 	world.GRPCMethodPolicy.SetServiceAuth(&v1.GreeterService_ServiceDesc, auth.JWT)
 	world.Start()
@@ -280,7 +280,7 @@ func TestServerLimiterUsesVerifiedUserIDStream(t *testing.T) {
 		test.WithWorldTelemetry("otlp"),
 		test.WithWorldServerLimiter(test.NewLimiterConfig("user-id", "1s", 3)),
 		test.WithWorldToken(auth.JWT, &test.SequenceGenerator{}, test.AcceptingVerifier{}),
-		test.WithWorldAccessPolicy(t, "p, test, grpc:/greet.v1.GreeterService/SayStreamHello, invoke"), test.WithWorldGRPC(),
+		test.WithWorldAccessPolicy(t, "grpc-stream.csv"), test.WithWorldGRPC(),
 	)
 	world.GRPCMethodPolicy.SetServiceAuth(&v1.GreeterService_ServiceDesc, auth.JWT)
 	world.Start()
@@ -324,7 +324,7 @@ func TestLimiterUsesAuthenticatedPrincipal(t *testing.T) {
 		test.WithWorldTelemetry("otlp"),
 		test.WithWorldServerLimiter(test.NewLimiterConfig("user-agent", "1s", 10)),
 		test.WithWorldToken(auth.JWT, test.NewGenerator("bob", nil), test.NewVerifier("bob")),
-		test.WithWorldAccessPolicy(t, "p, test, grpc:/greet.v1.GreeterService/SayHello, invoke"), test.WithWorldGRPC(),
+		test.WithWorldAccessPolicy(t, "grpc-unary.csv"), test.WithWorldGRPC(),
 	)
 	world.GRPCMethodPolicy.SetServiceAuth(&v1.GreeterService_ServiceDesc, auth.JWT)
 	world.Start()

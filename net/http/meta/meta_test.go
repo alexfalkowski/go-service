@@ -1,6 +1,7 @@
 package meta_test
 
 import (
+	"fmt"
 	"net/http/httptest"
 	"testing"
 	"unicode/utf8"
@@ -31,12 +32,12 @@ func TestRequestResponseReturnsNilWithoutMetadata(t *testing.T) {
 	require.Nil(t, httpmeta.Response(t.Context()))
 }
 
-func TestWithRouteMissStoresMuxResult(t *testing.T) {
-	require.False(t, httpmeta.IsRouteMiss(t.Context()), "before routing")
-
-	ctx := httpmeta.WithRouteMiss(t.Context(), true)
-	require.True(t, httpmeta.IsRouteMiss(ctx), "route miss")
-	require.False(t, httpmeta.IsRouteMiss(httpmeta.WithRouteMiss(ctx, false)), "subsequent match")
+func TestCSRFTokenStaysOutOfMetadata(t *testing.T) {
+	require.Empty(t, httpmeta.CSRFToken(t.Context()))
+	ctx := httpmeta.WithCSRFToken(t.Context(), "session-proof")
+	require.Equal(t, "session-proof", httpmeta.CSRFToken(ctx))
+	require.Empty(t, httpmeta.Strings(ctx))
+	require.NotContains(t, fmt.Sprint(ctx), "session-proof")
 }
 
 func TestLimiterReturnsNilWithoutWithLimiter(t *testing.T) {
@@ -305,7 +306,6 @@ func TestHandlerStoresServiceMethodFromPattern(t *testing.T) {
 				require.Equal(t, meta.Ignored("http"), meta.Transport(req.Context()))
 				require.Equal(t, meta.Ignored(tt.service), meta.ServiceMethod(req.Context()))
 				require.Equal(t, tt.pattern, req.Pattern)
-				require.Equal(t, strings.IsEmpty(tt.pattern), httpmeta.IsRouteMiss(req.Context()))
 				require.NotContains(t, meta.Strings(req.Context()), meta.ServiceMethodKey)
 			}))
 			chain.UseHandler(mux)

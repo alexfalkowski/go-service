@@ -11,7 +11,7 @@ import (
 	"github.com/alexfalkowski/go-service/v4/telemetry/metrics"
 	"github.com/alexfalkowski/go-service/v4/time"
 	"github.com/alexfalkowski/go-signal/v2/signaltest"
-	sync "github.com/alexfalkowski/go-sync"
+	"github.com/alexfalkowski/go-sync"
 	"github.com/stretchr/testify/require"
 )
 

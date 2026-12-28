@@ -3,6 +3,7 @@ package url
 import (
 	"fmt"
 	"net/url"
+	"path"
 
 	"github.com/alexfalkowski/go-service/v4/bytes"
 	"github.com/alexfalkowski/go-service/v4/encoding/json"
@@ -79,6 +80,16 @@ func User(username string) *Userinfo {
 // UserPassword wraps [net/url.UserPassword] to construct URL user information with a username and password.
 func UserPassword(username, password string) *Userinfo {
 	return url.UserPassword(username, password)
+}
+
+// IsLocalPath reports whether name is a clean absolute URL path requiring no escaping.
+// It excludes hosts, query strings, fragments and encoded path segments.
+func IsLocalPath(name string) bool {
+	isAbsolute := path.IsAbs(name)
+	isClean := path.Clean(name) == name
+	needsNoEscaping := (&URL{Path: name}).EscapedPath() == name
+
+	return isAbsolute && isClean && needsNoEscaping
 }
 
 // SplitPath splits a slash-prefixed path into its first segment and the remaining path.

@@ -41,7 +41,7 @@ transport:
 
 ## Per-path quotas
 
-For [browser sessions](tokens.md#browser-sessions), the limiter runs before public handlers identify the user. With a shared `user-id` quota, all browsers use the same anonymous bucket for public proof, login and logout requests. A one-token limit can let the proof request through and reject the login with 429. Give each action its own path quota if needed.
+For [browser sessions](tokens.md#browser-sessions), public proof and login requests share the anonymous `user-id` bucket unless they have separate path quotas. A one-token limit can let the proof request through and reject the login with 429. The example protects `POST /logout` with `auth.Session`, so the limiter charges the verified user's bucket.
 
 On protected routes, a session and a bearer token for the same subject share the same `user-id` bucket when they use the same quota.
 

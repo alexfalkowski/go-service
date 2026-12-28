@@ -41,14 +41,18 @@ func TestManagerRenewsIdleTimeoutUntilAbsoluteDeadline(t *testing.T) {
 			{lifetime - time.Nanosecond, lifetime, http.MethodGet, ""},
 		} {
 			time.Sleep(step.at - time.Since(start))
-			subject, err := manager.Verify(request(t, step.method, cookie, step.proof))
+			reads := 0
+			driver.afterGet = func() { reads++ }
+			subject, token, err := manager.Verify(request(t, step.method, cookie, step.proof))
 			require.NoError(t, err, "at %s", step.at)
+			require.Equal(t, 1, reads)
+			require.Equal(t, proof, token)
 			require.Equal(t, "user:alice", subject)
 			require.Equal(t, step.expiresAt.Duration(), driver.deadline.Sub(start), "renewal at %s", step.at)
 		}
 
 		time.Sleep(time.Nanosecond)
-		_, err := manager.Verify(request(t, http.MethodGet, cookie, ""))
+		_, _, err := manager.Verify(request(t, http.MethodGet, cookie, ""))
 		require.Equal(t, http.StatusUnauthorized, status.Code(err))
 
 		// The expired login must free the only slot for a new pre-session.
@@ -73,8 +77,10 @@ func TestManagerDoesNotRenewRejectedOrPassiveRequests(t *testing.T) {
 			require.Equal(t, http.StatusForbidden, status.Code(err), "login with %s", tt.name)
 			err = manager.Logout(recorder, req)
 			require.Equal(t, http.StatusForbidden, status.Code(err), "logout with %s", tt.name)
-			_, err = manager.Verify(req)
+			subject, token, err := manager.Verify(req)
 			require.Equal(t, http.StatusForbidden, status.Code(err), "write with %s", tt.name)
+			require.Empty(t, subject)
+			require.Empty(t, token)
 		}
 
 		_, err := manager.Login(recorder, request(t, http.MethodPost, cookie, proof), "alice", "wrong")
@@ -86,7 +92,7 @@ func TestManagerDoesNotRenewRejectedOrPassiveRequests(t *testing.T) {
 
 		// The original idle deadline still applies.
 		time.Sleep(time.Second + time.Nanosecond)
-		_, err = manager.Verify(request(t, http.MethodGet, cookie, ""))
+		_, _, err = manager.Verify(request(t, http.MethodGet, cookie, ""))
 		require.Equal(t, http.StatusUnauthorized, status.Code(err))
 		startSession(t, manager)
 	})
@@ -114,7 +120,7 @@ func TestManagerRotatesAndClearsSecureCookie(t *testing.T) {
 	require.Negative(t, cleared.MaxAge)
 	require.Empty(t, cleared.Value)
 
-	_, err = manager.Verify(request(t, http.MethodGet, authenticated, ""))
+	_, _, err = manager.Verify(request(t, http.MethodGet, authenticated, ""))
 	require.Equal(t, http.StatusUnauthorized, status.Code(err))
 }
 
@@ -136,7 +142,7 @@ func TestManagerRejectsConcurrentLoginWithSameCookie(t *testing.T) {
 	require.Empty(t, loser.Header().Values("Set-Cookie"))
 
 	cookie := test.RequireSessionCookie(t, winner)
-	subject, err := other.Verify(request(t, http.MethodGet, cookie, ""))
+	subject, _, err := other.Verify(request(t, http.MethodGet, cookie, ""))
 	require.NoError(t, err)
 	require.Equal(t, "user:alice", subject)
 }
@@ -151,9 +157,10 @@ func TestManagerRejectsRenewalAfterLogout(t *testing.T) {
 	}}
 
 	for _, manager := range []*session.Manager{session.NewManager(params), other} {
-		subject, err := manager.Verify(request(t, http.MethodGet, cookie, ""))
+		subject, token, err := manager.Verify(request(t, http.MethodGet, cookie, ""))
 		require.Equal(t, http.StatusUnauthorized, status.Code(err))
 		require.Empty(t, subject)
+		require.Empty(t, token)
 	}
 }
 
@@ -167,9 +174,10 @@ func TestManagerRejectsUnconfirmedLogout(t *testing.T) {
 	err := session.NewManager(params).Logout(recorder, request(t, http.MethodPost, cookie, proof))
 	require.Equal(t, http.StatusServiceUnavailable, status.Code(err))
 	require.Empty(t, recorder.Header().Values("Set-Cookie"))
-	subject, err := other.Verify(request(t, http.MethodGet, cookie, ""))
+	subject, token, err := other.Verify(request(t, http.MethodGet, cookie, ""))
 	require.NoError(t, err)
 	require.Equal(t, "user:alice", subject)
+	require.Equal(t, proof, token)
 }
 
 func TestManagerRejectsRenewalAfterRequestDeadline(t *testing.T) {
@@ -183,9 +191,10 @@ func TestManagerRejectsRenewalAfterRequestDeadline(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 		defer cancel()
 
-		subject, err := manager.Verify(request(t, http.MethodGet, cookie, "").WithContext(ctx))
+		subject, token, err := manager.Verify(request(t, http.MethodGet, cookie, "").WithContext(ctx))
 		require.Equal(t, http.StatusServiceUnavailable, status.Code(err))
 		require.Empty(t, subject)
+		require.Empty(t, token)
 	})
 }
 
@@ -195,12 +204,12 @@ func TestManagerRejectsDuplicateCredentials(t *testing.T) {
 
 	duplicateCookie := request(t, http.MethodGet, cookie, "")
 	duplicateCookie.AddCookie(cookie)
-	_, err := manager.Verify(duplicateCookie)
+	_, _, err := manager.Verify(duplicateCookie)
 	require.Equal(t, http.StatusUnauthorized, status.Code(err))
 
 	duplicateProof := request(t, http.MethodPost, cookie, proof)
 	duplicateProof.Header.Add("X-Csrf-Token", proof)
-	_, err = manager.Verify(duplicateProof)
+	_, _, err = manager.Verify(duplicateProof)
 	require.Equal(t, http.StatusForbidden, status.Code(err))
 }
 
@@ -212,7 +221,7 @@ func TestManagerUsesBoundedMemoryStore(t *testing.T) {
 		startSession(t, manager)
 	}
 
-	subject, err := manager.Verify(request(t, http.MethodGet, first, ""))
+	subject, _, err := manager.Verify(request(t, http.MethodGet, first, ""))
 	require.NoError(t, err)
 	require.Equal(t, "user:alice", subject)
 
@@ -226,7 +235,7 @@ func TestManagerUsesBoundedMemoryStore(t *testing.T) {
 	require.Empty(t, recorder.Header().Values("Set-Cookie"))
 
 	for _, cookie := range []*http.Cookie{first, second} {
-		subject, err = manager.Verify(request(t, http.MethodGet, cookie, ""))
+		subject, _, err = manager.Verify(request(t, http.MethodGet, cookie, ""))
 		require.NoError(t, err)
 		require.Equal(t, "user:alice", subject)
 	}

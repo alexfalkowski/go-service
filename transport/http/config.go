@@ -59,6 +59,18 @@ func (c *Config) GetTimeout() time.Duration {
 	return c.Timeout
 }
 
+// GetWriteGrace returns the extra time to write a response after the unary deadline.
+// An explicit write_timeout, including zero, leaves the server's write deadline unchanged.
+func (c *Config) GetWriteGrace() time.Duration {
+	if c != nil {
+		if _, ok := c.Options["write_timeout"]; ok {
+			return 0
+		}
+	}
+
+	return time.DefaultTimeout
+}
+
 // GetReadTimeout returns the configured streaming read timeout. The
 // "read_timeout" option overrides the lower-level [time.DefaultTimeout].
 func (c *Config) GetReadTimeout() time.Duration {

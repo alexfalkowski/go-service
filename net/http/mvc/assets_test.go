@@ -40,10 +40,9 @@ func TestNewServerAppliesAssetAuthenticationOptions(t *testing.T) {
 			}, scenario.options...)
 			require.NoError(t, err)
 
-			mux := http.NewServeMux()
-			policy := http.NewRoutePolicy()
+			router, mux, policy := test.NewHTTPRouter()
 			mvc.NewServer(mvc.ServerParams{
-				Router:      http.NewRouter(mux, policy),
+				Router:      router,
 				FunctionMap: template.FuncMap{},
 				FileSystem:  test.FileSystem,
 				Pool:        test.Pool,
@@ -72,10 +71,9 @@ func TestStaticAssetsServeFingerprintedCSSAndJavaScript(t *testing.T) {
 	}, mvc.WithStaticAuth(auth.None), mvc.WithStaticCacheControl(cacheControl))
 	require.NoError(t, err)
 
-	mux := http.NewServeMux()
-	policy := http.NewRoutePolicy()
+	router, mux, policy := test.NewHTTPRouter()
 	server := mvc.NewServer(mvc.ServerParams{
-		Router:      http.NewRouter(mux, policy),
+		Router:      router,
 		FunctionMap: template.FuncMap{},
 		FileSystem:  files,
 		Pool:        test.Pool,
@@ -131,7 +129,8 @@ func TestStaticAssetsServeFingerprintedCSSAndJavaScript(t *testing.T) {
 			test.RequireResponseBody(t, versioned, res.Body.String())
 			require.Contains(t, versioned.Header().Get(http.ContentTypeKey), scenario.contentType)
 			require.Equal(t, strconv.Itoa(res.Body.Len()), versioned.Header().Get(http.ContentLengthKey))
-			require.Equal(t, cacheControl, versioned.Header().Get("Cache-Control"))
+			require.Equal(t, http.CacheControl(cacheControl), policy.CacheControl(req))
+			require.Equal(t, cacheControl, versioned.Header().Get(http.CacheControlKey))
 			require.True(t, policy.IsUnauthenticated(req))
 		})
 	}

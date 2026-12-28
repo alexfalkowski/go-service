@@ -101,23 +101,26 @@ func (v *View) Render(ctx context.Context, model any) error {
 func (v *View) render(ctx context.Context, writer io.Writer, template *Template) error {
 	template.Meta = meta.Strings(ctx)
 	template.Localizer = v.localizer(ctx)
+	if http.GetCacheControl(httpmeta.Response(ctx).Header()).IsNoStore() {
+		template.CSRFToken = httpmeta.CSRFToken(ctx)
+	}
 	return v.template.ExecuteTemplate(writer, v.name, template)
 }
 
 // Error controllers can run before transport recovery or inside recovery itself.
 // Keep their failures on the uncommitted side of the response.
-func (s *Server) renderError(ctx context.Context, buffer *bytes.Buffer, code int, checkDeadline bool) (err error) {
+func (s *Server) renderError(ctx context.Context, buffer *bytes.Buffer, code int, checkRequest func() error) (err error) {
 	defer func() {
 		if value := recover(); value != nil {
 			err = runtime.ConvertRecover(value)
 		}
 	}()
 
-	if err := ctx.Err(); checkDeadline && err != nil {
+	if err := checkRequest(); err != nil {
 		return err
 	}
 	view, model := s.errorControllers[code](ctx)
-	if err := ctx.Err(); checkDeadline && err != nil {
+	if err := checkRequest(); err != nil {
 		return err
 	}
 	if view == nil {

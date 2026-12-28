@@ -20,6 +20,10 @@ type Template struct {
 
 	// Localizer renders localized text when the server has a catalog; otherwise it is nil.
 	Localizer *i18n.Localizer
+
+	// CSRFToken holds the verified session proof when Cache-Control includes no-store.
+	// It is empty for all other responses.
+	CSRFToken string
 }
 
 // TemplateError contains the status and client-safe message selected for a failure view.

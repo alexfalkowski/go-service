@@ -182,6 +182,24 @@ The [REST and RPC streaming helpers](#http-streaming-ndjson) add their direction
 
 MVC views accept `mvc.WithRouteAuth(kind)` alongside `mvc.WithRouteCacheControl`. Files and asset bundles use `mvc.WithStaticAuth(kind)`. Each accepts the same `auth.Kind`. The last authentication option wins.
 
+### HTTP route cache control
+
+Use the same Cache-Control value across route types. Each registration passes the policy to the shared HTTP router.
+
+| Route | Option |
+| --- | --- |
+| Raw HTTP, REST and RPC, including streams | `http.WithRouteCacheControl(value)` |
+| MVC pages and fragments | `mvc.WithRouteCacheControl(value)` |
+| Static files, path values and asset bundles | `mvc.WithStaticCacheControl(value)` |
+
+The last option wins. An empty value restores the default. Session routes default to `no-store` and other routes leave the header alone. Use `private, no-store` for sensitive responses. The router applies the selected policy when it dispatches the handler, including when serving the mux directly. Handlers can override it. A permitted route rewrite uses the destination's policy.
+
+For routes with a cache policy, the HTTP transport keeps any policy containing `no-store` and otherwise uses `no-store` until dispatch. This prevents caches from reusing sign-in redirects, authentication failures, rate limit responses and body size errors. Static file errors also use `no-store`.
+
+MVC supplies the verified session proof in [`.CSRFToken`](tokens.md#implement-the-site-actions) only when the response includes `no-store` at render time. For example, `private, no-store` exposes the proof and `private, no-cache` leaves the field empty. Rendering keeps the selected cache policy.
+
+Use `policy.CacheControl(req).IsNoStore()` to check the matched route's policy. In a handler, use `http.GetCacheControl(res.Header()).String()` to read the combined response value from the response writer. The `IsNoStore`, `IsNoCache`, `IsPrivate` and `IsPublic` methods recognize individual directives regardless of case or order.
+
 ### Migrating HTTP route options
 
 Remove `transport.http.token.kind` and review every registration. Routes that relied on the transport default now need an explicit requirement. Import `github.com/alexfalkowski/go-service/v4/transport/auth` and update type declarations, HTTP route registrations and MVC options. Keep using `github.com/alexfalkowski/go-service/v4/net/http` for HTTP route and streaming options.
@@ -211,7 +229,9 @@ Replace `transport/http/token.TokenMap` with `transport/http/token.VerifierMap` 
 
 Register [MVC status views](#http-status-views) to customize 404 and 405 responses. Matched routes keep control of their responses.
 
-The mux resolves the request before authentication and access control. An unknown path returns 404. For a protected RPC registered as `POST /hello`, a `GET /hello` returns 405 with `Allow: POST`, while a `POST /hello` without a valid token returns 401. A matching wildcard or catch-all route follows its registered policy.
+The mux sets `req.Pattern` before authentication and access control. Use `policy.IsRouteMiss(req)` after routing in place of `httpmeta.IsRouteMiss(ctx)`. It reads the current pattern. If you need the original result, save it before rewriting the request or calling `next` in middleware that permits rewrites. The server no longer stores a separate flag with `httpmeta.WithRouteMiss`.
+
+An unknown path returns 404. For a protected RPC registered as `POST /hello`, a `GET /hello` returns 405 with `Allow: POST`, while a `POST /hello` without a valid token returns 401. A matching wildcard or catch-all route follows its registered policy.
 
 When the server has bearer verifiers, access control or any route requiring authentication, route misses skip authentication, access control and application middleware. On a match, the server returns 403 if application middleware changes the HTTP method, `Request.Host` or escaped path before calling the next handler. For `CONNECT` requests, middleware must also preserve `Request.URL.Host` because the mux uses it to decide whether to redirect. These checks also apply to public routes and to changes within a wildcard route. Middleware can still edit the query or clear `Request.Pattern` without skipping later handlers.
 
@@ -250,13 +270,64 @@ server.Get("/search", mvc.Action[SearchPage]{Handle: search(full)}, cache)
 server.Get("/search/results", mvc.Action[SearchPage]{Handle: search(partial)}, cache)
 ```
 
-`WithRouteCacheControl` sets `Cache-Control` before the controller runs, including when the action later renders an error. An omitted option or empty value leaves the header alone. Set a different value in the controller or failure handler if the response needs it. Use `WithStaticCacheControl` for static routes.
+See [HTTP route cache control](#http-route-cache-control) for the default policy and how to inspect a combined value.
 
 For MVC routes that use GET for full pages and PUT for fragments, a controller can use `partial := mvc.IsPut(ctx)`.
 
 Use `http.IsHTMX(meta.Request(ctx))` to check `HX-Request: true`. To push a server-selected URL after a successful fragment response, set `http.HXPushURLKey` on `meta.Response(ctx).Header()`. The pushed URL should serve a full page when opened directly. [HTMX history](https://four.htmx.org/reference/attributes/hx-push-url/)
 
 For a single URL that serves both views, HTMX 4 sends `HX-Request-Type: partial` for targeted swaps. Serve the full view for ordinary requests and history restoration. Add `Vary: HX-Request-Type` to both variants when that header selects the view, and include any additional request headers used to make the selection. [HTMX request types](https://four.htmx.org/reference/headers/HX-Request-Type/) · [HTMX caching](https://four.htmx.org/docs/#caching)
+
+### HTMX writes
+
+Put the [session proof](tokens.md#implement-the-site-actions) in the full layout. In the site’s shared script, use [HTMX 4’s request event](https://four.htmx.org/reference/events/htmx-config-request/) to send it only on same-origin writes.
+
+```js
+document.addEventListener("htmx:config:request", (event) => {
+    const { request } = event.detail.ctx;
+    const target = new URL(request.action, document.baseURI);
+    const writes = ["POST", "PUT", "PATCH", "DELETE"];
+    if (target.origin !== location.origin || !writes.includes(request.method.toUpperCase())) {
+        return;
+    }
+
+    const token = document.querySelector('meta[name="csrf-token"]')?.content;
+    if (token) {
+        request.headers["X-CSRF-Token"] = token;
+    }
+});
+```
+
+### Redirect a GET route
+
+Use `server.Redirect` when a route only sends visitors to a fixed local path. For example, redirect the home page to Logs with HTTP 302.
+
+```go
+server.Redirect("/{$}", "/logs", http.StatusFound, mvc.WithRouteAuth(auth.None))
+```
+
+The pattern `/{$}` matches only the root, so a mistyped path such as `/logz` still reaches the 404 handler. The redirect sends an empty body. You can use the same authentication, session redirect and cache options as on other MVC routes.
+
+Choose 301, 302, 303, 307 or 308 and a [fixed local destination](#sign-in-redirects). Registration returns `false` for an unsupported status, an invalid destination, disabled MVC or a conflicting `mvc.WithRouteRedirect` option. Use that option on an action when a controller must succeed before the redirect.
+
+### Sign-in redirects
+
+Choose the sign-in destination per route. For example, these actions share a [session manager](tokens.md#sign-in-and-protect-a-page) and use different responses when the session is missing or expired.
+
+```go
+private := mvc.WithRouteAuth(auth.Session)
+server.Get("/dashboard", dashboard, private, mvc.WithSessionRedirect("/sign-in"))
+server.Get("/reports", reports, private, mvc.WithSessionRedirect("/staff/sign-in"))
+server.Get("/account", account, private)
+```
+
+Register each destination as a public GET on the request’s host. Browsers get a 303. Requests with `HX-Request: true` get an empty 204 with [`HX-Redirect`](https://four.htmx.org/reference/headers/HX-Redirect/) so HTMX navigates the whole window. The account route keeps its 401 response. A disabled session store or an unregistered or protected destination also gives 401. A signed-in user without the required grant gets 403.
+
+Use `server.Post("/sign-in", login, mvc.WithRouteRedirect("/dashboard"))` to send a single 303 on success. The controller can return a nil view and model. Leave writing the response to MVC. Errors still go through `OnFailure` and the registered status views.
+
+Both options require a fixed, clean absolute path on this site. External URLs, query strings and paths requiring escaping are invalid. With an invalid `WithRouteRedirect` destination, route registration returns `false` and skips the action. With an invalid `WithSessionRedirect` destination, the route stays protected and unauthenticated requests receive 401. Never take the destination from request parameters.
+
+Keep each method’s policy independent. For example, protecting `GET /events` and `PUT /events` leaves a signed [webhook](webhooks.md) on `POST /events` and OTLP authentication unchanged. Bearer routes still challenge unauthenticated requests with 401, including HTMX requests.
 
 ## HTTP MVC errors
 
@@ -376,7 +447,7 @@ The layout can reference the assets by name.
 <script defer src="{{assetURL "site.js"}}"></script>
 ```
 
-Each URL has the form `/assets/site.js?v=<sha256>`. MVC hashes the final bytes during construction and serves those bytes from memory. Requests without `v` serve the current asset. If supplied, `v` must appear once and match the served bytes. A malformed query or version mismatch returns `404` with `Cache-Control: no-store`. Pass `mvc.WithStaticCacheControl` to `mvc.NewAssets` to set the cache header for successful responses.
+Each URL has the form `/assets/site.js?v=<sha256>`. MVC hashes the final bytes during construction and serves those bytes from memory. Requests without `v` serve the current asset. If supplied, `v` must appear once and match the served bytes. A malformed query or version mismatch returns `404` with `Cache-Control: no-store`. Pass `mvc.WithStaticCacheControl` to `mvc.NewAssets` to set the [route policy](#http-route-cache-control). Invalid versions always override that policy with `no-store`.
 
 A missing file, manifest error, or JavaScript build error fails construction with the asset name. An unknown name passed to `assetURL` fails view rendering.
 

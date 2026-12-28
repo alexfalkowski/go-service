@@ -1,0 +1,1 @@
+p, user:alice, http:POST /logout, invoke

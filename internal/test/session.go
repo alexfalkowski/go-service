@@ -10,6 +10,7 @@ import (
 	"github.com/alexfalkowski/go-service/v4/meta"
 	"github.com/alexfalkowski/go-service/v4/net/http"
 	"github.com/alexfalkowski/go-service/v4/net/http/status"
+	"github.com/alexfalkowski/go-service/v4/slices"
 	"github.com/alexfalkowski/go-service/v4/strings"
 	"github.com/alexfalkowski/go-service/v4/telemetry/logger"
 	"github.com/alexfalkowski/go-service/v4/transport/auth"
@@ -87,16 +88,25 @@ func newSessionDriver(lc signal.Lifecycle, cfg *driver.Config, log *logger.Logge
 	})
 }
 
+// WithWorldSession configures the HTTPS test server with a browser session store.
+func WithWorldSession(cfg *session.Config) WorldOption {
+	return worldOptionFunc(func(o *options) {
+		WithWorldHTTP().apply(o)
+		WithWorldSecure().apply(o)
+		o.transport = NewSecureTransportConfig()
+		o.transport.HTTP.Session = cfg
+	})
+}
+
 // NewSessionWorld starts an HTTPS server with login, logout and protected /me routes.
 // Options can override the default policy granting Alice access to /me.
 func NewSessionWorld(tb testing.TB, cfg *session.Config, opts ...WorldOption) *World {
 	tb.Helper()
-	transport := NewSecureTransportConfig()
-	transport.HTTP.Session = cfg
-	defaults := make([]WorldOption, 0, 4+len(opts))
-	defaults = append(defaults, WithWorldHTTP(), WithWorldSecure(), WithWorldTransportConfig(transport),
-		WithWorldAccessPolicy(tb, "p, user:alice, http:GET /me, invoke\np, user:alice, http:PUT /me, invoke"))
-	world := NewWorld(tb, append(defaults, opts...)...)
+	defaults := []WorldOption{
+		WithWorldSession(cfg),
+		WithWorldAccessPolicy(tb, "session-me.csv"),
+	}
+	world := NewWorld(tb, slices.Concat(defaults, opts)...)
 	world.HandleRoute("GET /csrf", http.HandlerFunc(func(res http.ResponseWriter, req *http.Request) {
 		proof, err := world.Sessions.CSRF(res, req)
 		writeSessionProof(res, req, proof, err)
@@ -171,10 +181,16 @@ func sessionHeaders(tb testing.TB, res *http.Response, proof string) http.Header
 	tb.Helper()
 	require.Equal(tb, http.StatusOK, res.StatusCode)
 	require.NotEmpty(tb, proof)
+	return http.Header{"Cookie": {SessionCookie(tb, res)}, "X-Csrf-Token": {proof}}
+}
+
+// SessionCookie returns the request cookie set by a session response.
+func SessionCookie(tb testing.TB, res *http.Response) string {
+	tb.Helper()
 	cookies := res.Cookies()
 	require.Len(tb, cookies, 1)
 	require.Equal(tb, "__Host-session", cookies[0].Name)
-	return http.Header{"Cookie": {"__Host-session=" + cookies[0].Value}, "X-Csrf-Token": {proof}}
+	return cookies[0].Name + "=" + cookies[0].Value
 }
 
 func writeSessionProof(res http.ResponseWriter, req *http.Request, proof string, err error) {

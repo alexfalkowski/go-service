@@ -65,6 +65,8 @@ func TestServerMaxReceiveSize(t *testing.T) {
 	cfg.HTTP.MaxReceiveSize = 64
 
 	world := test.NewWorld(t, test.WithWorldTransportConfig(cfg), test.WithWorldHTTP())
+	const cache = "public, max-age=3600"
+	require.True(t, world.MVCServer.StaticFile("/robots.txt", "static/robots.txt", mvc.WithStaticCacheControl(cache)))
 	view := world.MVCServer.NewFullView("views/error.tmpl")
 	require.True(t, world.MVCServer.Error(http.StatusRequestEntityTooLarge, func(ctx context.Context) (*mvc.View, *mvc.Error[any]) {
 		req := meta.Request(ctx)
@@ -96,6 +98,16 @@ func TestServerMaxReceiveSize(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, http.StatusRequestEntityTooLarge, res.StatusCode)
 	require.Equal(t, "http: request entity too large", body)
+
+	asset := world.PathServerURL("http", "robots.txt")
+	res, _, err = world.ResponseWithBody(t.Context(), asset, http.MethodGet, nil, strings.NewReader(strings.Repeat("a", 65)))
+	require.NoError(t, err)
+	require.Equal(t, http.StatusRequestEntityTooLarge, res.StatusCode)
+	require.Equal(t, http.CacheControlNoStore, res.Header.Get(http.CacheControlKey))
+	res, err = world.GetNoBody(t.Context(), asset, nil)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, res.StatusCode)
+	require.Equal(t, cache, res.Header.Get(http.CacheControlKey))
 
 	header.Set(http.AcceptKey, media.HTML)
 	for name, reader := range map[string]io.Reader{

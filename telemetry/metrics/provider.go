@@ -71,7 +71,7 @@ type MeterProviderParams struct {
 // If metrics are disabled or Reader is nil, it installs and returns the package noop provider.
 func NewMeterProvider(params MeterProviderParams) MeterProvider {
 	if !params.Config.IsEnabled() || params.Reader == nil {
-		setMeterProvider(noopProvider, false)
+		SetMeterProvider(noopProvider)
 		return noopProvider
 	}
 
@@ -88,7 +88,7 @@ func NewMeterProvider(params MeterProviderParams) MeterProvider {
 	}
 
 	provider := sdk.NewMeterProvider(options...)
-	setMeterProvider(provider, true)
+	SetMeterProvider(provider)
 
 	params.Lifecycle.Append(signal.Hook{
 		OnStart: func(_ context.Context) error {
@@ -104,7 +104,7 @@ func NewMeterProvider(params MeterProviderParams) MeterProvider {
 		OnStop: func(ctx context.Context) error {
 			// Do not return error as this will stop all others.
 			_ = provider.Shutdown(ctx)
-			setMeterProvider(noopProvider, false)
+			SetMeterProvider(noopProvider)
 
 			return nil
 		},

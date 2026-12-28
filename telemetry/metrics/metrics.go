@@ -209,12 +209,8 @@ func GetMeterProvider() MeterProvider {
 
 // SetMeterProvider installs the global OpenTelemetry meter provider.
 func SetMeterProvider(provider MeterProvider) {
-	setMeterProvider(provider, isEnabledProvider(provider))
-}
-
-func setMeterProvider(provider MeterProvider, isEnabled bool) {
 	otel.SetMeterProvider(provider)
-	enabled.Store(isEnabled)
+	enabled.Store(isEnabledProvider(provider))
 }
 
 func isEnabledProvider(provider MeterProvider) bool {

@@ -1,5 +1,7 @@
 package http
 
+import "github.com/alexfalkowski/go-service/v4/strings"
+
 // ContentTypeKey is the HTTP header key used for Content-Type.
 const ContentTypeKey = "Content-Type"
 
@@ -38,6 +40,9 @@ const GeolocationKey = "Geolocation"
 
 // HXPushURLKey is the HTTP header key used for Hx-Push-Url.
 const HXPushURLKey = "Hx-Push-Url"
+
+// HXRedirectKey is the HTTP header key used for Hx-Redirect.
+const HXRedirectKey = "Hx-Redirect"
 
 // HXRequestKey is the HTTP header key used for Hx-Request.
 const HXRequestKey = "Hx-Request"
@@ -81,4 +86,53 @@ const XForwardedForKey = "X-Forwarded-For"
 // IsHTMX reports whether req carries the Hx-Request header with the value true.
 func IsHTMX(req *Request) bool {
 	return req.Header.Get(HXRequestKey) == "true"
+}
+
+// headerItems splits a comma-separated HTTP field outside quoted strings.
+func headerItems(header string) []string {
+	var items []string
+
+	for start := 0; ; {
+		end := headerItemEnd(header[start:])
+		items = append(items, strings.TrimSpace(header[start:start+end]))
+
+		if start+end == len(header) {
+			return items
+		}
+
+		start += end + 1
+	}
+}
+
+func headerItemEnd(header string) int {
+	quoted := false
+	escaped := false
+
+	for index := range header {
+		if escaped {
+			// The preceding backslash quotes this character, so it cannot change the list state.
+			escaped = false
+			continue
+		}
+
+		if quoted && header[index] == '\\' {
+			// A quoted-pair protects the next character, including a quote or comma.
+			escaped = true
+			continue
+		}
+
+		if header[index] == '"' {
+			// Only an unescaped quote can enter or leave a quoted parameter value.
+			quoted = !quoted
+			continue
+		}
+
+		if header[index] == ',' && !quoted {
+			// An HTTP list comma ends an item only outside a quoted string.
+			return index
+		}
+	}
+
+	// Leave a single or malformed trailing item intact so the caller can accept or reject it.
+	return len(header)
 }

@@ -50,7 +50,6 @@ type Handler struct {
 //   - user agent (from context, request header, or default userAgent parameter)
 //   - request id (from context, request header, or generated via generator)
 //   - service-method (from the matched request pattern, or URL path before routing; stored as ignored)
-//   - route miss ([IsRouteMiss] is true only when a mux was supplied and no pattern matched)
 //   - client IP address and IP address kind (derived from forwarded headers or RemoteAddr)
 //   - geolocation (from "Geolocation" header, stored as ignored)
 //   - authorization value (derived from the "Authorization" header, when present)
@@ -76,7 +75,6 @@ func (h *Handler) ServeHTTP(res http.ResponseWriter, req *http.Request, next htt
 	}
 
 	method := serverServiceMethod(h.mux, req)
-	ctx = WithRouteMiss(ctx, h.mux != nil && strings.IsEmpty(req.Pattern))
 	ctx = meta.WithAttributes(ctx,
 		meta.WithTransport(meta.Ignored("http")),
 		meta.WithUserAgent(userAgent),

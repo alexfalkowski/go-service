@@ -1,0 +1,3 @@
+p, reporting, http:GET /reports/{id}, invoke
+p, reporting, http:CONNECT /reports/{id}, invoke
+p, reporting, http:GET /signed/{id}, invoke

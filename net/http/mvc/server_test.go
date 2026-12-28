@@ -1,7 +1,6 @@
 package mvc_test
 
 import (
-	"log/slog"
 	"mime/multipart"
 	"net/http/httptest"
 	"testing"
@@ -17,19 +16,13 @@ import (
 	"github.com/alexfalkowski/go-service/v4/net/http/mvc"
 	"github.com/alexfalkowski/go-service/v4/net/http/status"
 	"github.com/alexfalkowski/go-service/v4/transport/auth"
+	"github.com/felixge/httpsnoop"
 	"github.com/stretchr/testify/require"
 )
 
 func TestStaticPathValueRejectsTraversal(t *testing.T) {
-	mux := http.NewServeMux()
-	server := mvc.NewServer(mvc.ServerParams{
-		Router:      newTestRouter(mux),
-		FunctionMap: mvc.NewFunctionMap(mvc.FunctionMapParams{Logger: slog.Default()}),
-		FileSystem:  test.FileSystem,
-		Pool:        test.Pool,
-		Layout:      test.Layout,
-	})
-	require.True(t, server.StaticPathValue("/{file...}", "file", "static"))
+	server, mux, _ := test.NewMVCServer(test.FileSystem)
+	require.True(t, server.StaticPathValue("/{file...}", "file", "static", mvc.WithStaticCacheControl("public, max-age=60")))
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/robots.txt", http.NoBody)
 	handler, _ := mux.Handler(req)
@@ -40,156 +33,67 @@ func TestStaticPathValueRejectsTraversal(t *testing.T) {
 	handler.ServeHTTP(res, req)
 
 	require.Equal(t, http.StatusBadRequest, res.Code)
+	require.Equal(t, http.CacheControlNoStore, res.Result().Header.Get(http.CacheControlKey))
 	require.ErrorIs(t, status.RequestError(ctx), io.ErrInvalid)
 }
 
-func TestStaticPathValueSetsContentType(t *testing.T) {
-	mux := http.NewServeMux()
-	server := mvc.NewServer(mvc.ServerParams{
-		Router:      newTestRouter(mux),
-		FunctionMap: mvc.NewFunctionMap(mvc.FunctionMapParams{Logger: slog.Default()}),
-		FileSystem: fstest.MapFS{
-			"static/icon.svg": &fstest.MapFile{Data: []byte(`<svg xmlns="http://www.w3.org/2000/svg"></svg>`)},
-		},
-		Pool:   test.Pool,
-		Layout: test.Layout,
+func TestStaticFilesAndPathValues(t *testing.T) {
+	server, mux, _ := test.NewMVCServer(fstest.MapFS{
+		"static/icon.svg": {Data: []byte(`<svg xmlns="http://www.w3.org/2000/svg"></svg>`)},
+		"static/assets":   {Mode: io.ModeDir},
 	})
-	require.True(t, server.StaticPathValue("/{file...}", "file", "static"))
+	const policy = "public, max-age=3600"
+	cache := mvc.WithStaticCacheControl(policy)
+	require.True(t, server.StaticFile("/icon.svg", "static/icon.svg", cache))
+	require.True(t, server.StaticFile("/assets", "static/assets", cache))
+	require.True(t, server.StaticFile("/missing", "static/missing", cache))
+	require.True(t, server.StaticPathValue("/files/{file...}", "file", "static", cache))
 
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/icon.svg", http.NoBody)
-	res := httptest.NewRecorder()
+	for _, prefix := range []string{"/", "/files/"} {
+		_, icon := serveGet(t.Context(), mux, prefix+"icon.svg")
+		require.Equal(t, http.StatusOK, icon.Code, prefix)
+		require.Equal(t, "image/svg+xml", icon.Header().Get(http.ContentTypeKey), prefix)
+		require.Equal(t, policy, icon.Result().Header.Get(http.CacheControlKey), prefix)
 
-	mux.ServeHTTP(res, req)
-
-	require.Equal(t, http.StatusOK, res.Code)
-	require.Equal(t, "image/svg+xml", res.Header().Get(http.ContentTypeKey))
-}
-
-func TestStaticPathValueRejectsDirectory(t *testing.T) {
-	mux := http.NewServeMux()
-	server := mvc.NewServer(mvc.ServerParams{
-		Router:      newTestRouter(mux),
-		FunctionMap: mvc.NewFunctionMap(mvc.FunctionMapParams{Logger: slog.Default()}),
-		FileSystem: fstest.MapFS{
-			"static/assets": &fstest.MapFile{Mode: io.ModeDir},
-		},
-		Pool:   test.Pool,
-		Layout: test.Layout,
-	})
-	require.True(t, server.StaticPathValue("/{file...}", "file", "static"))
-
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/assets", http.NoBody)
-	res := httptest.NewRecorder()
-
-	mux.ServeHTTP(res, req)
-
-	require.Equal(t, http.StatusNotFound, res.Code)
-}
-
-func TestStaticFileSetsContentType(t *testing.T) {
-	mux := http.NewServeMux()
-	server := mvc.NewServer(mvc.ServerParams{
-		Router:      newTestRouter(mux),
-		FunctionMap: mvc.NewFunctionMap(mvc.FunctionMapParams{Logger: slog.Default()}),
-		FileSystem: fstest.MapFS{
-			"static/icon.svg": &fstest.MapFile{Data: []byte(`<svg xmlns="http://www.w3.org/2000/svg"></svg>`)},
-		},
-		Pool:   test.Pool,
-		Layout: test.Layout,
-	})
-	require.True(t, server.StaticFile("/icon.svg", "static/icon.svg"))
-
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/icon.svg", http.NoBody)
-	res := httptest.NewRecorder()
-
-	mux.ServeHTTP(res, req)
-
-	require.Equal(t, http.StatusOK, res.Code)
-	require.Equal(t, "image/svg+xml", res.Header().Get(http.ContentTypeKey))
-}
-
-func TestStaticFileRejectsDirectory(t *testing.T) {
-	mux := http.NewServeMux()
-	server := mvc.NewServer(mvc.ServerParams{
-		Router:      newTestRouter(mux),
-		FunctionMap: mvc.NewFunctionMap(mvc.FunctionMapParams{Logger: slog.Default()}),
-		FileSystem: fstest.MapFS{
-			"static/assets": &fstest.MapFile{Mode: io.ModeDir},
-		},
-		Pool:   test.Pool,
-		Layout: test.Layout,
-	})
-	require.True(t, server.StaticFile("/assets", "static/assets"))
-
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/assets", http.NoBody)
-	res := httptest.NewRecorder()
-
-	mux.ServeHTTP(res, req)
-
-	require.Equal(t, http.StatusNotFound, res.Code)
+		for _, path := range []string{prefix + "assets", prefix + "missing"} {
+			_, res := serveGet(t.Context(), mux, path)
+			require.Equal(t, http.StatusNotFound, res.Code, path)
+			require.Equal(t, http.CacheControlNoStore, res.Result().Header.Get(http.CacheControlKey), path)
+		}
+	}
 }
 
 func TestStaticFileRejectsPermissionDenied(t *testing.T) {
-	mux := http.NewServeMux()
-	server := mvc.NewServer(mvc.ServerParams{
-		Router:      newTestRouter(mux),
-		FunctionMap: mvc.NewFunctionMap(mvc.FunctionMapParams{Logger: slog.Default()}),
-		FileSystem:  permissionFileSystem{},
-		Pool:        test.Pool,
-		Layout:      test.Layout,
-	})
+	server, mux, _ := test.NewMVCServer(permissionFileSystem{})
 	require.True(t, server.StaticFile("/asset", "asset.txt"))
 
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/asset", http.NoBody)
-	ctx := status.WithRequestError(req.Context())
-	req = req.WithContext(ctx)
-	res := httptest.NewRecorder()
-
-	mux.ServeHTTP(res, req)
+	ctx := status.WithRequestError(t.Context())
+	_, res := serveGet(ctx, mux, "/asset")
 
 	require.Equal(t, http.StatusForbidden, res.Code)
+	require.Equal(t, http.CacheControlNoStore, res.Result().Header.Get(http.CacheControlKey))
 	require.ErrorIs(t, status.RequestError(ctx), io.ErrPermission)
 }
 
 func TestStaticFileRecordsRequestErrorWhenStatFails(t *testing.T) {
-	mux := http.NewServeMux()
-	server := mvc.NewServer(mvc.ServerParams{
-		Router:      newTestRouter(mux),
-		FunctionMap: mvc.NewFunctionMap(mvc.FunctionMapParams{Logger: slog.Default()}),
-		FileSystem:  statErrorFileSystem{},
-		Pool:        test.Pool,
-		Layout:      test.Layout,
-	})
+	server, mux, _ := test.NewMVCServer(statErrorFileSystem{})
 	require.True(t, server.StaticFile("/asset", "asset.txt"))
 
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/asset", http.NoBody)
-	ctx := status.WithRequestError(req.Context())
-	req = req.WithContext(ctx)
-	res := httptest.NewRecorder()
-
-	mux.ServeHTTP(res, req)
+	ctx := status.WithRequestError(t.Context())
+	_, res := serveGet(ctx, mux, "/asset")
 
 	require.Equal(t, http.StatusInternalServerError, res.Code)
+	require.Equal(t, http.CacheControlNoStore, res.Result().Header.Get(http.CacheControlKey))
 	require.ErrorIs(t, status.RequestError(ctx), test.ErrFailed)
 }
 
 func TestStaticFileSetsCacheControl(t *testing.T) {
-	mux := http.NewServeMux()
-	server := mvc.NewServer(mvc.ServerParams{
-		Router:      newTestRouter(mux),
-		FunctionMap: mvc.NewFunctionMap(mvc.FunctionMapParams{Logger: slog.Default()}),
-		FileSystem: fstest.MapFS{
-			"static/asset.txt": &fstest.MapFile{Data: []byte("hello")},
-		},
-		Pool:   test.Pool,
-		Layout: test.Layout,
+	server, mux, _ := test.NewMVCServer(fstest.MapFS{
+		"static/asset.txt": {Data: []byte("hello")},
 	})
 	require.True(t, server.StaticFile("/asset.txt", "static/asset.txt", mvc.WithStaticCacheControl("public, max-age=60")))
 
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/asset.txt", http.NoBody)
-	res := httptest.NewRecorder()
-
-	mux.ServeHTTP(res, req)
+	_, res := serveGet(t.Context(), mux, "/asset.txt")
 
 	require.Equal(t, http.StatusOK, res.Code)
 	require.Equal(t, "public, max-age=60", res.Header().Get(http.CacheControlKey))
@@ -197,69 +101,24 @@ func TestStaticFileSetsCacheControl(t *testing.T) {
 	test.RequireResponseBody(t, res, "hello")
 }
 
-func TestStaticFileIgnoresConditionalRequestHeaders(t *testing.T) {
-	mux := http.NewServeMux()
-	server := mvc.NewServer(mvc.ServerParams{
-		Router:      newTestRouter(mux),
-		FunctionMap: mvc.NewFunctionMap(mvc.FunctionMapParams{Logger: slog.Default()}),
-		FileSystem:  test.FileSystem,
-		Pool:        test.Pool,
-		Layout:      test.Layout,
+func TestStaticRoutesIgnoreConditionalRequestHeaders(t *testing.T) {
+	server, mux, _ := test.NewMVCServer(fstest.MapFS{
+		"static/asset.txt": {Data: []byte("hello")},
+		"static/a,b.txt":   {Data: []byte("hello")},
 	})
-	require.True(t, server.StaticFile("/robots.txt", "static/robots.txt"))
+	require.True(t, server.StaticFile("/file", "static/asset.txt"))
+	require.True(t, server.StaticPathValue("/files/{file...}", "file", "static"))
 
-	for _, tt := range []struct {
-		headers map[string]string
-		name    string
-	}{
-		{headers: map[string]string{http.IfNoneMatchKey: `W/"asset"`}, name: "none match"},
-		{headers: map[string]string{http.IfModifiedSinceKey: "Sun, 06 Nov 1994 08:49:37 GMT"}, name: "modified since"},
+	for _, tt := range []struct{ path, header, value string }{
+		{"/file", http.IfNoneMatchKey, `W/"asset"`},
+		{"/file", http.IfModifiedSinceKey, "Sun, 06 Nov 1994 08:49:37 GMT"},
+		{"/files/asset.txt", http.IfNoneMatchKey, `W/"asset"`},
+		{"/files/a,b.txt", http.IfModifiedSinceKey, "Sun, 06 Nov 1994 08:49:37 GMT"},
 	} {
-		t.Run(tt.name, func(t *testing.T) {
-			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/robots.txt", http.NoBody)
-			for key, value := range tt.headers {
-				req.Header.Set(key, value)
-			}
-			res := httptest.NewRecorder()
-
-			mux.ServeHTTP(res, req)
-
-			require.Equal(t, http.StatusOK, res.Code)
-			require.Empty(t, res.Header().Get(http.ETagKey))
-			require.Empty(t, res.Header().Get(http.LastModifiedKey))
-			test.RequireResponseBody(t, res, "User-agent: *\nAllow: /\n")
-		})
-	}
-}
-
-func TestStaticPathValueIgnoresConditionalRequestHeaders(t *testing.T) {
-	for _, tt := range []struct {
-		value  string
-		header string
-		name   string
-		path   string
-	}{
-		{header: http.IfNoneMatchKey, name: "none match", path: "/asset.txt", value: `W/"asset"`},
-		{header: http.IfModifiedSinceKey, name: "modified since", path: "/a,b.txt", value: "Sun, 06 Nov 1994 08:49:37 GMT"},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			mux := http.NewServeMux()
-			server := mvc.NewServer(mvc.ServerParams{
-				Router:      newTestRouter(mux),
-				FunctionMap: mvc.NewFunctionMap(mvc.FunctionMapParams{Logger: slog.Default()}),
-				FileSystem: fstest.MapFS{
-					"static/asset.txt": &fstest.MapFile{Data: []byte("hello")},
-					"static/a,b.txt":   &fstest.MapFile{Data: []byte("hello")},
-				},
-				Pool:   test.Pool,
-				Layout: test.Layout,
-			})
-			require.True(t, server.StaticPathValue("/{file...}", "file", "static"))
-
+		t.Run(tt.path+" "+tt.header, func(t *testing.T) {
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, tt.path, http.NoBody)
 			req.Header.Set(tt.header, tt.value)
 			res := httptest.NewRecorder()
-
 			mux.ServeHTTP(res, req)
 
 			require.Equal(t, http.StatusOK, res.Code)
@@ -271,14 +130,7 @@ func TestStaticPathValueIgnoresConditionalRequestHeaders(t *testing.T) {
 }
 
 func TestViewRenderReturnsContextError(t *testing.T) {
-	mux := http.NewServeMux()
-	server := mvc.NewServer(mvc.ServerParams{
-		Router:      newTestRouter(mux),
-		FunctionMap: mvc.NewFunctionMap(mvc.FunctionMapParams{Logger: slog.Default()}),
-		FileSystem:  test.FileSystem,
-		Pool:        test.Pool,
-		Layout:      test.Layout,
-	})
+	server, _, _ := test.NewMVCServer(test.FileSystem)
 
 	view := server.NewFullView("views/hello.tmpl")
 	ctx, cancel := context.WithCancel(t.Context())
@@ -290,14 +142,7 @@ func TestViewRenderReturnsContextError(t *testing.T) {
 }
 
 func TestViewRenderReturnsWriteError(t *testing.T) {
-	mux := http.NewServeMux()
-	server := mvc.NewServer(mvc.ServerParams{
-		Router:      newTestRouter(mux),
-		FunctionMap: mvc.NewFunctionMap(mvc.FunctionMapParams{Logger: slog.Default()}),
-		FileSystem:  test.FileSystem,
-		Pool:        test.Pool,
-		Layout:      test.Layout,
-	})
+	server, _, _ := test.NewMVCServer(test.FileSystem)
 
 	view := server.NewFullView("views/hello.tmpl")
 	ctx := meta.WithRequestResponse(t.Context(), nil, &test.ErrResponseWriter{})
@@ -325,18 +170,11 @@ func TestNewViewUsesLayoutPathWhenBasenameCollides(t *testing.T) {
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			mux := http.NewServeMux()
-			server := mvc.NewServer(mvc.ServerParams{
-				Router:      newTestRouter(mux),
-				FunctionMap: mvc.NewFunctionMap(mvc.FunctionMapParams{Logger: slog.Default()}),
-				FileSystem: fstest.MapFS{
-					"views/full.tmpl":    &fstest.MapFile{Data: []byte(`full layout {{ block "content" . }}default{{ end }}`)},
-					"views/partial.tmpl": &fstest.MapFile{Data: []byte(`partial layout {{ block "content" . }}default{{ end }}`)},
-					"pages/full.tmpl":    &fstest.MapFile{Data: []byte(`view-root{{ define "content" }}full page{{ end }}`)},
-					"pages/partial.tmpl": &fstest.MapFile{Data: []byte(`view-root{{ define "content" }}partial page{{ end }}`)},
-				},
-				Pool:   test.Pool,
-				Layout: mvc.NewLayout("views/full.tmpl", "views/partial.tmpl"),
+			server, _, _ := test.NewMVCServer(fstest.MapFS{
+				"views/full.tmpl":    {Data: []byte(`full layout {{ block "content" . }}default{{ end }}`)},
+				"views/partial.tmpl": {Data: []byte(`partial layout {{ block "content" . }}default{{ end }}`)},
+				"pages/full.tmpl":    {Data: []byte(`view-root{{ define "content" }}full page{{ end }}`)},
+				"pages/partial.tmpl": {Data: []byte(`view-root{{ define "content" }}partial page{{ end }}`)},
 			})
 
 			res := httptest.NewRecorder()
@@ -355,10 +193,10 @@ func TestNewViewUsesLayoutPathWhenBasenameCollides(t *testing.T) {
 func TestNewViewPairWithAdditionalTemplates(t *testing.T) {
 	server := mvc.NewServer(mvc.ServerParams{
 		FileSystem: fstest.MapFS{
-			"full.tmpl":    &fstest.MapFile{Data: []byte(`<main>{{template "partial.tmpl" .}}</main>{{define "card"}}Full layout card{{end}}`)},
-			"partial.tmpl": &fstest.MapFile{Data: []byte(`{{block "content" .}}Empty{{end}}{{define "label"}}Task{{end}}`)},
-			"card.tmpl":    &fstest.MapFile{Data: []byte(`{{define "card"}}{{template "label" .}}: {{.Model.Title}}{{end}}{{define "label"}}Item{{end}}`)},
-			"list.tmpl":    &fstest.MapFile{Data: []byte(`{{define "content"}}{{template "card" .}}{{end}}`)},
+			"full.tmpl":    {Data: []byte(`<main>{{template "partial.tmpl" .}}</main>{{define "card"}}Full layout card{{end}}`)},
+			"partial.tmpl": {Data: []byte(`{{block "content" .}}Empty{{end}}{{define "label"}}Task{{end}}`)},
+			"card.tmpl":    {Data: []byte(`{{define "card"}}{{template "label" .}}: {{.Model.Title}}{{end}}{{define "label"}}Item{{end}}`)},
+			"list.tmpl":    {Data: []byte(`{{define "content"}}{{template "card" .}}{{end}}`)},
 		},
 		Pool:   test.Pool,
 		Layout: mvc.NewLayout("full.tmpl", "partial.tmpl", "card.tmpl", "partial.tmpl"),
@@ -408,18 +246,11 @@ func TestLayoutNamesFindsConfiguredLayouts(t *testing.T) {
 }
 
 func TestRouteFailureRendersSafeDetailsAndRecordsRawError(t *testing.T) {
-	mux := http.NewServeMux()
-	server := mvc.NewServer(mvc.ServerParams{
-		Router:      newTestRouter(mux),
-		FunctionMap: mvc.NewFunctionMap(mvc.FunctionMapParams{Logger: slog.Default()}),
-		FileSystem: fstest.MapFS{
-			"views/full.tmpl":    &fstest.MapFile{Data: []byte(`{{ block "content" . }}{{ end }}`)},
-			"views/partial.tmpl": &fstest.MapFile{Data: []byte(`{{ block "content" . }}{{ end }}`)},
-			"views/error.tmpl": &fstest.MapFile{Data: []byte(`{{ define "content" }}{{ .Error.Code }} {{ .Error.Message }}` +
-				` ({{ .Model.Code }} {{ .Model.Message }}) {{ index .Meta "mvcModelError" }}{{ end }}`)},
-		},
-		Pool:   test.Pool,
-		Layout: mvc.NewLayout("views/full.tmpl", "views/partial.tmpl"),
+	server, mux, _ := test.NewMVCServer(fstest.MapFS{
+		"views/full.tmpl":    {Data: []byte(`{{ block "content" . }}{{ end }}`)},
+		"views/partial.tmpl": {Data: []byte(`{{ block "content" . }}{{ end }}`)},
+		"views/error.tmpl": {Data: []byte(`{{ define "content" }}{{ .Error.Code }} {{ .Error.Message }}` +
+			` ({{ .Model.Code }} {{ .Model.Message }}) {{ index .Meta "mvcModelError" }}{{ end }}`)},
 	})
 
 	view := server.NewFullView("views/error.tmpl")
@@ -437,17 +268,17 @@ func TestRouteFailureRendersSafeDetailsAndRecordsRawError(t *testing.T) {
 			require.ErrorIs(t, failure.Err, io.ErrInvalid)
 			return view, &mvc.Error[test.Page]{Code: http.StatusBadRequest, Message: "http: bad request"}
 		},
-	}, mvc.WithRouteCacheControl("no-store")))
+	}, mvc.WithRouteCacheControl("no-store"), mvc.WithRouteRedirect("/reports")))
 
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/hello", http.NoBody)
+	ctx := status.WithRequestError(t.Context())
+	req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/hello", http.NoBody)
 	req.Header.Set(http.AcceptKey, media.HTML)
-	ctx := status.WithRequestError(req.Context())
-	req = req.WithContext(ctx)
 	res := httptest.NewRecorder()
 
 	mux.ServeHTTP(res, req)
 
 	require.Equal(t, http.StatusBadRequest, res.Code)
+	require.Empty(t, res.Result().Header.Get(http.LocationKey))
 	require.Equal(t, "no-store", res.Result().Header.Get(http.CacheControlKey))
 	test.RequireResponseBodyContains(t, res, "400 http: bad request (400 http: bad request)")
 	test.RequireResponseBodyNotContains(t, res, io.ErrInvalid.Error())
@@ -478,17 +309,10 @@ func TestRouteFailureRendersSafeDetailsAndRecordsRawError(t *testing.T) {
 }
 
 func TestRouteWritesStatusWhenRenderFails(t *testing.T) {
-	mux := http.NewServeMux()
-	server := mvc.NewServer(mvc.ServerParams{
-		Router:      newTestRouter(mux),
-		FunctionMap: mvc.NewFunctionMap(mvc.FunctionMapParams{Logger: slog.Default()}),
-		FileSystem: fstest.MapFS{
-			"views/full.tmpl":    &fstest.MapFile{Data: []byte(`{{ block "content" . }}{{ end }}`)},
-			"views/partial.tmpl": &fstest.MapFile{Data: []byte(`{{ block "content" . }}{{ end }}`)},
-			"views/bad.tmpl":     &fstest.MapFile{Data: []byte(`{{ define "content" }}hello {{ index .Model 0 }}{{ end }}`)},
-		},
-		Pool:   test.Pool,
-		Layout: mvc.NewLayout("views/full.tmpl", "views/partial.tmpl"),
+	server, mux, _ := test.NewMVCServer(fstest.MapFS{
+		"views/full.tmpl":    {Data: []byte(`{{ block "content" . }}{{ end }}`)},
+		"views/partial.tmpl": {Data: []byte(`{{ block "content" . }}{{ end }}`)},
+		"views/bad.tmpl":     {Data: []byte(`{{ define "content" }}hello {{ index .Model 0 }}{{ end }}`)},
 	})
 
 	view := server.NewFullView("views/bad.tmpl")
@@ -502,13 +326,8 @@ func TestRouteWritesStatusWhenRenderFails(t *testing.T) {
 		},
 	}))
 
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/hello", http.NoBody)
-	req.Header.Set(http.ContentTypeKey, media.HTML)
-	ctx := status.WithRequestError(req.Context())
-	req = req.WithContext(ctx)
-	res := httptest.NewRecorder()
-
-	mux.ServeHTTP(res, req)
+	ctx := status.WithRequestError(t.Context())
+	_, res := serveGet(ctx, mux, "/hello")
 
 	require.Equal(t, http.StatusInternalServerError, res.Code)
 	test.RequireEmptyResponseBody(t, res)
@@ -516,18 +335,11 @@ func TestRouteWritesStatusWhenRenderFails(t *testing.T) {
 }
 
 func TestRouteRenderErrorDoesNotUseErrorController(t *testing.T) {
-	mux := http.NewServeMux()
-	server := mvc.NewServer(mvc.ServerParams{
-		Router:      newTestRouter(mux),
-		FunctionMap: mvc.NewFunctionMap(mvc.FunctionMapParams{Logger: slog.Default()}),
-		FileSystem: fstest.MapFS{
-			"views/full.tmpl":    &fstest.MapFile{Data: []byte(`{{ block "content" . }}{{ end }}`)},
-			"views/partial.tmpl": &fstest.MapFile{Data: []byte(`{{ block "content" . }}{{ end }}`)},
-			"views/bad.tmpl":     &fstest.MapFile{Data: []byte(`{{ define "content" }}hello {{ index .Model 0 }}{{ end }}`)},
-			"views/error.tmpl":   &fstest.MapFile{Data: []byte(`{{ define "content" }}error {{ .Error.Code }}{{ end }}`)},
-		},
-		Pool:   test.Pool,
-		Layout: mvc.NewLayout("views/full.tmpl", "views/partial.tmpl"),
+	server, mux, _ := test.NewMVCServer(fstest.MapFS{
+		"views/full.tmpl":    {Data: []byte(`{{ block "content" . }}{{ end }}`)},
+		"views/partial.tmpl": {Data: []byte(`{{ block "content" . }}{{ end }}`)},
+		"views/bad.tmpl":     {Data: []byte(`{{ define "content" }}hello {{ index .Model 0 }}{{ end }}`)},
+		"views/error.tmpl":   {Data: []byte(`{{ define "content" }}error {{ .Error.Code }}{{ end }}`)},
 	})
 
 	errorView := server.NewFullView("views/error.tmpl")
@@ -553,17 +365,10 @@ func TestRouteRenderErrorDoesNotUseErrorController(t *testing.T) {
 }
 
 func TestRouteErrorWritesRenderStatusWhenErrorViewFails(t *testing.T) {
-	mux := http.NewServeMux()
-	server := mvc.NewServer(mvc.ServerParams{
-		Router:      newTestRouter(mux),
-		FunctionMap: mvc.NewFunctionMap(mvc.FunctionMapParams{Logger: slog.Default()}),
-		FileSystem: fstest.MapFS{
-			"views/full.tmpl":    &fstest.MapFile{Data: []byte(`{{ block "content" . }}{{ end }}`)},
-			"views/partial.tmpl": &fstest.MapFile{Data: []byte(`{{ block "content" . }}{{ end }}`)},
-			"views/bad.tmpl":     &fstest.MapFile{Data: []byte(`{{ define "content" }}hello {{ index .Model 0 }}{{ end }}`)},
-		},
-		Pool:   test.Pool,
-		Layout: mvc.NewLayout("views/full.tmpl", "views/partial.tmpl"),
+	server, mux, _ := test.NewMVCServer(fstest.MapFS{
+		"views/full.tmpl":    {Data: []byte(`{{ block "content" . }}{{ end }}`)},
+		"views/partial.tmpl": {Data: []byte(`{{ block "content" . }}{{ end }}`)},
+		"views/bad.tmpl":     {Data: []byte(`{{ define "content" }}hello {{ index .Model 0 }}{{ end }}`)},
 	})
 
 	view := server.NewFullView("views/bad.tmpl")
@@ -577,13 +382,8 @@ func TestRouteErrorWritesRenderStatusWhenErrorViewFails(t *testing.T) {
 		},
 	}))
 
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/hello", http.NoBody)
-	req.Header.Set(http.ContentTypeKey, media.HTML)
-	ctx := status.WithRequestError(req.Context())
-	req = req.WithContext(ctx)
-	res := httptest.NewRecorder()
-
-	mux.ServeHTTP(res, req)
+	ctx := status.WithRequestError(t.Context())
+	_, res := serveGet(ctx, mux, "/hello")
 
 	require.Equal(t, http.StatusInternalServerError, res.Code)
 	test.RequireEmptyResponseBody(t, res)
@@ -689,17 +489,10 @@ func TestErrorViewsPreserveUploadCleanup(t *testing.T) {
 }
 
 func TestNotFoundRendersRegisteredView(t *testing.T) {
-	mux := http.NewServeMux()
-	server := mvc.NewServer(mvc.ServerParams{
-		Router:      newTestRouter(mux),
-		FunctionMap: mvc.NewFunctionMap(mvc.FunctionMapParams{Logger: slog.Default()}),
-		FileSystem: fstest.MapFS{
-			"views/full.tmpl":    &fstest.MapFile{Data: []byte(`{{ block "content" . }}{{ end }}`)},
-			"views/partial.tmpl": &fstest.MapFile{Data: []byte(`{{ block "content" . }}{{ end }}`)},
-			"views/error.tmpl":   &fstest.MapFile{Data: []byte(`{{ define "content" }}{{ .Model.Code }} {{ .Model.Message }}{{ end }}`)},
-		},
-		Pool:   test.Pool,
-		Layout: mvc.NewLayout("views/full.tmpl", "views/partial.tmpl"),
+	server, mux, _ := test.NewMVCServer(fstest.MapFS{
+		"views/full.tmpl":    {Data: []byte(`{{ block "content" . }}{{ end }}`)},
+		"views/partial.tmpl": {Data: []byte(`{{ block "content" . }}{{ end }}`)},
+		"views/error.tmpl":   {Data: []byte(`{{ define "content" }}{{ .Model.Code }} {{ .Model.Message }}{{ end }}`)},
 	})
 
 	view := server.NewFullView("views/error.tmpl")
@@ -733,17 +526,10 @@ func TestNotFoundRendersRegisteredView(t *testing.T) {
 }
 
 func TestNotFoundIncludesRequestMeta(t *testing.T) {
-	mux := http.NewServeMux()
-	server := mvc.NewServer(mvc.ServerParams{
-		Router:      newTestRouter(mux),
-		FunctionMap: mvc.NewFunctionMap(mvc.FunctionMapParams{Logger: slog.Default()}),
-		FileSystem: fstest.MapFS{
-			"views/full.tmpl":    &fstest.MapFile{Data: []byte(`full {{ block "content" . }}{{ end }}`)},
-			"views/partial.tmpl": &fstest.MapFile{Data: []byte(`partial {{ block "content" . }}{{ end }}`)},
-			"views/error.tmpl":   &fstest.MapFile{Data: []byte(`{{ define "content" }}{{ .Model.Method }} {{ .Model.Path }}{{ end }}`)},
-		},
-		Pool:   test.Pool,
-		Layout: mvc.NewLayout("views/full.tmpl", "views/partial.tmpl"),
+	server, mux, _ := test.NewMVCServer(fstest.MapFS{
+		"views/full.tmpl":    {Data: []byte(`full {{ block "content" . }}{{ end }}`)},
+		"views/partial.tmpl": {Data: []byte(`partial {{ block "content" . }}{{ end }}`)},
+		"views/error.tmpl":   {Data: []byte(`{{ define "content" }}{{ .Model.Method }} {{ .Model.Path }}{{ end }}`)},
 	})
 
 	full, partial := server.NewViewPair("views/error.tmpl")
@@ -783,14 +569,7 @@ func TestNotFoundIncludesRequestMeta(t *testing.T) {
 }
 
 func TestNotFoundSelectsRegisteredController(t *testing.T) {
-	mux := http.NewServeMux()
-	server := mvc.NewServer(mvc.ServerParams{
-		Router:      newTestRouter(mux),
-		FunctionMap: mvc.NewFunctionMap(mvc.FunctionMapParams{Logger: slog.Default()}),
-		FileSystem:  test.FileSystem,
-		Pool:        test.Pool,
-		Layout:      test.Layout,
-	})
+	server, mux, _ := test.NewMVCServer(test.FileSystem)
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/missing", http.NoBody)
 	res := httptest.NewRecorder()
@@ -865,14 +644,7 @@ func TestNotFoundNegotiatesErrorView(t *testing.T) {
 }
 
 func TestNotFoundPreservesMuxResponseWhenViewMissing(t *testing.T) {
-	mux := http.NewServeMux()
-	server := mvc.NewServer(mvc.ServerParams{
-		Router:      newTestRouter(mux),
-		FunctionMap: mvc.NewFunctionMap(mvc.FunctionMapParams{Logger: slog.Default()}),
-		FileSystem:  test.FileSystem,
-		Pool:        test.Pool,
-		Layout:      test.Layout,
-	})
+	server, mux, _ := test.NewMVCServer(test.FileSystem)
 
 	require.True(t, server.Error(http.StatusNotFound, func(_ context.Context) (*mvc.View, *test.Page) {
 		return nil, &test.Model
@@ -892,18 +664,11 @@ func TestNotFoundPreservesMuxResponseWhenViewMissing(t *testing.T) {
 }
 
 func TestMethodNotAllowedSelectsRegisteredView(t *testing.T) {
-	mux := http.NewServeMux()
-	server := mvc.NewServer(mvc.ServerParams{
-		Router:      newTestRouter(mux),
-		FunctionMap: mvc.NewFunctionMap(mvc.FunctionMapParams{Logger: slog.Default()}),
-		FileSystem: fstest.MapFS{
-			"views/full.tmpl":    &fstest.MapFile{Data: []byte(`{{ block "content" . }}{{ end }}`)},
-			"views/partial.tmpl": &fstest.MapFile{Data: []byte(`{{ block "content" . }}{{ end }}`)},
-			"views/error.tmpl":   &fstest.MapFile{Data: []byte(`{{ define "content" }}custom {{ .Error.Code }} {{ .Model.Message }}{{ end }}`)},
-			"views/hello.tmpl":   &fstest.MapFile{Data: []byte(`{{ define "content" }}hello{{ end }}`)},
-		},
-		Pool:   test.Pool,
-		Layout: mvc.NewLayout("views/full.tmpl", "views/partial.tmpl"),
+	server, mux, _ := test.NewMVCServer(fstest.MapFS{
+		"views/full.tmpl":    {Data: []byte(`{{ block "content" . }}{{ end }}`)},
+		"views/partial.tmpl": {Data: []byte(`{{ block "content" . }}{{ end }}`)},
+		"views/error.tmpl":   {Data: []byte(`{{ define "content" }}custom {{ .Error.Code }} {{ .Model.Message }}{{ end }}`)},
+		"views/hello.tmpl":   {Data: []byte(`{{ define "content" }}hello{{ end }}`)},
 	})
 
 	errorView := server.NewFullView("views/error.tmpl")
@@ -950,21 +715,11 @@ func TestMethodNotAllowedSelectsRegisteredView(t *testing.T) {
 }
 
 func TestStaticFileSetsContentLength(t *testing.T) {
-	mux := http.NewServeMux()
-	server := mvc.NewServer(mvc.ServerParams{
-		Router:      newTestRouter(mux),
-		FunctionMap: mvc.NewFunctionMap(mvc.FunctionMapParams{Logger: slog.Default()}),
-		FileSystem:  test.ErrFileSystem{},
-		Pool:        test.Pool,
-		Layout:      test.Layout,
-	})
+	server, mux, _ := test.NewMVCServer(test.ErrFileSystem{})
 
 	require.True(t, server.StaticFile("/asset", "asset.txt"))
 
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/asset", http.NoBody)
-	res := httptest.NewRecorder()
-
-	mux.ServeHTTP(res, req)
+	_, res := serveGet(t.Context(), mux, "/asset")
 
 	require.Equal(t, http.StatusOK, res.Code)
 	require.Equal(t, "6", res.Header().Get(http.ContentLengthKey))
@@ -972,15 +727,7 @@ func TestStaticFileSetsContentLength(t *testing.T) {
 }
 
 func TestGetAppliesRouteOptions(t *testing.T) {
-	mux := http.NewServeMux()
-	policy := http.NewRoutePolicy()
-	server := mvc.NewServer(mvc.ServerParams{
-		Router:      http.NewRouter(mux, policy),
-		FunctionMap: mvc.NewFunctionMap(mvc.FunctionMapParams{Logger: slog.Default()}),
-		FileSystem:  test.FileSystem,
-		Pool:        test.Pool,
-		Layout:      test.Layout,
-	})
+	server, mux, policy := test.NewMVCServer(test.FileSystem)
 
 	view := server.NewFullView("views/hello.tmpl")
 	const cacheControl = "private, max-age=60"
@@ -992,35 +739,124 @@ func TestGetAppliesRouteOptions(t *testing.T) {
 	}
 	require.True(t, server.Get("/hello", action, mvc.WithRouteAuth(auth.JWT), mvc.WithRouteAuth(auth.None), mvc.WithRouteCacheControl(cacheControl)))
 
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/hello", http.NoBody)
-	res := httptest.NewRecorder()
-	mux.ServeHTTP(res, req)
+	req, res := serveGet(t.Context(), mux, "/hello")
 
 	require.True(t, policy.IsUnauthenticated(req))
 	require.False(t, policy.HasTokenRoutes())
 	require.Equal(t, http.StatusOK, res.Code)
 	require.Equal(t, cacheControl, res.Result().Header.Get(http.CacheControlKey))
+	require.True(t, policy.CacheControl(req).IsPrivate())
+}
+
+func TestRedirectOnlyMatchesHome(t *testing.T) {
+	server, mux, _ := test.NewMVCServer(test.FileSystem)
+	require.True(t, server.Redirect("/{$}", "/logs", http.StatusFound, mvc.WithRouteAuth(auth.None)))
+
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		req := httptest.NewRequestWithContext(t.Context(), method, "/?return=//example.org", http.NoBody)
+		res := httptest.NewRecorder()
+		mux.ServeHTTP(res, req)
+
+		require.Equal(t, http.StatusFound, res.Code, method)
+		require.Equal(t, []string{"/logs"}, res.Result().Header.Values(http.LocationKey), method)
+		test.RequireEmptyResponseBody(t, res)
+	}
+
+	_, missing := serveGet(t.Context(), mux, "/logz")
+	require.Equal(t, http.StatusNotFound, missing.Code)
+	require.Empty(t, missing.Header().Get(http.LocationKey))
+
+	post := httptest.NewRecorder()
+	mux.ServeHTTP(post, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", http.NoBody))
+	require.Equal(t, http.StatusMethodNotAllowed, post.Code)
+	require.Empty(t, post.Header().Get(http.LocationKey))
+}
+
+func TestRedirectAppliesRouteOptions(t *testing.T) {
+	for _, code := range []int{http.StatusMovedPermanently, http.StatusSeeOther, http.StatusTemporaryRedirect, http.StatusPermanentRedirect} {
+		t.Run(http.StatusText(code), func(t *testing.T) {
+			server, mux, policy := test.NewMVCServer(test.FileSystem)
+			require.True(t, server.Redirect("/login", "/sign-in", http.StatusFound))
+			require.True(t, server.Redirect("/reports", "/logs", code,
+				mvc.WithRouteAuth(auth.Session), mvc.WithSessionRedirect("/login"), mvc.WithRouteCacheControl("private, no-store")))
+
+			req, res := serveGet(t.Context(), mux, "/reports")
+			require.Equal(t, code, res.Code)
+			require.Equal(t, "/logs", res.Result().Header.Get(http.LocationKey))
+			require.Equal(t, "private, no-store", res.Result().Header.Get(http.CacheControlKey))
+			require.Equal(t, auth.Session, policy.AuthKind(req))
+			require.Equal(t, "/login", policy.SessionRedirect(req, mux))
+			test.RequireEmptyResponseBody(t, res)
+		})
+	}
+}
+
+func TestRouteRedirectsOnce(t *testing.T) {
+	server, mux, _ := test.NewMVCServer(test.FileSystem)
+	action := mvc.Action[any]{Handle: func(ctx context.Context) (*mvc.View, *any, error) {
+		meta.Response(ctx).Header().Set(http.ContentLengthKey, "42")
+		return nil, nil, nil
+	}}
+	require.True(t, server.Post("/submit", action, mvc.WithRouteRedirect("/reports")))
+
+	ctx := status.WithRequestError(t.Context())
+	req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/submit", http.NoBody)
+	res := httptest.NewRecorder()
+	var codes []int
+	mux.ServeHTTP(httpsnoop.Wrap(res, httpsnoop.Hooks{
+		WriteHeader: func(write httpsnoop.WriteHeaderFunc) httpsnoop.WriteHeaderFunc {
+			return func(code int) {
+				codes = append(codes, code)
+				write(code)
+			}
+		},
+	}), req)
+
+	require.Equal(t, []int{http.StatusSeeOther}, codes)
+	require.Equal(t, "/reports", res.Result().Header.Get(http.LocationKey))
+	require.Empty(t, res.Result().Header.Get(http.ContentLengthKey))
+	test.RequireEmptyResponseBody(t, res)
+	require.NoError(t, status.RequestError(ctx))
+}
+
+func TestRouteRejectsInvalidRedirect(t *testing.T) {
+	server, mux, _ := test.NewMVCServer(test.FileSystem)
+	action := mvc.Action[any]{Handle: func(context.Context) (*mvc.View, *any, error) {
+		return nil, nil, nil
+	}}
+	for _, destination := range []string{"", "//example.org", "/%2Fexample.org"} {
+		require.False(t, server.Post("/submit", action, mvc.WithRouteRedirect("/reports"), mvc.WithRouteRedirect(destination)), destination)
+		require.False(t, server.Redirect("/home", destination, http.StatusFound), destination)
+	}
+	for _, code := range []int{http.StatusOK, http.StatusNotModified, http.StatusBadRequest} {
+		require.False(t, server.Redirect("/home", "/logs", code), "status %d", code)
+	}
+	require.False(t, server.Redirect("/home", "/logs", http.StatusFound, mvc.WithRouteRedirect("/other")), "conflicting destination")
+	require.False(t, (&mvc.Server{}).Redirect("/home", "/logs", http.StatusFound), "disabled MVC")
+
+	_, res := serveGet(t.Context(), mux, "/home")
+	require.Equal(t, http.StatusNotFound, res.Code)
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/submit", http.NoBody)
+	_, pattern := mux.Handler(req)
+	require.Empty(t, pattern)
 }
 
 func TestStaticFileAppliesRouteOptions(t *testing.T) {
-	mux := http.NewServeMux()
-	policy := http.NewRoutePolicy()
-	server := mvc.NewServer(mvc.ServerParams{
-		Router:      http.NewRouter(mux, policy),
-		FunctionMap: mvc.NewFunctionMap(mvc.FunctionMapParams{Logger: slog.Default()}),
-		FileSystem:  test.FileSystem,
-		Pool:        test.Pool,
-		Layout:      test.Layout,
-	})
+	server, mux, policy := test.NewMVCServer(test.FileSystem)
 
-	require.True(t, server.StaticFile("/robots.txt", "static/robots.txt", mvc.WithStaticAuth(auth.JWT), mvc.WithStaticAuth(auth.None)))
+	cache := mvc.WithStaticCacheControl("private, max-age=60")
+	require.True(t, server.StaticFile("/robots.txt", "static/robots.txt", mvc.WithStaticAuth(auth.JWT), mvc.WithStaticAuth(auth.None), cache))
+	require.True(t, server.StaticPathValue("/assets/{file}", "file", "static", cache))
 
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/robots.txt", http.NoBody)
-	res := httptest.NewRecorder()
-	mux.ServeHTTP(res, req)
+	for _, path := range []string{"/robots.txt", "/assets/robots.txt"} {
+		req, res := serveGet(t.Context(), mux, path)
 
-	require.True(t, policy.IsUnauthenticated(req))
-	require.False(t, policy.HasTokenRoutes())
+		require.True(t, policy.IsUnauthenticated(req))
+		require.False(t, policy.HasTokenRoutes())
+		require.Equal(t, http.StatusOK, res.Code)
+		require.Equal(t, http.CacheControl("private, max-age=60"), policy.CacheControl(req))
+		require.Equal(t, policy.CacheControl(req), http.GetCacheControl(res.Result().Header))
+	}
 }
 
 type requestModel struct {

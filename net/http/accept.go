@@ -23,56 +23,12 @@ import (
 //	AcceptItems(`application/json, text/html`)                       // ["application/json", "text/html"]
 //	AcceptItems(`application/yaml; profile="a,b", application/toml`) // [`application/yaml; profile="a,b"`, "application/toml"]
 func AcceptItems(header string) []string {
-	var items []string
-
-	for start := 0; ; {
-		end := acceptItemEnd(header[start:])
-		items = append(items, strings.TrimSpace(header[start:start+end]))
-
-		if start+end == len(header) {
-			return items
-		}
-
-		start += end + 1
-	}
+	return headerItems(header)
 }
 
 // FirstAcceptItem returns the first item of header; see [AcceptItems] for the splitting rules.
 func FirstAcceptItem(header string) string {
-	return strings.TrimSpace(header[:acceptItemEnd(header)])
-}
-
-func acceptItemEnd(header string) int {
-	quoted := false
-	escaped := false
-
-	for index := range header {
-		if escaped {
-			// The preceding backslash quotes this character, so it cannot change the list state.
-			escaped = false
-			continue
-		}
-
-		if quoted && header[index] == '\\' {
-			// A quoted-pair protects the next character, including a quote or comma.
-			escaped = true
-			continue
-		}
-
-		if header[index] == '"' {
-			// Only an unescaped quote can enter or leave a quoted parameter value.
-			quoted = !quoted
-			continue
-		}
-
-		if header[index] == ',' && !quoted {
-			// An HTTP list comma ends an item only outside a quoted string.
-			return index
-		}
-	}
-
-	// Leave a single or malformed trailing item intact so the caller can accept or reject it.
-	return len(header)
+	return strings.TrimSpace(header[:headerItemEnd(header)])
 }
 
 // IsAcceptZeroQuality reports whether item's q parameter is present and exactly zero — the RFC 9110 §12.4.2
