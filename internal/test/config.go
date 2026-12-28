@@ -382,8 +382,8 @@ func NewSecureDebugConfig() *debug.Config {
 func NewCacheConfig(kind, compressor, encoder, secret string) *cache.Config {
 	return &cache.Config{
 		Kind:       kind,
-		Compressor: compressor, Encoder: encoder,
-		MaxEntries: cache.DefaultMaxEntries,
+		Compressor: compressor,
+		Encoder:    encoder,
 		Options: map[string]any{
 			"url": FilePath("secrets/" + secret),
 		},

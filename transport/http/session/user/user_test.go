@@ -10,116 +10,97 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const aliceHashEnv = "ALICE_PASSWORD_HASH"
+func TestUsersResolvePasswordHashFromEnvironment(t *testing.T) {
+	const variable = "ALICE_PASSWORD_HASH"
+	hash := test.PasswordHash(t, "password")
+	t.Setenv(variable, hash)
+	users := user.Users{{Name: "alice", PasswordHash: strings.Concat("env:", variable)}}
 
-func TestVerifierVerifyCredentials(t *testing.T) {
-	signer := bcrypt.NewSigner()
-	password := strings.Repeat("é", 36)
-	hash, err := signer.Sign(strings.Bytes(password))
-	require.NoError(t, err)
-	_, err = signer.Sign(strings.Bytes(password + "x"))
-	require.Error(t, err)
-	empty, err := signer.Sign(nil)
-	require.NoError(t, err)
-
-	t.Setenv(aliceHashEnv, string(hash))
-	users := user.Users{
-		{Name: "alice", PasswordHash: strings.Concat("env:", aliceHashEnv)},
-		{Name: "bob", PasswordHash: string(empty)},
-	}
 	require.NoError(t, users.Secrets(test.FS))
-	require.Equal(t, string(hash), users.Get("alice"))
+	require.Equal(t, hash, users.Get("alice"))
 	require.Empty(t, users.Get("unknown"))
+}
 
-	verifier := user.NewVerifier(users, signer)
-	subject, err := verifier.Verify("alice", password)
-	require.NoError(t, err)
-	require.Equal(t, "user:alice", subject)
-
-	tests := []struct {
-		name     string
-		username string
-		password string
-	}{
-		{name: "unknown account with a valid password", username: "unknown", password: password},
-		{name: "wrong password", username: "alice", password: "wrong"},
-		{name: "empty password with matching hash", username: "bob"},
-		{name: "73 bytes with a matching prefix", username: "alice", password: password + "x"},
+func TestVerifierChecksCredentials(t *testing.T) {
+	password := strings.Repeat("é", 36) // 72 bytes, the bcrypt limit.
+	users := user.Users{
+		{Name: "alice", PasswordHash: test.PasswordHash(t, password)},
+		{Name: "bob", PasswordHash: test.PasswordHash(t, "")},
 	}
-	for _, tt := range tests {
+	signer := bcrypt.NewSigner()
+	_, err := signer.Sign(strings.Bytes(password + "x"))
+	require.Error(t, err)
+
+	for _, tt := range []struct {
+		name                        string
+		users                       user.Users
+		username, password, subject string
+	}{
+		{"72 bytes", users, "alice", password, "user:alice"},
+		{"73 bytes with matching prefix", users, "alice", password + "x", ""},
+		{"empty password with matching hash", users, "bob", "", ""},
+		{"wrong password", users, "alice", "wrong", ""},
+		{"unknown account", users, "unknown", password, ""},
+		{"no accounts", user.Users{}, "alice", password, ""},
+	} {
 		t.Run(tt.name, func(t *testing.T) {
-			subject, err := verifier.Verify(tt.username, tt.password)
-			require.ErrorIs(t, err, user.ErrInvalidCredentials)
-			require.EqualError(t, err, user.ErrInvalidCredentials.Error())
-			require.Empty(t, subject)
+			checkLogin(t, user.NewVerifier(tt.users, signer), tt.username, tt.password, tt.subject)
 		})
 	}
-
-	_, err = user.NewVerifier(user.Users{}, signer).Verify("alice", password)
-	require.ErrorIs(t, err, user.ErrInvalidCredentials)
 }
 
 func TestUsersApplyAccountChangesOnRestart(t *testing.T) {
-	signer := bcrypt.NewSigner()
-	oldHash, err := signer.Sign(strings.Bytes("old"))
-	require.NoError(t, err)
-	newHash, err := signer.Sign(strings.Bytes("new"))
-	require.NoError(t, err)
-
 	path := test.FS.Join(t.TempDir(), "alice")
-	require.NoError(t, test.FS.WriteFile(path, oldHash, 0o600))
 	alice := user.Config{Name: "alice", PasswordHash: "file:" + path}
-	before := user.Users{new(alice), {Name: "bob", PasswordHash: string(newHash)}}
-	require.NoError(t, before.Secrets(test.FS))
-	verifier := user.NewVerifier(before, signer)
+	oldHash := test.PasswordHash(t, "old")
+	newHash := test.PasswordHash(t, "new")
 
-	require.NoError(t, test.FS.WriteFile(path, newHash, 0o600))
-	hash, err := alice.GetPasswordHash(test.FS)
-	require.NoError(t, err)
-	require.Equal(t, newHash, hash)
+	require.NoError(t, test.FS.WriteFile(path, strings.Bytes(oldHash), 0o600))
+	users := user.Users{new(alice), {Name: "bob", PasswordHash: newHash}}
+	require.NoError(t, users.Secrets(test.FS))
+	before := user.NewVerifier(users, bcrypt.NewSigner())
 
-	subject, err := verifier.Verify("alice", "old")
-	require.NoError(t, err)
-	require.Equal(t, "user:alice", subject)
-	subject, err = verifier.Verify("bob", "new")
-	require.NoError(t, err)
-	require.Equal(t, "user:bob", subject)
+	// Rotate Alice's password and remove Bob.
+	require.NoError(t, test.FS.WriteFile(path, strings.Bytes(newHash), 0o600))
+	updated := user.Users{new(alice)}
+	require.NoError(t, updated.Secrets(test.FS))
+	require.Equal(t, newHash, updated.Get("alice"))
+	after := user.NewVerifier(updated, bcrypt.NewSigner())
 
-	after := user.Users{new(alice)}
-	require.NoError(t, after.Secrets(test.FS))
-	verifier = user.NewVerifier(after, signer)
-	subject, err = verifier.Verify("alice", "new")
-	require.NoError(t, err)
-	require.Equal(t, "user:alice", subject)
-	_, err = verifier.Verify("alice", "old")
-	require.ErrorIs(t, err, user.ErrInvalidCredentials)
-	_, err = verifier.Verify("bob", "new")
-	require.ErrorIs(t, err, user.ErrInvalidCredentials)
+	checkLogin(t, before, "alice", "old", "user:alice")
+	checkLogin(t, before, "bob", "new", "user:bob")
+	checkLogin(t, after, "alice", "new", "user:alice")
+	checkLogin(t, after, "alice", "old", "")
+	checkLogin(t, after, "bob", "new", "")
 }
 
 func TestUsersRejectInvalidHashesWithoutDisclosingSources(t *testing.T) {
-	hash, err := bcrypt.NewSigner().Sign(strings.Bytes("test"))
-	require.NoError(t, err)
-	t.Setenv(aliceHashEnv, string(hash))
-	alice := user.Config{Name: "alice", PasswordHash: strings.Concat("env:", aliceHashEnv)}
-
-	tests := []struct {
-		name   string
-		source string
-	}{
-		{name: "missing hash"},
-		{name: "missing file", source: "file:" + test.FS.Join(t.TempDir(), "absent")},
-		{name: "weak hash", source: strings.ReplaceAll(string(hash), "$10$", "$09$")},
-		{name: "malformed hash", source: "invalid-private-hash"},
-	}
-	for _, tt := range tests {
+	hash := test.PasswordHash(t, "password")
+	for _, tt := range []struct{ name, source string }{
+		{"missing hash", ""},
+		{"missing file", "file:" + test.FS.Join(t.TempDir(), "absent")},
+		{"weak hash", strings.ReplaceAll(hash, "$10$", "$09$")},
+		{"malformed hash", "invalid-private-hash"},
+	} {
 		t.Run(tt.name, func(t *testing.T) {
-			users := user.Users{new(alice), {Name: "bob", PasswordHash: tt.source}}
+			users := user.Users{{Name: "alice", PasswordHash: hash}, {Name: "bob", PasswordHash: tt.source}}
 			err := users.Secrets(test.FS)
-			require.ErrorContains(t, err, "session.users[1]")
-			if !strings.IsEmpty(tt.source) {
+			require.ErrorContains(t, err, "session.users[1].password_hash")
+			if tt.source != "" {
 				require.NotContains(t, err.Error(), tt.source)
 			}
 		})
 	}
+}
+
+func checkLogin(t *testing.T, verifier *user.Verifier, name, password, want string) {
+	t.Helper()
+	subject, err := verifier.Verify(name, password)
+	if want == "" {
+		require.ErrorIs(t, err, user.ErrInvalidCredentials)
+		require.EqualError(t, err, user.ErrInvalidCredentials.Error())
+	} else {
+		require.NoError(t, err)
+	}
+	require.Equal(t, want, subject)
 }

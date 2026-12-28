@@ -154,22 +154,23 @@ Configure [access grants](tokens.md#access-control-casbin) for every protected m
 
 ## HTTP route policy
 
-**Routes are public by default.** Register a route with `http.WithRouteAuth` to require a specific token and a matching Casbin grant. Configuring verifiers or an access policy alone leaves routes public.
+**Routes are public by default.** Register a route with `http.WithRouteAuth` to require a specific bearer token or a [browser session](tokens.md#browser-sessions) and a matching Casbin grant. Configuring verifiers or an access policy alone leaves routes public.
 
-For raw handlers, request `*http.Router` from `net/http` in your registration function. Here the feed is public, reports require an opaque token and the account route requires a JWT.
+For raw handlers, request `*http.Router` from `net/http` in your registration function. Here the feed is public, reports require an opaque token, the account route requires a JWT and the dashboard uses a session cookie.
 
 ```go
 router.HandleRoute("GET /feed", feed)
 router.HandleRoute("GET /reports", reports, http.WithRouteAuth(auth.Opaque))
 router.HandleRoute("GET /account", account, http.WithRouteAuth(auth.JWT))
+router.HandleRoute("GET /dashboard", dashboard, http.WithRouteAuth(auth.Session))
 ```
 
 > [!WARNING]
-> `http.WithRouteOperation` is for service-owned infrastructure paths, such as the health and metrics routes. An operation normally covers every method on the path. It skips token verification, access control, rate limiting, server request logs, spans and metrics.
+> `http.WithRouteOperation` is for service-owned infrastructure paths, such as the health and metrics routes. An operation normally covers every method on the path. It skips authentication, access control, rate limiting, server request logs, spans and metrics.
 >
-> **Explicit authentication takes precedence.** When `http.WithRouteAuth` selects `auth.Opaque`, `auth.JWT` or `auth.Paseto`, the router ignores `http.WithRouteOperation()` in either order. The route keeps its token and Casbin checks, rate limiting and telemetry. That registration grants no exemption to other methods. For example, if you register `GET /feed` as an operation and explicitly require authentication on `POST /feed`, GET remains exempt and POST still requires a token and a Casbin grant.
+> **Explicit authentication takes precedence.** When `http.WithRouteAuth` selects `auth.Session`, `auth.Opaque`, `auth.JWT` or `auth.Paseto`, the router ignores `http.WithRouteOperation()` in either order. The route keeps its authentication and Casbin checks, rate limiting and telemetry. That registration grants no exemption to other methods. For example, if you register `GET /feed` as an operation and explicitly require authentication on `POST /feed`, GET remains exempt and POST still requires its selected credential and a Casbin grant.
 >
-> `http.WithRouteAuth(auth.None)` bypasses transport token verification and access control while retaining rate limiting and normal outcome logging. Omitting the option has the same effect on an ordinary route.
+> `http.WithRouteAuth(auth.None)` bypasses transport authentication and access control while retaining rate limiting and normal outcome logging. Omitting the option has the same effect on an ordinary route.
 
 REST and RPC route helpers accept HTTP route options. Use [`http.WithRouteAuth(kind)`](tokens.md#selecting-a-token-kind-per-http-route) to select the authentication policy.
 
@@ -210,9 +211,9 @@ Replace `transport/http/token.TokenMap` with `transport/http/token.VerifierMap` 
 
 Register [MVC status views](#http-status-views) to customize 404 and 405 responses. Matched routes keep control of their responses.
 
-When token verification or access control is enabled, the mux resolves the request before either check. An unknown path returns 404. For a protected RPC registered as `POST /hello`, a `GET /hello` returns 405 with `Allow: POST`, while a `POST /hello` without a valid token returns 401. A matching wildcard or catch-all route follows its registered policy.
+The mux resolves the request before authentication and access control. An unknown path returns 404. For a protected RPC registered as `POST /hello`, a `GET /hello` returns 405 with `Allow: POST`, while a `POST /hello` without a valid token returns 401. A matching wildcard or catch-all route follows its registered policy.
 
-With token verification, access control or explicit token routes enabled, route misses skip token verification, access control and application middleware. On a match, the server returns 403 if application middleware changes the HTTP method, `Request.Host` or escaped path before calling the next handler. For `CONNECT` requests, middleware must also preserve `Request.URL.Host` because the mux uses it to decide whether to redirect. These checks also apply to public routes and to changes within a wildcard route. Middleware can still edit the query or clear `Request.Pattern` without skipping later handlers.
+When the server has bearer verifiers, access control or any route requiring authentication, route misses skip authentication, access control and application middleware. On a match, the server returns 403 if application middleware changes the HTTP method, `Request.Host` or escaped path before calling the next handler. For `CONNECT` requests, middleware must also preserve `Request.URL.Host` because the mux uses it to decide whether to redirect. These checks also apply to public routes and to changes within a wildcard route. Middleware can still edit the query or clear `Request.Pattern` without skipping later handlers.
 
 Misses use the unary timeout and request body limit, even when the decoded path resembles a streaming route. Metadata parsing and [rate limits](limiter.md#per-path-quotas) can also reject the request before the mux responds.
 

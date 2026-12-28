@@ -7,6 +7,7 @@ import (
 	"github.com/alexfalkowski/go-service/v4/net/http/rest"
 	"github.com/alexfalkowski/go-service/v4/net/http/rpc"
 	"github.com/alexfalkowski/go-service/v4/transport/http/health"
+	"github.com/alexfalkowski/go-service/v4/transport/http/session"
 	"github.com/alexfalkowski/go-service/v4/transport/http/telemetry/metrics"
 	"github.com/alexfalkowski/go-signal/v2"
 )
@@ -25,8 +26,8 @@ var Module = signal.Module(
 	signal.Constructor(newStreamOptions),
 	rest.Module,
 	rpc.Module,
-	signal.Constructor(NewServerLimiter),
-	signal.Constructor(NewVerifierMap),
+	signal.Constructor(NewServerLimiter, NewVerifierMap),
+	session.Module,
 	signal.Constructor(NewServer),
 	metrics.Module,
 	health.Module,

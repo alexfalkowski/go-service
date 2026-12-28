@@ -10,6 +10,5 @@ import "github.com/alexfalkowski/go-signal/v2"
 //
 // This module does not require configuration.
 var Module = signal.Module(
-	signal.Constructor(NewReader),
-	signal.Constructor(NewGenerator),
+	signal.Constructor(NewReader, NewGenerator),
 )

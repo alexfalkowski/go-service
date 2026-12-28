@@ -44,7 +44,7 @@ func (f routeOptionFunc) apply(o *routeOptions) {
 // requires authentication. If the same registration requires authentication, the router ignores
 // [WithRouteOperation] regardless of option order and leaves other methods unchanged.
 //
-// Supported middleware treats an operation route as exempt from transport token verification, access control,
+// Supported middleware treats an operation route as exempt from transport authentication, access control,
 // and rate limiting. Operation routes skip server request logs, spans, and metrics.
 // Use [WithRouteAuth] with [auth.None] to retain rate limiting and normal outcome logging.
 func WithRouteOperation() RouteOption {
@@ -56,7 +56,7 @@ func WithRouteOperation() RouteOption {
 // WithRouteAuth sets the authentication policy for a route. The last value wins.
 // Authentication is opt-in. Omitting this option or selecting [auth.None] skips verification
 // and access control. A configured verifier alone does not protect the route.
-// A required token takes precedence over [WithRouteOperation] in either order.
+// A required credential takes precedence over [WithRouteOperation] in either order.
 // The standard HTTP transport rejects unsupported kinds with HTTP 401.
 func WithRouteAuth(kind auth.Kind) RouteOption {
 	return routeOptionFunc(func(options *routeOptions) {
@@ -134,7 +134,7 @@ func (r *RoutePolicy) IsOperation(req *Request) bool {
 	return ok
 }
 
-// HasTokenRoutes reports whether any route explicitly requires authentication.
+// HasTokenRoutes reports whether any route explicitly requires authentication, including session authentication.
 func (r *RoutePolicy) HasTokenRoutes() bool {
 	return r.hasTokenRoutes
 }

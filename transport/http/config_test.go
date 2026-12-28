@@ -10,6 +10,7 @@ import (
 	"github.com/alexfalkowski/go-service/v4/time"
 	"github.com/alexfalkowski/go-service/v4/transport/http"
 	"github.com/alexfalkowski/go-service/v4/transport/http/session"
+	"github.com/alexfalkowski/go-service/v4/transport/http/session/driver"
 	"github.com/alexfalkowski/go-service/v4/transport/http/session/user"
 	"github.com/alexfalkowski/go-service/v4/transport/token/opaque"
 	"github.com/stretchr/testify/require"
@@ -85,4 +86,46 @@ func TestConfigRequiresNonblankUniqueSessionUserNames(t *testing.T) {
 		cfg.Session.Users[1].Name = name
 		require.ErrorContains(t, test.Validator.Struct(cfg), "notblank")
 	}
+}
+
+func TestConfigValidatesSessionStore(t *testing.T) {
+	memory := &driver.Config{Kind: "ttlcache"}
+	redis := &driver.Config{Kind: "redis", Options: map[string]any{"url": "env:SESSION_REDIS_URL"}}
+
+	for _, tt := range []struct {
+		name           string
+		store          *driver.Config
+		idle, lifetime time.Duration
+		invalid        string
+	}{
+		{"password only", nil, 0, 0, ""},
+		{"memory", memory, time.Minute, time.Hour, ""},
+		{"redis", redis, time.Minute, time.Hour, ""},
+		{"missing kind", &driver.Config{}, time.Minute, time.Hour, "Kind"},
+		{"missing idle timeout", memory, 0, time.Hour, "IdleTimeout"},
+		{"negative idle timeout", memory, -time.Second, time.Hour, "IdleTimeout"},
+		{"missing lifetime", memory, time.Minute, 0, "Lifetime"},
+		{"negative lifetime", memory, time.Minute, -time.Second, "Lifetime"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := test.NewHTTPTransportConfig()
+			cfg.Session = &session.Config{Users: user.Users{}, Store: tt.store, IdleTimeout: tt.idle, Lifetime: tt.lifetime}
+			err := test.Validator.Struct(cfg)
+			if tt.invalid == "" {
+				require.NoError(t, err)
+			} else {
+				require.ErrorContains(t, err, tt.invalid)
+			}
+		})
+	}
+}
+
+func TestSessionUsesShorterTimeoutForInitialTTL(t *testing.T) {
+	cfg := test.NewSessionConfig(t, "ttlcache")
+	require.Equal(t, 30*time.Minute, cfg.IdleTimeout)
+	require.Equal(t, 8*time.Hour, cfg.Lifetime)
+	require.Equal(t, 30*time.Minute, cfg.GetInitialTTL())
+
+	cfg.Lifetime = 15 * time.Minute
+	require.Equal(t, 15*time.Minute, cfg.GetInitialTTL())
 }

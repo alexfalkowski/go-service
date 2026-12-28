@@ -9,7 +9,5 @@ import (
 // Module provides [unary.Content], [stream.Content] and [Content] using the
 // application's encoder registries and shared buffer pool.
 var Module = signal.Module(
-	signal.Constructor(unary.NewContent),
-	signal.Constructor(stream.NewContent),
-	signal.Constructor(NewContent),
+	signal.Constructor(unary.NewContent, stream.NewContent, NewContent),
 )

@@ -11,6 +11,7 @@ import (
 	"github.com/alexfalkowski/go-service/v4/net/http/meta"
 	"github.com/alexfalkowski/go-service/v4/strings"
 	"github.com/alexfalkowski/go-service/v4/telemetry"
+	"github.com/alexfalkowski/go-service/v4/telemetry/attributes"
 	"github.com/alexfalkowski/go-service/v4/telemetry/metrics"
 	"github.com/alexfalkowski/go-service/v4/telemetry/tracer"
 	"github.com/stretchr/testify/require"
@@ -19,6 +20,8 @@ import (
 func TestClientRecordsNetworkChildSpans(t *testing.T) {
 	exporter := test.EnableIsolatedSpanExporter(t)
 	client := http.NewClient(test.RoundTripperFunc(func(req *http.Request) (*http.Response, error) {
+		require.Equal(t, "session-proof", req.Header.Get("X-Csrf-Token"))
+
 		// A custom transport can serialize the request before acquiring a connection.
 		require.NoError(t, req.Write(io.Discard))
 		clientTrace := httptrace.ContextClientTrace(req.Context())
@@ -36,6 +39,7 @@ func TestClientRecordsNetworkChildSpans(t *testing.T) {
 	ctx := tracer.ContextWithRemoteSpanContext(t.Context(), parent)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.github.com/installation/repositories?per_page=100", http.NoBody)
 	require.NoError(t, err)
+	req.Header.Set("X-Csrf-Token", "session-proof")
 	res, err := client.Do(req)
 	require.NoError(t, err)
 	require.NoError(t, res.Body.Close())
@@ -48,6 +52,7 @@ func TestClientRecordsNetworkChildSpans(t *testing.T) {
 	require.NotNil(t, request)
 	require.Equal(t, tracer.SpanKindClient, request.SpanKind())
 	require.Equal(t, parent, request.Parent())
+	require.Contains(t, request.Attributes(), attributes.Key("http.request.header.x-csrf-token").String("****"))
 	for _, name := range []string{"http.headers", "http.send", "http.dns"} {
 		child := spans[name]
 		require.NotNil(t, child, name)

@@ -3,7 +3,6 @@ package redis_test
 import (
 	"testing"
 
-	"github.com/alexfalkowski/go-service/v4/cache"
 	"github.com/alexfalkowski/go-service/v4/cache/config"
 	drivererrors "github.com/alexfalkowski/go-service/v4/cache/driver/errors"
 	cacheredis "github.com/alexfalkowski/go-service/v4/cache/driver/internal/redis"
@@ -15,8 +14,6 @@ import (
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 )
-
-var _ cache.Pinger = (*cacheredis.Driver)(nil)
 
 func TestClientClosesOnStop(t *testing.T) {
 	lc := signaltest.NewLifecycle(t)

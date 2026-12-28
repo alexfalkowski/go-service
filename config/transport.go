@@ -7,6 +7,9 @@ import (
 	"github.com/alexfalkowski/go-service/v4/transport/grpc"
 	"github.com/alexfalkowski/go-service/v4/transport/hooks"
 	"github.com/alexfalkowski/go-service/v4/transport/http"
+	"github.com/alexfalkowski/go-service/v4/transport/http/session"
+	"github.com/alexfalkowski/go-service/v4/transport/http/session/driver"
+	"github.com/alexfalkowski/go-service/v4/transport/http/session/user"
 )
 
 func transportConfigs(cfg *Config, fs *os.FS) (*debug.Config, *grpc.Config, *http.Config) {
@@ -42,6 +45,27 @@ func accessConfig(cfg *Config) *access.Config {
 func hooksConfig(cfg *Config) *hooks.Config {
 	if cfg.Transport.IsEnabled() {
 		return cfg.Transport.Hooks
+	}
+	return nil
+}
+
+func sessionConfig(cfg *http.Config) *session.Config {
+	if cfg.IsEnabled() {
+		return cfg.Session
+	}
+	return nil
+}
+
+func sessionUsers(cfg *session.Config) user.Users {
+	if cfg.IsEnabled() {
+		return cfg.Users
+	}
+	return nil
+}
+
+func sessionStore(cfg *session.Config) *driver.Config {
+	if cfg.IsEnabled() {
+		return cfg.Store
 	}
 	return nil
 }

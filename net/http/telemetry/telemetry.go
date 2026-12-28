@@ -62,7 +62,7 @@ func ClientSpanName(_ string, req *http.Request) string {
 }
 
 // NewClientTrace returns a [net/http/httptrace.ClientTrace] that is integrated with
-// OpenTelemetry.
+// OpenTelemetry. It redacts X-CSRF-Token alongside the default sensitive headers.
 //
 // The returned trace can be attached to an outbound request context using
 // [httptrace.WithClientTrace]. It observes HTTP client request lifecycle events
@@ -74,6 +74,7 @@ func ClientSpanName(_ string, req *http.Request) string {
 // and supported [otelhttptrace.ClientTraceOption] values, consult the upstream
 // otelhttptrace documentation for the version you vend.
 func NewClientTrace(ctx context.Context, opts ...otelhttptrace.ClientTraceOption) *httptrace.ClientTrace {
+	opts = append([]otelhttptrace.ClientTraceOption{otelhttptrace.WithRedactedHeaders("X-Csrf-Token")}, opts...)
 	return otelhttptrace.NewClientTrace(ctx, opts...)
 }
 

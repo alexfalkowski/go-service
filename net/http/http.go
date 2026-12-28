@@ -15,6 +15,9 @@ import (
 // DefaultMaxHeaderBytes is an alias of [http.DefaultMaxHeaderBytes].
 const DefaultMaxHeaderBytes = http.DefaultMaxHeaderBytes
 
+// SameSiteLaxMode is an alias of [http.SameSiteLaxMode].
+const SameSiteLaxMode = http.SameSiteLaxMode
+
 // TimeFormat is the HTTP time format layout.
 //
 // It is an alias of [http.TimeFormat].
@@ -25,6 +28,9 @@ const TimeFormat = http.TimeFormat
 // It is provided so go-service code can depend on a consistent import path while preserving
 // standard library semantics.
 type Client = http.Client
+
+// Cookie is an alias for [net/http.Cookie].
+type Cookie = http.Cookie
 
 // MaxBytesError is an alias for [net/http.MaxBytesError].
 //
@@ -124,6 +130,11 @@ var ErrAbortHandler = http.ErrAbortHandler
 
 // NoBody is an alias for [http.NoBody].
 var NoBody = http.NoBody
+
+// SetCookie adds a Set-Cookie header using [net/http.SetCookie].
+func SetCookie(res ResponseWriter, cookie *Cookie) {
+	http.SetCookie(res, cookie)
+}
 
 // NewRequestWithContext constructs a new outgoing HTTP request with ctx.
 //

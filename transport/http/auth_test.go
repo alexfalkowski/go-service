@@ -329,6 +329,7 @@ func TestMiddlewareRewritesWithoutConfiguredVerifiers(t *testing.T) {
 	}{
 		{"no authentication", auth.None, http.StatusNoContent},
 		{"explicit token route", auth.Opaque, http.StatusForbidden},
+		{"explicit session route", auth.Session, http.StatusForbidden},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			world := test.NewWorld(t, test.WithWorldHTTP(rewrite))
@@ -341,6 +342,12 @@ func TestMiddlewareRewritesWithoutConfiguredVerifiers(t *testing.T) {
 			res, err := world.GetNoBody(t.Context(), world.PathServerURL("http", "public"), nil)
 			require.NoError(t, err)
 			require.Equal(t, tt.status, res.StatusCode)
+
+			if tt.kind == auth.Session {
+				res, err = world.GetNoBody(t.Context(), world.PathServerURL("http", "missing"), nil)
+				require.NoError(t, err)
+				require.Equal(t, http.StatusNotFound, res.StatusCode)
+			}
 		})
 	}
 }
@@ -687,6 +694,106 @@ func TestUnaryHandlerReturnsBreakerError(t *testing.T) {
 		})
 	}
 	require.Error(t, err)
+}
+
+func TestSessionRoutes(t *testing.T) {
+	world := test.NewSessionWorld(t, test.NewSessionConfig(t, "ttlcache"),
+		test.WithWorldHTTP(&test.HeaderHandler{}),
+		test.WithWorldOpaqueTokens(t, nil),
+		test.WithWorldAccessPolicy(t, `p, user:alice, http:GET /account/{page}, invoke
+p, reporting, http:GET /api, invoke`))
+	handler := http.HandlerFunc(func(res http.ResponseWriter, req *http.Request) {
+		_, _ = res.Write([]byte(meta.UserID(req.Context()).Value()))
+	})
+	world.HandleRoute("POST /account/home", handler, http.WithRouteOperation())
+	world.HandleRoute("GET /account/{page}", handler, http.WithRouteOperation(), http.WithRouteAuth(auth.Session))
+	world.HandleRoute("GET /private", handler, http.WithRouteAuth(auth.Session), http.WithRouteOperation())
+	world.HandleRoute("GET /api", handler, http.WithRouteAuth(auth.Session), http.WithRouteAuth(auth.Opaque))
+	world.HandleRoute("GET /public", handler, http.WithRouteAuth(auth.Session), http.WithRouteAuth(auth.None))
+
+	cookie := world.Login()
+	bearer := "Bearer " + test.OpaqueToken("reports")
+	bearerOnly := http.Header{http.AuthorizationKey: {bearer}}
+	both := cookie.Clone()
+	both.Set(http.AuthorizationKey, bearer)
+	forgedSession := bearerOnly.Clone()
+	forgedSession.Set("Cookie", "__Host-session=forged")
+	invalidBearer := cookie.Clone()
+	invalidBearer.Set(http.AuthorizationKey, "Bearer invalid")
+	malformed := cookie.Clone()
+	malformed.Set(http.AuthorizationKey, "Basic invalid")
+
+	for _, tt := range []struct {
+		name, path      string
+		header          http.Header
+		status          int
+		body, challenge string
+		cacheControl    string
+	}{
+		{"missing session", "account/home", nil, http.StatusUnauthorized, "", "", "no-store"},
+		{"bearer does not authenticate session route", "account/home", bearerOnly, http.StatusUnauthorized, "", "", "no-store"},
+		{"forged session with valid bearer", "account/home", forgedSession, http.StatusUnauthorized, "", "", "no-store"},
+		{"session cookie only", "account/home", cookie, http.StatusOK, "user:alice", "", "no-store"},
+		{"session identity wins on session route", "account/home", both, http.StatusOK, "user:alice", "", "no-store"},
+		{"malformed authorization", "account/home", malformed, http.StatusBadRequest, "", "", ""},
+		{"session without grant", "private", cookie, http.StatusForbidden, "", "", "no-store"},
+		{"session does not authenticate bearer route", "api", cookie, http.StatusUnauthorized, "", "Bearer", ""},
+		{"invalid bearer with valid session", "api", invalidBearer, http.StatusUnauthorized, "", "Bearer", ""},
+		{"bearer identity wins on bearer route", "api", both, http.StatusOK, "reporting", "", ""},
+		{"public ignores both credentials", "public", both, http.StatusOK, "", "", ""},
+		{"missing route", "missing", nil, http.StatusNotFound, "", "", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			res, body, err := world.GetBody(t.Context(), world.PathServerURL("https", tt.path), tt.header)
+			require.NoError(t, err)
+			require.Equal(t, tt.status, res.StatusCode)
+			require.Empty(t, res.Header.Get(http.LocationKey))
+			require.Equal(t, tt.cacheControl, res.Header.Get(http.CacheControlKey))
+			if tt.status == http.StatusOK {
+				require.Equal(t, tt.body, body)
+			}
+			require.Equal(t, tt.challenge, res.Header.Get(http.WWWAuthenticateKey))
+		})
+	}
+
+	res, err := world.ResponseWithNoBody(t.Context(), world.PathServerURL("https", "private"), http.MethodPost, nil)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusMethodNotAllowed, res.StatusCode)
+	require.Equal(t, "GET, HEAD", res.Header.Get("Allow"))
+	require.Empty(t, res.Header.Get("X-Test-Middleware"))
+}
+
+func TestSessionRouteRequiresConfigurationAndAccess(t *testing.T) {
+	handler := http.HandlerFunc(func(res http.ResponseWriter, _ *http.Request) {
+		res.WriteHeader(http.StatusNoContent)
+	})
+
+	t.Run("sessions disabled", func(t *testing.T) {
+		cfg := test.NewSessionConfig(t, "ttlcache")
+		cfg.Store = nil
+		world := test.NewSessionWorld(t, cfg, test.WithWorldOpaqueTokens(t, nil))
+		require.Nil(t, world.Sessions)
+		world.HandleRoute("GET /public", handler)
+		world.HandleRoute("GET /account", handler, http.WithRouteAuth(auth.Session))
+
+		bearer := http.Header{http.AuthorizationKey: {"Bearer " + test.OpaqueToken("reports")}}
+		res, err := world.GetNoBody(t.Context(), world.PathServerURL("https", "public"), bearer)
+		require.NoError(t, err)
+		require.Equal(t, http.StatusNoContent, res.StatusCode)
+		res, err = world.GetNoBody(t.Context(), world.PathServerURL("https", "account"), bearer)
+		require.NoError(t, err)
+		require.Equal(t, http.StatusUnauthorized, res.StatusCode)
+		require.Empty(t, res.Header.Get(http.WWWAuthenticateKey))
+	})
+
+	t.Run("access disabled", func(t *testing.T) {
+		world := test.NewSessionWorld(t, test.NewSessionConfig(t, "ttlcache"), test.WithWorldAccessController(nil))
+		world.HandleRoute("GET /account", handler, http.WithRouteAuth(auth.Session))
+		cookie := world.Login()
+		res, err := world.GetNoBody(t.Context(), world.PathServerURL("https", "account"), cookie)
+		require.NoError(t, err)
+		require.Equal(t, http.StatusForbidden, res.StatusCode)
+	})
 }
 
 func newTokenRouteWorld(t *testing.T) (*test.World, *httptoken.Token) {

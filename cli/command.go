@@ -28,8 +28,5 @@ func (c *Command) provide() *flag.FlagSet {
 }
 
 func (c *Command) module() signal.Option {
-	return signal.Module(
-		signal.Constructor(provide),
-		signal.Constructor(c.provide),
-	)
+	return signal.Constructor(provide, c.provide)
 }

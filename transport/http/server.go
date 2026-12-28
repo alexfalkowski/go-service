@@ -24,6 +24,7 @@ import (
 	"github.com/alexfalkowski/go-service/v4/transport/http/internal/recovery"
 	"github.com/alexfalkowski/go-service/v4/transport/http/internal/timeout"
 	"github.com/alexfalkowski/go-service/v4/transport/http/limiter"
+	"github.com/alexfalkowski/go-service/v4/transport/http/session"
 	httptelemetry "github.com/alexfalkowski/go-service/v4/transport/http/telemetry"
 	"github.com/alexfalkowski/go-service/v4/transport/http/telemetry/logger"
 	"github.com/alexfalkowski/go-service/v4/transport/http/token"
@@ -39,8 +40,9 @@ import (
 // Optional fields:
 //   - `Logger`: enables server-side request logging middleware when non-nil.
 //   - `Limiter`: enables server-side rate limiting middleware when non-nil.
-//   - `Verifiers`: supplies verifiers for protected routes.
-//   - `Access`: authorizes verified identities. A nil controller denies token-protected requests.
+//   - `Verifiers`: supplies bearer verifiers for protected routes.
+//   - `Sessions`: verifies browser sessions.
+//   - `Access`: authorizes verified identities. A nil controller denies protected requests.
 //   - `Handlers`: allows callers to inject additional chained middleware (and is optional in DI).
 type ServerParams struct {
 	signal.In
@@ -54,7 +56,10 @@ type ServerParams struct {
 	// Verifiers maps authentication policies to their configured verifiers.
 	Verifiers token.VerifierMap
 
-	// Access authorizes verified identities. A nil controller denies token-protected requests.
+	// Sessions verifies browser sessions on routes that select [github.com/alexfalkowski/go-service/v4/transport/auth.Session].
+	Sessions *session.Manager
+
+	// Access authorizes verified identities. A nil controller denies protected requests.
 	Access access.Controller
 
 	// Mux is the HTTP request multiplexer that holds registered routes/handlers.
@@ -122,9 +127,9 @@ type ServerParams struct {
 //   - optional logging ([github.com/alexfalkowski/go-service/v4/transport/http/telemetry/logger]) when `params.Logger` is non-nil
 //   - panic recovery that converts a downstream panic into a safe `500 Internal Server Error` response when the
 //     response has not already been committed
-//   - token verification using the matched route's authentication kind in `params.Verifiers`
+//   - session or bearer verification using the matched route's authentication kind
 //   - optional rate limiting ([github.com/alexfalkowski/go-service/v4/transport/http/limiter]) when `params.Limiter` is non-nil
-//   - access control for every token-protected route, denying access when no policy is configured
+//   - access control for every protected route, denying access when no policy is configured
 //   - inbound request body size limiting ([github.com/alexfalkowski/go-service/v4/transport/http/body]);
 //     bidirectional streaming routes (see `params.RoutePolicy`) are never buffered by this middleware and
 //     cap each decoded request value independently at the content layer instead (see
@@ -133,12 +138,12 @@ type ServerParams struct {
 //   - gzip compression wrapping the final mux handler, including 404 and 405 fallbacks
 //     ([github.com/alexfalkowski/go-service/v4/net/http/compress.GzipHandler] with [http.NewMuxErrorHandler])
 //
-// When token verification or access control is enabled, mux misses skip both checks and
+// When authentication or access control is enabled, mux misses skip both checks and
 // user-provided handlers. Rate and body limits still apply before the mux renders a 404 or 405.
 //
 // Route policy from `params.RoutePolicy` controls middleware bypasses. Registered operation routes
-// (health/metrics/etc.) bypass logging, token verification, rate limiting, and access control.
-// Ordinary routes without an authentication requirement skip token verification and access control. Registered
+// (health/metrics/etc.) bypass logging, authentication, rate limiting, and access control.
+// Ordinary routes without an authentication requirement skip verification and access control. Registered
 // bidirectional streaming routes are never buffered by the inbound body middleware (see
 // [github.com/alexfalkowski/go-service/v4/transport/http/body.NewHandler]); they keep the
 // declared-Content-Length short-circuit but no cumulative mid-stream limit. Response-only streaming
@@ -172,24 +177,19 @@ func NewServer(params ServerParams) (*Server, error) {
 	}
 
 	neg.Use(&recovery.Handler{})
-
-	// Routes can be registered after server construction. A protected route must
-	// reject requests even when its verifier is missing.
-	middleware.UseRouteHandler(neg, token.NewHandler(params.RoutePolicy, params.Verifiers))
+	middleware.UseAuthHandler(neg, params.RoutePolicy, params.Verifiers, params.Sessions)
 
 	if params.Limiter != nil {
 		neg.Use(limiter.NewHandler(params.RoutePolicy, params.Limiter))
 	}
 
-	auth := params.Access != nil || params.Verifiers != nil
-	if auth {
-		middleware.UseRouteHandler(neg, token.NewAccessHandler(params.RoutePolicy, params.Access))
-	}
+	middleware.UseRouteHandler(neg, token.NewAccessHandler(params.RoutePolicy, params.Access))
+	guardRoutes := params.Access != nil || params.Verifiers != nil
 
 	neg.Use(body.NewHandler(params.RoutePolicy, params.Config.GetMaxReceiveSize().Bytes()))
 
 	for _, hd := range params.Handlers {
-		middleware.UseApplicationHandler(neg, params.RoutePolicy, auth, hd)
+		middleware.UseApplicationHandler(neg, params.RoutePolicy, guardRoutes, hd)
 	}
 
 	handler := http.NewMuxErrorHandler(params.Mux, params.Pool, status.HandleMuxError)

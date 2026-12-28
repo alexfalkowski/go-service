@@ -15,7 +15,5 @@ import "github.com/alexfalkowski/go-signal/v2"
 // callers using [NewName] (requires *[os.FS]) and [NewVersion] (uses runtime metadata). Consumers that
 // depend on [UserAgent] typically wire [Name] and [Version] elsewhere in their module graph.
 var Module = signal.Module(
-	signal.Constructor(NewID),
-	signal.Constructor(NewUserAgent),
-	signal.Constructor(NewUserID),
+	signal.Constructor(NewID, NewUserAgent, NewUserID),
 )

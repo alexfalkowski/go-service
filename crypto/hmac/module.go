@@ -11,6 +11,5 @@ import "github.com/alexfalkowski/go-signal/v2"
 // Disabled behavior: if HMAC configuration is disabled (nil *[Config]), NewSigner returns (nil, nil) so
 // downstream consumers can treat HMAC signing/verification as optional.
 var Module = signal.Module(
-	signal.Constructor(NewGenerator),
-	signal.Constructor(NewSigner),
+	signal.Constructor(NewGenerator, NewSigner),
 )

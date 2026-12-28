@@ -88,7 +88,7 @@ func NewAccessHandler(routePolicy *http.RoutePolicy, controller access.Controlle
 	return &AccessHandler{routePolicy: routePolicy, controller: controller}
 }
 
-// AccessHandler enforces access policy for token-authenticated requests.
+// AccessHandler enforces access policy for authenticated requests.
 type AccessHandler struct {
 	controller  access.Controller
 	routePolicy *http.RoutePolicy

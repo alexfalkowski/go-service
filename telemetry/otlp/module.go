@@ -9,6 +9,5 @@ import "github.com/alexfalkowski/go-signal/v2"
 // values to the shared "validations" group consumed by
 // [github.com/alexfalkowski/go-service/v4/config/validate.NewValidator].
 var Module = signal.Module(
-	signal.Constructor(newCadenceValidation),
-	signal.Constructor(newBatchConfigValidation),
+	signal.Constructor(newCadenceValidation, newBatchConfigValidation),
 )

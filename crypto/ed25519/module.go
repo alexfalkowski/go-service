@@ -12,7 +12,5 @@ import "github.com/alexfalkowski/go-signal/v2"
 // Disabled behavior: if Ed25519 configuration is disabled (nil *[Config]), NewSigner and NewVerifier
 // return (nil, nil) so downstream consumers can treat signing/verification as optional.
 var Module = signal.Module(
-	signal.Constructor(NewGenerator),
-	signal.Constructor(NewSigner),
-	signal.Constructor(NewVerifier),
+	signal.Constructor(NewGenerator, NewSigner, NewVerifier),
 )

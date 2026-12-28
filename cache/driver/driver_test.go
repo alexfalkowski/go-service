@@ -3,10 +3,18 @@ package driver_test
 import (
 	"testing"
 
+	"github.com/alexfalkowski/go-service/v4/cache"
 	"github.com/alexfalkowski/go-service/v4/cache/config"
 	"github.com/alexfalkowski/go-service/v4/cache/driver"
-	drivererrors "github.com/alexfalkowski/go-service/v4/cache/driver/errors"
+	"github.com/alexfalkowski/go-service/v4/cache/driver/errors"
+	"github.com/alexfalkowski/go-service/v4/cache/driver/internal/redis"
+	"github.com/alexfalkowski/go-service/v4/cache/driver/internal/ttlcache"
 	"github.com/stretchr/testify/require"
+)
+
+var (
+	_ cache.Pinger = (*redis.Driver)(nil)
+	_ cache.Pinger = (*ttlcache.Driver)(nil)
 )
 
 func TestNewDriverReturnsConfiguredDriverOrError(t *testing.T) {
@@ -17,8 +25,8 @@ func TestNewDriverReturnsConfiguredDriverOrError(t *testing.T) {
 		wantNil bool
 	}{
 		{name: "disabled", wantNil: true},
-		{name: "ttlcache", config: &config.Config{Kind: "ttlcache", MaxEntries: config.DefaultMaxEntries}},
-		{name: "unknown", config: &config.Config{Kind: "unknown"}, err: drivererrors.ErrNotFound, wantNil: true},
+		{name: "ttlcache", config: &config.Config{Kind: "ttlcache"}},
+		{name: "unknown", config: &config.Config{Kind: "unknown"}, err: errors.ErrNotFound, wantNil: true},
 	}
 
 	for _, tt := range tests {

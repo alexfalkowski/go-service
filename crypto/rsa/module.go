@@ -12,7 +12,5 @@ import "github.com/alexfalkowski/go-signal/v2"
 // Disabled behavior: if RSA configuration is disabled (nil *[Config]), NewEncryptor and NewDecryptor
 // return (nil, nil) so downstream consumers can treat RSA encryption/decryption as optional.
 var Module = signal.Module(
-	signal.Constructor(NewGenerator),
-	signal.Constructor(NewEncryptor),
-	signal.Constructor(NewDecryptor),
+	signal.Constructor(NewGenerator, NewEncryptor, NewDecryptor),
 )

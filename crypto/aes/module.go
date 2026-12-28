@@ -11,6 +11,5 @@ import "github.com/alexfalkowski/go-signal/v2"
 // Disabled behavior: if AES configuration is disabled (nil *[Config]), NewCipher returns (nil, nil) so
 // downstream consumers can treat AES as optional.
 var Module = signal.Module(
-	signal.Constructor(NewGenerator),
-	signal.Constructor(NewCipher),
+	signal.Constructor(NewGenerator, NewCipher),
 )

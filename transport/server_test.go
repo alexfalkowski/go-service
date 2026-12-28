@@ -1,12 +1,15 @@
 package transport_test
 
 import (
+	"net/http/httptest"
 	"testing"
 
+	"github.com/alexfalkowski/go-service/v4/cache"
 	"github.com/alexfalkowski/go-service/v4/env"
 	"github.com/alexfalkowski/go-service/v4/flag"
 	"github.com/alexfalkowski/go-service/v4/internal/test"
 	"github.com/alexfalkowski/go-service/v4/module"
+	"github.com/alexfalkowski/go-service/v4/net/http"
 	"github.com/alexfalkowski/go-service/v4/net/server"
 	"github.com/alexfalkowski/go-service/v4/os"
 	"github.com/alexfalkowski/go-service/v4/transport"
@@ -15,6 +18,8 @@ import (
 	transportgrpc "github.com/alexfalkowski/go-service/v4/transport/grpc"
 	grpctoken "github.com/alexfalkowski/go-service/v4/transport/grpc/token"
 	transporthttp "github.com/alexfalkowski/go-service/v4/transport/http"
+	"github.com/alexfalkowski/go-service/v4/transport/http/session"
+	"github.com/alexfalkowski/go-service/v4/transport/http/session/user"
 	httptoken "github.com/alexfalkowski/go-service/v4/transport/http/token"
 	"github.com/alexfalkowski/go-service/v4/transport/token/errors"
 	"github.com/alexfalkowski/go-signal/v2"
@@ -148,6 +153,61 @@ func TestServerUsesSeparateOpaqueRegistries(t *testing.T) {
 	subject, err = grpc.Verify(bearer, "/greet.v1.GreeterService/SayHello")
 	require.NoError(t, err)
 	require.Equal(t, "reporting", subject)
+}
+
+func TestServerVerifiesPasswordsWithoutSessionStore(t *testing.T) {
+	hash := test.PasswordHash(t, "password")
+
+	var verifier *user.Verifier
+	var manager *session.Manager
+	app, err := signal.NewApp(
+		module.Server,
+		serverConfig("session.config.yaml"),
+		signal.Decorate(func(cfg *session.Config) *session.Config {
+			cfg.Store = nil
+			cfg.Users = user.Users{{Name: "alice", PasswordHash: hash}}
+			return cfg
+		}),
+		signal.Register(func(v *user.Verifier, m *session.Manager) {
+			verifier, manager = v, m
+		}),
+	)
+	require.NoError(t, err)
+	require.NoError(t, app.Run(t.Context()))
+	require.Nil(t, manager)
+	subject, err := verifier.Verify("alice", "password")
+	require.NoError(t, err)
+	require.Equal(t, "user:alice", subject)
+}
+
+func TestServerKeepsSessionsWhenApplicationCacheIsFlushed(t *testing.T) {
+	var (
+		c       *cache.Cache
+		manager *session.Manager
+	)
+	app, err := signal.NewApp(
+		module.Server,
+		serverConfig("session.config.yaml"),
+		signal.Register(func(application *cache.Cache, sessions *session.Manager) {
+			c, manager = application, sessions
+		}),
+	)
+	require.NoError(t, err)
+	require.NoError(t, app.Run(t.Context()))
+	require.NotNil(t, c)
+	require.NotNil(t, manager)
+
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://example.com/login", http.NoBody)
+	res := httptest.NewRecorder()
+	proof, err := manager.CSRF(res, req)
+	require.NoError(t, err)
+	cookie := test.RequireSessionCookie(t, res)
+
+	require.NoError(t, c.Flush(t.Context()))
+	req.AddCookie(cookie)
+	current, err := manager.CSRF(httptest.NewRecorder(), req)
+	require.NoError(t, err)
+	require.Equal(t, proof, current)
 }
 
 func serverConfig(file string) signal.Option {

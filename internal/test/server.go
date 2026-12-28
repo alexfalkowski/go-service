@@ -19,6 +19,7 @@ import (
 	grpctoken "github.com/alexfalkowski/go-service/v4/transport/grpc/token"
 	"github.com/alexfalkowski/go-service/v4/transport/http"
 	httplimiter "github.com/alexfalkowski/go-service/v4/transport/http/limiter"
+	"github.com/alexfalkowski/go-service/v4/transport/http/session"
 	httptoken "github.com/alexfalkowski/go-service/v4/transport/http/token"
 	"github.com/alexfalkowski/go-service/v4/transport/token"
 	"github.com/alexfalkowski/go-signal/v2"
@@ -44,6 +45,8 @@ type Server struct {
 	RoutePolicy *http.RoutePolicy
 	// HTTPServer is populated when RegisterHTTP is true.
 	HTTPServer *http.Server
+	// Sessions manages browser sessions when configured.
+	Sessions *session.Manager
 	// GRPCServer is populated when RegisterGRPC is true.
 	GRPCServer *grpc.Server
 	// GRPCRegistrar registers gRPC services and records method policy.
@@ -92,6 +95,12 @@ func (s *Server) Register() error {
 	servers := []*server.Service{}
 
 	if s.RegisterHTTP {
+		sessions, err := NewSessionManagerParams(s.Lifecycle, s.TransportConfig.HTTP.Session, s.Logger)
+		if err != nil {
+			return err
+		}
+		s.Sessions = session.NewManager(sessions)
+
 		params := http.ServerParams{
 			Shutdowner: sh, Mux: s.Mux,
 			MVC:       s.MVC,
@@ -101,6 +110,7 @@ func (s *Server) Register() error {
 			Limiter:   s.HTTPLimiter,
 			Handlers:  s.HTTPHandlers,
 			Verifiers: s.httpVerifiers(),
+			Sessions:  s.Sessions,
 			Access:    s.Access, ID: s.Generator,
 			UserAgent: UserAgent, Version: Version,
 			RoutePolicy: s.RoutePolicy, RequestFilter: s.RequestFilter,
