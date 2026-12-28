@@ -239,30 +239,42 @@ func TestRouteLocalizesErrorViews(t *testing.T) {
 
 	t.Run("expired request deadline", func(t *testing.T) {
 		controllerErr := status.ServiceUnavailableError(context.DeadlineExceeded)
+		response := &mvc.Error[test.Page]{Code: http.StatusServiceUnavailable, Message: "request_timed_out"}
+		handle := func(ctx context.Context) (*mvc.View, *test.Page, error) {
+			require.ErrorIs(t, ctx.Err(), context.DeadlineExceeded)
+			return nil, nil, controllerErr
+		}
 		require.True(t, server.Get("/timeout", mvc.Action[test.Page]{
-			Handle: func(ctx context.Context) (*mvc.View, *test.Page, error) {
-				require.ErrorIs(t, ctx.Err(), context.DeadlineExceeded)
-				return nil, nil, controllerErr
-			},
+			Handle: handle,
 			OnFailure: func(_ context.Context, failure mvc.Failure[test.Page]) (*mvc.View, *mvc.Error[test.Page]) {
 				require.Same(t, controllerErr, failure.Err)
-				return view, &mvc.Error[test.Page]{Code: http.StatusServiceUnavailable, Message: "request_timed_out"}
+				return view, response
 			},
+		}))
+		require.True(t, server.Get("/fallback", mvc.Action[test.Page]{Handle: handle}))
+		require.True(t, server.Error(response.Code, func(ctx context.Context) (*mvc.View, *mvc.Error[test.Page]) {
+			require.ErrorIs(t, ctx.Err(), context.DeadlineExceeded)
+			return view, response
 		}))
 
 		ctx := meta.WithAttributes(t.Context(), meta.WithRequestID(meta.String("timeout-request")))
 		ctx, cancel := context.WithTimeout(ctx, 0)
 		defer cancel()
-		req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/timeout", http.NoBody)
-		req.Header.Set(http.AcceptLanguageKey, "de")
-		res := httptest.NewRecorder()
+		for _, path := range []string{"/timeout", "/fallback"} {
+			req := httptest.NewRequestWithContext(ctx, http.MethodGet, path, http.NoBody)
+			if path == "/fallback" {
+				req.Header.Set(http.AcceptKey, "text/html")
+			}
+			req.Header.Set(http.AcceptLanguageKey, "de")
+			res := httptest.NewRecorder()
 
-		server.NewHandler(mux).ServeHTTP(res, req)
+			server.NewHandler(mux).ServeHTTP(res, req)
 
-		require.Equal(t, http.StatusServiceUnavailable, res.Code)
-		require.Equal(t, "de", res.Header().Get(http.ContentLanguageKey))
-		test.RequireResponseBodyContains(t, res, "<h1>Meine Aufgabenliste</h1>")
-		test.RequireResponseBodyContains(t, res, `<p data-request-id="timeout-request">503 Zeitlimit für Anfrage erreicht</p>`)
+			require.Equal(t, http.StatusServiceUnavailable, res.Code)
+			require.Equal(t, "de", res.Header().Get(http.ContentLanguageKey))
+			test.RequireResponseBodyContains(t, res, "<h1>Meine Aufgabenliste</h1>")
+			test.RequireResponseBodyContains(t, res, `<p data-request-id="timeout-request">503 Zeitlimit für Anfrage erreicht</p>`)
+		}
 	})
 }
 

@@ -246,7 +246,7 @@ type TracerParams struct {
 // Shutdown errors are intentionally ignored to avoid blocking other stop hooks.
 func Register(params TracerParams) error {
 	if !params.Config.IsEnabled() {
-		setProvider(noopProvider, false)
+		SetProvider(noopProvider)
 		return nil
 	}
 
@@ -284,7 +284,7 @@ func Register(params TracerParams) error {
 		}
 
 		provider := NewProvider(params.Limit, providerOpts...)
-		setProvider(provider, true)
+		SetProvider(provider)
 
 		params.Lifecycle.Append(signal.Hook{
 			OnStart: func(ctx context.Context) error {
@@ -294,7 +294,7 @@ func Register(params TracerParams) error {
 				// Do not return error as this will stop all others.
 				_ = provider.Shutdown(ctx)
 				_ = exporter.Shutdown(ctx)
-				setProvider(noopProvider, false)
+				SetProvider(noopProvider)
 
 				return nil
 			},

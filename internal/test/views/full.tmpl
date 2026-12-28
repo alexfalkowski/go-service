@@ -3,6 +3,9 @@
 
 <head>
     <title>Test</title>
+    {{- with .CSRFToken }}
+    <meta name="csrf-token" content="{{ . }}">
+    {{- end }}
 </head>
 
 <body>

@@ -12,12 +12,8 @@ func GetProvider() Provider {
 
 // SetProvider installs the global OpenTelemetry tracer provider.
 func SetProvider(provider Provider) {
-	setProvider(provider, isEnabledProvider(provider))
-}
-
-func setProvider(provider Provider, isEnabled bool) {
 	otel.SetTracerProvider(provider)
-	enabled.Store(isEnabled)
+	enabled.Store(isEnabledProvider(provider))
 }
 
 func isEnabledProvider(provider Provider) bool {

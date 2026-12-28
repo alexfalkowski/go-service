@@ -43,7 +43,7 @@ type Asset struct {
 // that require no escaping. The constructor returns an error on duplicate names, invalid paths,
 // unreadable sources, or errors assembling manifests or bundling JavaScript.
 func NewAssets(fsys io.FS, prefix string, declarations []Asset, opts ...StaticOption) (*Assets, error) {
-	if !strings.HasPrefix(prefix, "/") || path.Clean(prefix) != prefix || !isLiteralAssetPath(prefix) {
+	if !url.IsLocalPath(prefix) {
 		return nil, fmt.Errorf("mvc: invalid asset prefix %q", prefix)
 	}
 
@@ -121,12 +121,12 @@ func (s *Server) registerAssets(assets *Assets) {
 			invalidVersion := hasVersion && !matchesFingerprint
 
 			if err != nil || invalidVersion {
-				res.Header().Set("Cache-Control", "no-store")
+				res.Header().Set(http.CacheControlKey, http.CacheControlNoStore)
 				res.WriteHeader(http.StatusNotFound)
 				return
 			}
 
-			static.Write(res, asset.Route, bytes.NewReader(asset.Content), int64(len(asset.Content)), assets.options.cacheControl)
+			static.Write(res, asset.Route, bytes.NewReader(asset.Content), int64(len(asset.Content)))
 		}
 
 		s.registerStatic(asset.Route, handler, assets.options)

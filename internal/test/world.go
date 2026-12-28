@@ -84,13 +84,7 @@ func NewWorld(tb testing.TB, opts ...WorldOption) *World {
 	httpServerLimiter, err := NewHTTPServerLimiter(lc, LimiterKeyMap, os.serverLimiter)
 	require.NoError(tb, err)
 
-	mvcServer := mvc.NewServer(mvc.ServerParams{
-		Router:      router,
-		FunctionMap: mvc.NewFunctionMap(mvc.FunctionMapParams{Logger: logger.Logger}),
-		FileSystem:  FileSystem,
-		Pool:        Pool,
-		Layout:      Layout,
-	})
+	mvcServer := newMVCServer(router, FileSystem, logger)
 	restServer := rest.NewServer(router, UnaryContent, StreamContent, stream.Options{})
 	rpcServer := rpc.NewServer(router, UnaryContent, StreamContent, stream.Options{})
 

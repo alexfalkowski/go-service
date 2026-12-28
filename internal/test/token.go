@@ -30,9 +30,7 @@ func WithWorldOpaqueTokens(tb testing.TB, generator token.Generator) WorldOption
 	tb.Helper()
 
 	cfg := NewOpaqueConfig(tb)
-	policy := WithWorldAccessPolicy(tb, `p, reporting, http:GET /reports, invoke
-p, reporting, grpc:/greet.v1.GreeterService/SayHello, invoke
-p, reporting, grpc:/greet.v1.GreeterService/SayStreamHello, invoke`)
+	policy := WithWorldAccessPolicy(tb, "opaque-tokens.csv")
 
 	return worldOptionFunc(func(o *options) {
 		c := cfg.Transport.HTTP.Token
@@ -46,14 +44,13 @@ p, reporting, grpc:/greet.v1.GreeterService/SayStreamHello, invoke`)
 	})
 }
 
-// WithWorldAccessPolicy uses the shared RBAC model with the supplied Casbin policy.
-func WithWorldAccessPolicy(tb testing.TB, policy string) WorldOption {
+// WithWorldAccessPolicy loads a policy from test/configs/access using the shared RBAC model.
+func WithWorldAccessPolicy(tb testing.TB, name string) WorldOption {
 	tb.Helper()
 
-	controller, err := access.NewController(&access.Config{
-		Model:  FilePath("configs/rbac.conf"),
-		Policy: policy,
-	}, FS)
+	cfg := NewAccessConfig()
+	cfg.Policy = FilePath("configs/access/" + name)
+	controller, err := access.NewController(cfg, FS)
 	require.NoError(tb, err)
 	return WithWorldAccessController(controller)
 }

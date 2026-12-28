@@ -17,6 +17,13 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// NewHTTPRouter returns a router with its mux and route policy for handler tests.
+func NewHTTPRouter() (*http.Router, *http.ServeMux, *http.RoutePolicy) {
+	mux := http.NewServeMux()
+	policy := http.NewRoutePolicy()
+	return http.NewRouter(mux, policy), mux, policy
+}
+
 // MessageMediaType describes an HTTP content type and its corresponding encoder kind.
 type MessageMediaType struct {
 	Name        string

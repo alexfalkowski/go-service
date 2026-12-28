@@ -77,7 +77,7 @@ func (h *Handler) ServeHTTP(res http.ResponseWriter, req *http.Request, next htt
 	}
 
 	ctx := req.Context()
-	if httpmeta.IsRouteMiss(ctx) {
+	if h.routePolicy.IsRouteMiss(req) {
 		// A decoded path can equal a registered pattern. The colon makes this
 		// prefix invalid as an HTTP method, keeping miss keys separate.
 		ctx = meta.WithAttributes(ctx, meta.WithServiceMethod(meta.Ignored("miss: "+req.URL.Path)))

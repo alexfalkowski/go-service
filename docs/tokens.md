@@ -234,6 +234,8 @@ Configuring accounts alone leaves route access unchanged. To keep a user signed 
 
 Use `module.Server` with HTTPS. Your service supplies the login page, login and logout actions, and [Casbin grants](#access-control-casbin). The HTTP transport supplies a shared `*session.Manager` from `transport/http/session` and checks routes marked `auth.Session`. It registers no login URLs or redirects.
 
+If you call `sessions.Verify(req)` directly, it now returns the subject, CSRF proof and error. Use `subject, _, err := sessions.Verify(req)` when you only need the subject. The transport already verifies `auth.Session` routes, so their actions can skip this call.
+
 For one process, add a bounded store to your [local accounts](#local-mvc-accounts). Both timeouts must be positive. Each valid request to a session route renews the idle timeout up to the fixed lifetime.
 
 ```yaml
@@ -250,7 +252,7 @@ transport:
         max_entries: 1024
 ```
 
-Before login, a [pre-session](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html#possible-csrf-vulnerabilities-in-login-forms) holds the login form's CSRF token. It grants no access to protected routes. A successful login destroys the pre-session and creates an authenticated session.
+Before login, a [pre-session](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html#possible-csrf-vulnerabilities-in-login-forms) holds the login form's CSRF token. It grants no access to protected routes. A successful login replaces the pre-session with an authenticated session. Only one concurrent login can do this. Login rotates the proof and the host-only `__Host-session` cookie (`Path=/`, `Secure`, `HttpOnly`, `SameSite=Lax`).
 
 The in-memory store loses its sessions on restart. Its default limit of 1024 entries covers both kinds of session. At capacity, a new pre-session replaces the least recently used pre-session. If every slot holds an authenticated session, requests for a new pre-session return 503 until a slot opens. Existing sessions can still retrieve their proofs.
 
@@ -265,35 +267,101 @@ store:
 
 ### Sign in and protect a page
 
-The HTTP module includes `session.Module`, which builds the account verifier, a dedicated session driver and the shared manager. Inject `*session.Manager` in your registration function. A nil manager means the store or HTTP is disabled. Skip login registration in that case. Keep the protection on private routes even when the manager is nil.
+Use these three snippets in the same route registration function. Inject `server *mvc.Server` and `sessions *session.Manager`. Your site supplies the actions and templates.
 
-1. In a public GET action, call `proof, err := sessions.CSRF(res, req)`. This starts a pre-session when needed. Return the proof in the page or response body with `Cache-Control: no-store`. In MVC actions, get `res` and `req` from `meta.Response(ctx)` and `meta.Request(ctx)` in `net/http/meta`.
-2. Have browser code send the cross-site request forgery (CSRF) proof in the `X-CSRF-Token` header on login, logout and every unsafe session request, including PUT requests for partial views. A plain HTML form cannot set this header. Use a same-origin request such as `fetch`. Keep passwords, cookies and proofs out of URLs, logs and traces.
-3. In your public POST login action, read the credentials from the body and call `proof, err := sessions.Login(res, req, name, password)`. On success, return the new proof to the browser. Login checks bcrypt, invalidates the previous ID and rotates both the proof and the host-only `__Host-session` cookie. The cookie uses `Path=/`, `Secure`, `HttpOnly` and `SameSite=Lax`.
-4. Register the protected handlers and grant the verified subject access. For example, use the following routes and grants for Alice's logs page.
-5. In a POST logout action, call `err := sessions.Logout(res, req)`. The manager checks the proof, deletes the server record and clears the cookie. Check the error before reporting success. The action can use a public route so a missing Casbin grant cannot prevent sign-out.
+#### Protect the logs page
 
 ```go
-server.Get("/logs", page, mvc.WithRouteAuth(auth.Session))
-server.Put("/logs", results, mvc.WithRouteAuth(auth.Session))
+private := mvc.WithRouteAuth(auth.Session)
+viewer := []mvc.RouteOption{private, mvc.WithSessionRedirect("/login")}
+server.Get("/logs", page, viewer...)
 ```
+
+Once you register the login page, anonymous visitors get a 303 to `/login`. Pass `private` alone for a plain 401. A signed-in user without a [grant](#grant-access-to-logs) gets 403.
+
+#### Add login and logout
+
+```go
+if sessions != nil {
+    public := mvc.WithRouteAuth(auth.None)
+    noStore := mvc.WithRouteCacheControl("no-store")
+
+    server.Get("/login", form, public, noStore)
+    server.Post("/login", login, public, noStore, mvc.WithRouteRedirect("/logs"))
+    server.Post("/logout", logout, private, mvc.WithRouteRedirect("/login"))
+}
+```
+
+MVC sends a 303 to the fixed destination only after the action succeeds. Keep [login assets](transport.md#http-mvc-assets) public with `mvc.WithStaticAuth(auth.None)`.
+
+If HTTP, local accounts or the store is disabled, `sessions` is nil. The site skips login and logout, and `/logs` stays protected with a 401. An empty `users: []` enables the form but rejects every login.
+
+#### Protect HTMX fragments
+
+```go
+server.Put("/logs", results, viewer...)
+server.Get("/logs/activity", activity, viewer...)
+```
+
+Reuse `viewer` across the page and its fragments. If several packages register these routes, move the slice into a site-owned `policy.Viewer()` function. Each route still needs its own grant.
+
+If a session expires during a refresh, HTMX gets an empty 204 with [`HX-Redirect: /login`](transport.md#sign-in-redirects). The whole window navigates to login.
+
+### Implement the site actions
+
+Use `res := meta.Response(ctx)` and `req := meta.Request(ctx)` from `net/http/meta`. Return errors to MVC for [failure handling](transport.md#http-mvc-errors).
+
+| Action | Manager call | What to do on success |
+| --- | --- | --- |
+| `form` | `proof, err := sessions.CSRF(res, req)` | Render the proof in the login form. |
+| `login` | `_, err := sessions.Login(res, req, name, password)` | Return `nil, nil, nil` so MVC redirects to `/logs`. |
+| `logout` | `err := sessions.Logout(res, req)` | Return `nil, nil, err`. MVC redirects to `/login` after logout. |
+
+After login, put the following in the shared layout’s `<head>`. MVC reuses the verified session proof without a second store lookup. Keep the [session default](transport.md#http-route-cache-control) of `no-store` on pages that need it. On public routes or responses without `no-store`, `.CSRFToken` is empty.
+
+```html
+{{with .CSRFToken}}<meta name="csrf-token" content="{{.}}">{{end}}
+```
+
+Send the current proof in `X-CSRF-Token` on login, logout and [HTMX writes](transport.md#htmx-writes). A plain HTML form cannot set this header. With same-origin `fetch`, navigate the window after a successful redirect. Keep passwords, cookies and proofs out of URLs, logs and traces.
+
+A missing or invalid proof on a live session returns 403 without renewing it. Reload the form if the pre-session expired.
+
+For URL-encoded forms, check `req.ParseForm()` and read credentials from `req.PostForm`. In `OnFailure`, use `errors.Is(failure.Err, user.ErrInvalidCredentials)` to show the same message for a wrong password or an unknown account.
+
+### Grant access to logs
+
+Give the viewer role a separate [Casbin grant](#access-control-casbin) for each page and fragment. Grant logout directly so Alice can still sign out if she loses the role.
 
 ```csv
-p, user:alice, http:GET /logs, invoke
-p, user:alice, http:PUT /logs, invoke
+p, role:viewer, http:GET /logs, invoke
+p, role:viewer, http:PUT /logs, invoke
+p, role:viewer, http:GET /logs/activity, invoke
+g, user:alice, role:viewer
+p, user:alice, http:POST /logout, invoke
 ```
 
-The HTTP middleware sets `Cache-Control: no-store` on `auth.Session` routes by default. Keep this policy for personalized pages and responses containing session data.
+### Limit login attempts
 
-If the pre-session expires or is evicted before login, the login action returns 401 even with valid credentials. Repeat the public GET request to obtain a fresh cookie and proof before resubmitting. When two logins use the same session, only one can rotate it.
+Set a default limiter `kind` even when you configure [per-path quotas](limiter.md#per-path-quotas). This example allows five login attempts per IP per minute before password verification. Other routes allow 100 requests per second per verified user, with one shared bucket for anonymous requests. Use `ip` only behind trusted proxies that control forwarded address headers.
 
-With a `user-id` limiter, public proof, login and logout actions share the anonymous quota. Use [per-path quotas](limiter.md#per-path-quotas) to give them separate limits.
-
-Check every manager error before writing a response. Return it from an MVC controller or pass it to `status.WriteError(req.Context(), res, err)` from `net/http/status`. A missing, forged or expired cookie on a session route returns 401. A missing or invalid proof on a live session returns 403 without extending it. Redis errors return 503. The server never switches to local sessions during an outage.
-
-With both credentials present, the route selects one. A valid bearer cannot replace a missing session. A cookie alone on a bearer route returns 401 with `WWW-Authenticate: Bearer`. Malformed authorization headers still return 400. The limiter, Casbin and your handler all see the same verified `meta.UserID(ctx)` from the top-level `meta` package. A missing policy or grant returns 403 before your handler runs.
+```yaml
+transport:
+  http:
+    limiter:
+      kind: user-id
+      tokens: 100
+      interval: 1s
+      paths:
+        "POST /login":
+          kind: ip
+          tokens: 5
+          interval: 1m
+```
 
 ### Restarts and revocation
+
+A Redis outage returns 503. The server never switches to local sessions during an outage.
 
 Every pod checks the account against the password hash it loaded at startup. Changing the hash or removing the account invalidates old sessions on each updated pod. Finish rolling out the change to revoke access everywhere. An unchanged account stays signed in across application restarts while Redis retains its data. Logout applies across pods even when another request renews the session concurrently. [Asynchronous Redis replication](https://redis.io/docs/latest/operate/oss_and_stack/management/replication/) can lose an acknowledged logout during failover.
 

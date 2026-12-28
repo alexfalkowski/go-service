@@ -112,7 +112,7 @@ func TestServerLimiterSeparatesRouteMisses(t *testing.T) {
 			cfg.Paths = map[string]limiter.PathConfig{"/api/reports": {Tokens: new(uint64(2))}}
 			world := test.NewWorld(t, test.WithWorldHTTP(), test.WithWorldServerLimiter(cfg),
 				test.WithWorldToken(auth.JWT, nil, test.NewVerifier("test")),
-				test.WithWorldAccessPolicy(t, "p, test, http:/api/reports, invoke\np, test, http:/api/users, invoke"))
+				test.WithWorldAccessPolicy(t, "http-api.csv"))
 			for _, path := range []string{"/api/reports", "/api/users"} {
 				world.HandleRoute(path, http.HandlerFunc(func(res http.ResponseWriter, _ *http.Request) {
 					res.WriteHeader(http.StatusNoContent)
@@ -319,7 +319,7 @@ func TestServerLimiterUsesVerifiedUserID(t *testing.T) {
 		test.WithWorldTelemetry("otlp"),
 		test.WithWorldServerLimiter(test.NewLimiterConfig("user-id", "1s", 0)),
 		test.WithWorldToken(auth.JWT, &test.SequenceGenerator{}, test.AcceptingVerifier{}),
-		test.WithWorldAccessPolicy(t, "p, test, http:GET /hello, invoke"),
+		test.WithWorldAccessPolicy(t, "http-get-hello.csv"),
 		test.WithWorldHTTP(),
 	)
 	world.HandleHello(http.WithRouteAuth(auth.JWT))
@@ -383,7 +383,7 @@ func TestServerLimiterSharesQuotaBetweenSessionAndJWT(t *testing.T) {
 	world := test.NewSessionWorld(t, test.NewSessionConfig(t, "ttlcache"),
 		test.WithWorldServerLimiter(test.NewLimiterConfig("user-id", "1m", 2)),
 		test.WithWorldToken(auth.JWT, nil, jwt),
-		test.WithWorldAccessPolicy(t, "p, user:alice, http:GET /me, invoke\np, user:alice, http:GET /hello, invoke"))
+		test.WithWorldAccessPolicy(t, "session-me-and-hello.csv"))
 	world.HandleHello(http.WithRouteAuth(auth.JWT))
 
 	// The proof and login requests exhaust the anonymous quota.

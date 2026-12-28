@@ -1,0 +1,2 @@
+p, user:alice, http:GET /account, invoke
+p, user:alice, http:GET /events, invoke

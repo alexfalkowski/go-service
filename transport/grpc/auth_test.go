@@ -12,7 +12,6 @@ import (
 	"github.com/alexfalkowski/go-service/v4/net/grpc/meta"
 	"github.com/alexfalkowski/go-service/v4/net/grpc/status"
 	"github.com/alexfalkowski/go-service/v4/strings"
-	"github.com/alexfalkowski/go-service/v4/transport/access"
 	"github.com/alexfalkowski/go-service/v4/transport/auth"
 	grpctoken "github.com/alexfalkowski/go-service/v4/transport/grpc/token"
 	"github.com/stretchr/testify/require"
@@ -144,7 +143,7 @@ func TestUnaryHandlerAcceptsLowercaseBearerScheme(t *testing.T) {
 	world := test.NewWorld(t,
 		test.WithWorldTelemetry("otlp"),
 		test.WithWorldToken(auth.JWT, nil, test.NewVerifier("test")),
-		test.WithWorldAccessPolicy(t, "p, test, grpc:/greet.v1.GreeterService/SayHello, invoke"),
+		test.WithWorldAccessPolicy(t, "grpc-unary.csv"),
 		test.WithWorldGRPC(),
 	)
 	world.GRPCMethodPolicy.SetServiceAuth(&v1.GreeterService_ServiceDesc, auth.JWT)
@@ -175,7 +174,7 @@ func TestUnaryHandlerAcceptsValidAuthentication(t *testing.T) {
 			world := test.NewWorld(t,
 				test.WithWorldTelemetry("otlp"),
 				test.WithWorldToken(kind, tkn, tkn),
-				test.WithWorldAccessPolicy(t, "p, test, grpc:/greet.v1.GreeterService/SayHello, invoke"),
+				test.WithWorldAccessPolicy(t, "grpc-unary.csv"),
 				test.WithWorldGRPC(),
 			)
 			world.GRPCMethodPolicy.SetServiceAuth(&v1.GreeterService_ServiceDesc, kind)
@@ -232,10 +231,8 @@ func TestOpaqueTokenAuthentication(t *testing.T) {
 		cfg := test.NewInsecureTransportConfig()
 		cfg.GRPC.Token = test.NewToken()
 		cfg.GRPC.Token.Opaque = test.NewOpaqueConfig(t).Transport.GRPC.Token.Opaque
-		const grants = `p, reporting, grpc:/greet.v1.GreeterService/SayHello, invoke
-p, reporting, grpc:/greet.v1.GreeterService/SayStreamHello, invoke`
 		world := test.NewWorld(t, test.WithWorldGRPC(), test.WithWorldTransportConfig(cfg),
-			test.WithWorldAccessPolicy(t, grants))
+			test.WithWorldAccessPolicy(t, "grpc-reporting.csv"))
 
 		policy := world.GRPCMethodPolicy
 		policy.Operation(v1.GreeterService_SayHello_FullMethodName)
@@ -246,9 +243,8 @@ p, reporting, grpc:/greet.v1.GreeterService/SayStreamHello, invoke`
 }
 
 func TestMethodTokenKinds(t *testing.T) {
-	const grants = `p, test, grpc:/greet.v1.GreeterService/SayHello, invoke
-p, test, grpc:/greet.v1.GreeterService/SayStreamHello, invoke`
-	const httpOnly = "p, test, http:GET /reports, invoke"
+	const grants = "grpc-greeter.csv"
+	const httpOnly = "http-reports.csv"
 
 	for _, tt := range []struct {
 		name       string
@@ -330,7 +326,7 @@ func TestMethodOverridesPublicService(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			world := test.NewWorld(t, test.WithWorldGRPC(), test.WithWorldTransportConfig(test.NewOpaqueConfig(t).Transport),
-				test.WithWorldAccessPolicy(t, "p, reporting, grpc:/greet.v1.GreeterService/SayHello, invoke"))
+				test.WithWorldAccessPolicy(t, "grpc-reporting-unary.csv"))
 			policy := world.GRPCMethodPolicy
 			if tt.first {
 				policy.SetAuth(v1.GreeterService_SayHello_FullMethodName, auth.Opaque)
@@ -384,16 +380,10 @@ func TestConfiguredVerifierLeavesUnmarkedMethodsPublic(t *testing.T) {
 }
 
 func TestUnaryHandlerRejectsDeniedAccess(t *testing.T) {
-	controller, err := access.NewController(&access.Config{
-		Model:  test.FilePath("configs/rbac.conf"),
-		Policy: "p, " + test.UserID.String() + ", grpc:/greet.v1.GreeterService/Other, invoke",
-	}, test.FS)
-	require.NoError(t, err)
-
 	world := test.NewWorld(t,
 		test.WithWorldTelemetry("otlp"),
 		test.WithWorldToken(auth.JWT, test.NewGenerator("test", nil), test.NewVerifier("test")),
-		test.WithWorldAccessController(controller),
+		test.WithWorldAccessPolicy(t, "grpc-other.csv"),
 		test.WithWorldGRPC(),
 	)
 	world.GRPCMethodPolicy.SetServiceAuth(&v1.GreeterService_ServiceDesc, auth.JWT)
@@ -407,7 +397,7 @@ func TestUnaryHandlerRejectsDeniedAccess(t *testing.T) {
 	client := v1.NewGreeterServiceClient(conn)
 	req := &v1.SayHelloRequest{Name: "test"}
 
-	_, err = client.SayHello(t.Context(), req)
+	_, err := client.SayHello(t.Context(), req)
 	require.Equal(t, codes.PermissionDenied, status.Code(err))
 }
 
@@ -436,7 +426,7 @@ func TestStreamHandlerAcceptsValidAuthentication(t *testing.T) {
 	world := test.NewWorld(t,
 		test.WithWorldTelemetry("otlp"),
 		test.WithWorldToken(auth.JWT, test.NewGenerator("test", nil), test.NewVerifier("test")),
-		test.WithWorldAccessPolicy(t, "p, test, grpc:/greet.v1.GreeterService/SayStreamHello, invoke"), test.WithWorldGRPC(),
+		test.WithWorldAccessPolicy(t, "grpc-stream.csv"), test.WithWorldGRPC(),
 	)
 	world.GRPCMethodPolicy.SetServiceAuth(&v1.GreeterService_ServiceDesc, auth.JWT)
 	world.Start()

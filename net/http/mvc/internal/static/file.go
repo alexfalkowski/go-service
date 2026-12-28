@@ -14,36 +14,33 @@ import (
 )
 
 // File returns a handler for one file in fsys.
-func File(fsys io.FS, name, cacheControl string) http.HandlerFunc {
+func File(fsys io.FS, name string) http.HandlerFunc {
 	return func(res http.ResponseWriter, req *http.Request) {
-		serveFile(req.Context(), res, fsys, name, cacheControl)
+		serveFile(req.Context(), res, fsys, name)
 	}
 }
 
 // PathValue returns a handler that serves a file beneath prefix.
 // An invalid value for the named request path value produces HTTP 400.
-func PathValue(fsys io.FS, value, prefix, cacheControl string) http.HandlerFunc {
+func PathValue(fsys io.FS, value, prefix string) http.HandlerFunc {
 	return func(res http.ResponseWriter, req *http.Request) {
 		name := req.PathValue(value)
 		cleaned := path.Clean(name)
 		if cleaned == "." || cleaned != name || !io.ValidPath(cleaned) || strings.Contains(cleaned, `\`) {
 			err := status.BadRequestError(io.ErrInvalid)
 			status.RecordError(req.Context(), err)
-			res.WriteHeader(statusCode(err))
+			writeError(res, statusCode(err))
 			return
 		}
 
-		serveFile(req.Context(), res, fsys, path.Join(prefix, cleaned), cacheControl)
+		serveFile(req.Context(), res, fsys, path.Join(prefix, cleaned))
 	}
 }
 
 // Write sends a static asset with HTTP 200 and uses the file extension for the content type.
-// Write sets Content-Length for a nonnegative size and Cache-Control for a non-empty cacheControl.
-func Write(res http.ResponseWriter, name string, reader io.Reader, size int64, cacheControl string) {
+// Write sets Content-Length for a nonnegative size.
+func Write(res http.ResponseWriter, name string, reader io.Reader, size int64) {
 	header := res.Header()
-	if !strings.IsEmpty(cacheControl) {
-		header.Set("Cache-Control", cacheControl)
-	}
 	if size >= 0 {
 		header.Set(http.ContentLengthKey, strconv.FormatInt(size, 10))
 	}
@@ -56,11 +53,11 @@ func Write(res http.ResponseWriter, name string, reader io.Reader, size int64, c
 	_, _ = io.Copy(res, reader)
 }
 
-func serveFile(ctx context.Context, res http.ResponseWriter, fsys io.FS, name, cacheControl string) {
+func serveFile(ctx context.Context, res http.ResponseWriter, fsys io.FS, name string) {
 	f, err := fsys.Open(name)
 	if err != nil {
 		status.RecordError(ctx, err)
-		res.WriteHeader(statusCode(err))
+		writeError(res, statusCode(err))
 		return
 	}
 	defer f.Close()
@@ -68,15 +65,20 @@ func serveFile(ctx context.Context, res http.ResponseWriter, fsys io.FS, name, c
 	info, err := f.Stat()
 	if err != nil {
 		status.RecordError(ctx, err)
-		res.WriteHeader(statusCode(err))
+		writeError(res, statusCode(err))
 		return
 	}
 	if info.IsDir() {
-		res.WriteHeader(http.StatusNotFound)
+		writeError(res, http.StatusNotFound)
 		return
 	}
 
-	Write(res, name, f, info.Size(), cacheControl)
+	Write(res, name, f, info.Size())
+}
+
+func writeError(res http.ResponseWriter, code int) {
+	res.Header().Set(http.CacheControlKey, http.CacheControlNoStore)
+	res.WriteHeader(code)
 }
 
 func statusCode(err error) int {

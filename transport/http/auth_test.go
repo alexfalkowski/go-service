@@ -28,7 +28,7 @@ func TestUnaryHandlerAuthenticatesSupportedToken(t *testing.T) {
 			tkn := httptoken.NewToken(cfg, kind, test.FS, uuid.NewGenerator(), test.Name)
 
 			world := test.NewStartedWorld(t, test.WithWorldTelemetry("otlp"), test.WithWorldHTTP(),
-				test.WithWorldToken(kind, tkn, tkn), test.WithWorldAccessPolicy(t, "p, test, http:POST /hello, invoke"))
+				test.WithWorldToken(kind, tkn, tkn), test.WithWorldAccessPolicy(t, "http-post-hello.csv"))
 
 			world.RPCServer.Route("/hello", test.SuccessSayHello, http.WithRouteAuth(kind))
 
@@ -273,9 +273,7 @@ func TestRouteAuthRejectsMiddlewareRewrites(t *testing.T) {
 		}
 	})
 	world := test.NewWorld(t, test.WithWorldHTTP(test.RequestMiddleware(clearPattern), rewrite), test.WithWorldTransportConfig(cfg),
-		test.WithWorldAccessPolicy(t, `p, reporting, http:GET /reports/{id}, invoke
-p, reporting, http:CONNECT /reports/{id}, invoke
-p, reporting, http:GET /signed/{id}, invoke`))
+		test.WithWorldAccessPolicy(t, "http-rewrites.csv"))
 	handler := http.HandlerFunc(func(res http.ResponseWriter, _ *http.Request) {
 		res.Header().Set("X-Dispatched", "true")
 	})
@@ -323,25 +321,30 @@ func TestMiddlewareRewritesWithoutConfiguredVerifiers(t *testing.T) {
 		req.URL.Path = "/hello"
 	})
 	for _, tt := range []struct {
-		name   string
-		kind   auth.Kind
-		status int
+		name             string
+		kind             auth.Kind
+		status           int
+		destinationCache string
 	}{
-		{"no authentication", auth.None, http.StatusNoContent},
-		{"explicit token route", auth.Opaque, http.StatusForbidden},
-		{"explicit session route", auth.Session, http.StatusForbidden},
+		{"no authentication", auth.None, http.StatusNoContent, ""},
+		{"destination cache policy", auth.None, http.StatusNoContent, "private, no-cache"},
+		{"explicit token route", auth.Opaque, http.StatusForbidden, ""},
+		{"explicit session route", auth.Session, http.StatusForbidden, ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			world := test.NewWorld(t, test.WithWorldHTTP(rewrite))
-			world.RestServer.Get("/public", test.RestContent, http.WithRouteAuth(auth.None))
+			world.RestServer.Get("/public", test.RestContent, http.WithRouteAuth(auth.None), http.WithRouteCacheControl("public, max-age=300"))
 			world.HandleRoute("GET /hello", http.HandlerFunc(func(res http.ResponseWriter, _ *http.Request) {
 				res.WriteHeader(http.StatusNoContent)
-			}), http.WithRouteAuth(tt.kind))
+			}), http.WithRouteAuth(tt.kind), http.WithRouteCacheControl(tt.destinationCache))
 			world.Start()
 
 			res, err := world.GetNoBody(t.Context(), world.PathServerURL("http", "public"), nil)
 			require.NoError(t, err)
 			require.Equal(t, tt.status, res.StatusCode)
+			if tt.kind == auth.None {
+				require.Equal(t, tt.destinationCache, res.Header.Get(http.CacheControlKey))
+			}
 
 			if tt.kind == auth.Session {
 				res, err = world.GetNoBody(t.Context(), world.PathServerURL("http", "missing"), nil)
@@ -370,8 +373,9 @@ func TestRouteTokenRequiresConfiguration(t *testing.T) {
 			transport := test.NewInsecureTransportConfig()
 			transport.HTTP.Token = tt.config
 			world := test.NewWorld(t, test.WithWorldHTTP(&test.HeaderHandler{}), test.WithWorldTransportConfig(transport))
-			world.RestServer.Get("/reports", test.RestContent, http.WithRouteAuth(tt.kind))
-			world.MVCServer.StaticFile("/robots.txt", "static/robots.txt", mvc.WithStaticAuth(tt.kind))
+			const cacheControl = "private, no-store"
+			world.RestServer.Get("/reports", test.RestContent, http.WithRouteAuth(tt.kind), http.WithRouteCacheControl(cacheControl))
+			world.MVCServer.StaticFile("/robots.txt", "static/robots.txt", mvc.WithStaticAuth(tt.kind), mvc.WithStaticCacheControl(cacheControl))
 			world.Start()
 
 			header := http.Header{http.AuthorizationKey: {"Bearer " + test.OpaqueToken("reports")}}
@@ -379,6 +383,7 @@ func TestRouteTokenRequiresConfiguration(t *testing.T) {
 				res, _, err := world.GetBody(t.Context(), world.PathServerURL("http", path), header)
 				require.NoError(t, err)
 				require.Equal(t, tt.status, res.StatusCode, path)
+				require.Equal(t, cacheControl, res.Header.Get(http.CacheControlKey), path)
 				require.Empty(t, res.Header.Get("X-Test-Middleware"), path)
 			}
 
@@ -404,7 +409,7 @@ func TestSignedRouteTokenRequiresGrant(t *testing.T) {
 			cfg.HTTP.Token.Opaque = test.NewOpaqueConfig(t).Transport.HTTP.Token.Opaque
 			issuer := token.NewToken(cfg.HTTP.Token, tc.kind, test.FS, uuid.NewGenerator(), test.Name)
 			world := test.NewWorld(t, test.WithWorldHTTP(), test.WithWorldTransportConfig(cfg),
-				test.WithWorldAccessPolicy(t, "p, reporting, http:GET /reports/{id}, invoke"))
+				test.WithWorldAccessPolicy(t, "http-report-by-id.csv"))
 			world.RestServer.Get("/reports/{id}", test.RestContent, http.WithRouteAuth(tc.kind))
 			world.Start()
 
@@ -485,7 +490,7 @@ func TestUnaryHandlerAcceptsValidAuthentication(t *testing.T) {
 		test.WithWorldTelemetry("otlp"),
 		test.WithWorldToken(auth.JWT, test.NewGenerator("test", nil), test.NewVerifier("test")),
 		test.WithWorldHTTP(),
-		test.WithWorldAccessPolicy(t, "p, test, http:POST /hello, invoke"),
+		test.WithWorldAccessPolicy(t, "http-post-hello.csv"),
 	)
 
 	world.RPCServer.Route("/hello", test.SuccessSayHello, http.WithRouteAuth(auth.JWT))
@@ -507,7 +512,7 @@ func TestUnaryHandlerRejectsDeniedAccess(t *testing.T) {
 	world := test.NewStartedWorld(t,
 		test.WithWorldTelemetry("otlp"),
 		test.WithWorldToken(auth.JWT, test.NewGenerator("test", nil), test.NewVerifier("test")),
-		test.WithWorldAccessPolicy(t, "p, test, http:POST /other, invoke"),
+		test.WithWorldAccessPolicy(t, "http-post-other.csv"),
 		test.WithWorldHTTP(),
 	)
 
@@ -584,7 +589,7 @@ func TestAuthUnaryWithAppend(t *testing.T) {
 
 func TestUnaryHandlerAcceptsLowercaseBearerScheme(t *testing.T) {
 	world := test.NewStartedWorld(t, test.WithWorldTelemetry("otlp"), test.WithWorldToken(auth.JWT, nil, test.NewVerifier("test")), test.WithWorldHTTP(),
-		test.WithWorldAccessPolicy(t, "p, test, http:POST /hello, invoke"))
+		test.WithWorldAccessPolicy(t, "http-post-hello.csv"))
 
 	world.RPCServer.Route("/hello", test.SuccessSayHello, http.WithRouteAuth(auth.JWT))
 
@@ -700,8 +705,7 @@ func TestSessionRoutes(t *testing.T) {
 	world := test.NewSessionWorld(t, test.NewSessionConfig(t, "ttlcache"),
 		test.WithWorldHTTP(&test.HeaderHandler{}),
 		test.WithWorldOpaqueTokens(t, nil),
-		test.WithWorldAccessPolicy(t, `p, user:alice, http:GET /account/{page}, invoke
-p, reporting, http:GET /api, invoke`))
+		test.WithWorldAccessPolicy(t, "session-and-api.csv"))
 	handler := http.HandlerFunc(func(res http.ResponseWriter, req *http.Request) {
 		_, _ = res.Write([]byte(meta.UserID(req.Context()).Value()))
 	})
@@ -803,15 +807,9 @@ func newTokenRouteWorld(t *testing.T) (*test.World, *httptoken.Token) {
 	cfg.HTTP.Token = test.NewToken()
 	cfg.HTTP.Token.Opaque = test.NewOpaqueConfig(t).Transport.HTTP.Token.Opaque
 	jwt := httptoken.NewToken(cfg.HTTP.Token, auth.JWT, test.FS, uuid.NewGenerator(), test.Name)
-	policy := `p, reader, http:GET /reports/{id}, invoke
-p, reader, http:POST /greet.v1.GreeterService/SayHello, invoke
-p, reader, http:GET /dashboard, invoke
-p, reader, http:GET /assets/{file}, invoke
-p, reader, http:GET /signed, invoke
-g, reporting, reader`
 
 	world := test.NewWorld(t, test.WithWorldHTTP(&test.HeaderHandler{}), test.WithWorldSecure(),
-		test.WithWorldTransportConfig(cfg), test.WithWorldAccessPolicy(t, policy),
+		test.WithWorldTransportConfig(cfg), test.WithWorldAccessPolicy(t, "http-reader.csv"),
 		test.WithWorldServerLimiter(test.NewLimiterConfig("user-id", "1s", 100)))
 	identity := func(ctx context.Context) (*string, error) {
 		user := meta.UserID(ctx).Value()

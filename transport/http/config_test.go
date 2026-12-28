@@ -25,12 +25,17 @@ func TestConfigResolvesUnaryAndStreamingTimeoutsIndependently(t *testing.T) {
 	require.Equal(t, 5*time.Second, cfg.GetTimeout())
 	require.Equal(t, 10*time.Second, cfg.GetReadTimeout())
 	require.Equal(t, 20*time.Second, cfg.GetWriteTimeout())
+	require.Zero(t, cfg.GetWriteGrace())
+
+	cfg.Options["write_timeout"] = "0s"
+	require.Zero(t, cfg.GetWriteGrace())
 }
 
 func TestConfigDefaultsTimeoutsIndependently(t *testing.T) {
 	var cfg *http.Config
 
 	require.Equal(t, time.DefaultTimeout, cfg.GetTimeout())
+	require.Equal(t, time.DefaultTimeout, cfg.GetWriteGrace())
 	require.Equal(t, time.DefaultTimeout, cfg.GetReadTimeout())
 	require.Equal(t, time.DefaultTimeout, cfg.GetWriteTimeout())
 }
@@ -48,6 +53,7 @@ func TestConfigWithoutSharedServerConfigUsesDefaults(t *testing.T) {
 	cfg := &http.Config{Timeout: 5 * time.Second}
 
 	require.Equal(t, 5*time.Second, cfg.GetTimeout())
+	require.Equal(t, time.DefaultTimeout, cfg.GetWriteGrace())
 	require.Equal(t, time.DefaultTimeout, cfg.GetReadTimeout())
 	require.Equal(t, time.DefaultTimeout, cfg.GetWriteTimeout())
 	require.Equal(t, bytes.DefaultSize, cfg.GetMaxReceiveSize())

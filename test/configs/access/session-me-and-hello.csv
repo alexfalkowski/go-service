@@ -1,0 +1,2 @@
+p, user:alice, http:GET /me, invoke
+p, user:alice, http:GET /hello, invoke

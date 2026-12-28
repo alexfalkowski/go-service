@@ -4,15 +4,14 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/alexfalkowski/go-service/v4/internal/test"
 	"github.com/alexfalkowski/go-service/v4/net/http"
 	"github.com/alexfalkowski/go-service/v4/transport/auth"
 	"github.com/stretchr/testify/require"
 )
 
 func TestRouterRegistersHandlerAndPolicy(t *testing.T) {
-	mux := http.NewServeMux()
-	policy := http.NewRoutePolicy()
-	router := http.NewRouter(mux, policy)
+	router, mux, policy := test.NewHTTPRouter()
 
 	router.HandleRoute("POST /events/{tenant}", http.HandlerFunc(func(res http.ResponseWriter, _ *http.Request) {
 		res.WriteHeader(http.StatusAccepted)
@@ -35,6 +34,7 @@ func TestRouterAppliesRouteOptions(t *testing.T) {
 		name              string
 		options           []http.RouteOption
 		operation         bool
+		rpc               bool
 		auth              auth.Kind
 		hasTokenRoutes    bool
 		requestStreaming  bool
@@ -50,6 +50,8 @@ func TestRouterAppliesRouteOptions(t *testing.T) {
 		{name: "clear kind", options: []http.RouteOption{http.WithRouteAuth(auth.Opaque), http.WithRouteAuth(auth.None)}, auth: auth.None},
 		{name: "clear exemption", options: []http.RouteOption{http.WithRouteAuth(auth.None), http.WithRouteAuth(auth.JWT)}, auth: auth.JWT, hasTokenRoutes: true},
 		{name: "zero direction", options: []http.RouteOption{http.WithRouteStream(0)}},
+		{name: "unknown stream bits", options: []http.RouteOption{http.WithRouteStream(^http.StreamBoth)}},
+		{name: "RPC", options: []http.RouteOption{http.WithRouteRPC()}, rpc: true},
 		{name: "request streaming", options: []http.RouteOption{requestStream}, requestStreaming: true},
 		{name: "response streaming", options: []http.RouteOption{responseStream}, responseStreaming: true},
 		{name: "streaming", options: []http.RouteOption{http.WithRouteStream(http.StreamBoth)}, requestStreaming: true, responseStreaming: true},
@@ -57,19 +59,18 @@ func TestRouterAppliesRouteOptions(t *testing.T) {
 		{name: "response first", options: []http.RouteOption{responseStream, requestStream}, requestStreaming: true, responseStreaming: true},
 		{name: "repeated direction", options: []http.RouteOption{requestStream, requestStream}, requestStreaming: true},
 		{
-			name:              "combined policy and streaming",
-			options:           []http.RouteOption{http.WithRouteOperation(), http.WithRouteAuth(auth.None), responseStream},
+			name:              "combined flags",
+			options:           []http.RouteOption{requestStream, http.WithRouteOperation(), http.WithRouteRPC(), responseStream, http.WithRouteRPC()},
 			operation:         true,
-			auth:              auth.None,
+			rpc:               true,
+			requestStreaming:  true,
 			responseStreaming: true,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			mux := http.NewServeMux()
-			policy := http.NewRoutePolicy()
-			router := http.NewRouter(mux, policy)
+			router, mux, policy := test.NewHTTPRouter()
 			pattern := "POST /stream/{id}"
 			path := "/stream/acme"
 			if tt.operation {
@@ -87,6 +88,7 @@ func TestRouterAppliesRouteOptions(t *testing.T) {
 
 			require.Equal(t, pattern, req.Pattern)
 			require.Equal(t, tt.operation, policy.IsOperation(req))
+			require.Equal(t, tt.rpc, policy.IsRPC(req))
 			require.Equal(t, tt.auth, policy.AuthKind(req))
 			require.Equal(t, tt.auth == auth.None, policy.IsUnauthenticated(req))
 			require.Equal(t, tt.hasTokenRoutes, policy.HasTokenRoutes())
@@ -94,6 +96,76 @@ func TestRouterAppliesRouteOptions(t *testing.T) {
 			require.Equal(t, tt.responseStreaming, policy.IsResponseStreaming(req))
 			require.Equal(t, http.StatusOK, res.Code)
 		})
+	}
+}
+
+func TestRouteCacheControl(t *testing.T) {
+	private := http.WithRouteAuth(auth.Session)
+	cache := http.WithRouteCacheControl("private, max-age=10")
+	for _, tt := range []struct {
+		name    string
+		options []http.RouteOption
+		want    http.CacheControl
+	}{
+		{"public default", nil, ""},
+		{"public cache", []http.RouteOption{http.WithRouteCacheControl("public, max-age=30")}, "public, max-age=30"},
+		{"last cache policy", []http.RouteOption{http.WithRouteCacheControl("no-store"), cache}, "private, max-age=10"},
+		{"session default", []http.RouteOption{private}, "no-store"},
+		{"session override", []http.RouteOption{cache, private}, "private, max-age=10"},
+		{"restore default", []http.RouteOption{private, cache, http.WithRouteCacheControl("")}, "no-store"},
+		{"clear session", []http.RouteOption{private, http.WithRouteAuth(auth.None)}, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			router, mux, policy := test.NewHTTPRouter()
+			router.HandleRoute("GET /reports", http.HandlerFunc(func(res http.ResponseWriter, _ *http.Request) {
+				require.Equal(t, tt.want, http.GetCacheControl(res.Header()))
+				res.WriteHeader(http.StatusNoContent)
+			}), tt.options...)
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/reports", http.NoBody)
+			res := httptest.NewRecorder()
+			if !tt.want.IsEmpty() {
+				res.Header().Set(http.CacheControlKey, "public, max-age=3600")
+			}
+			mux.ServeHTTP(res, req)
+			require.Equal(t, tt.want, policy.CacheControl(req))
+			require.Equal(t, tt.want, http.GetCacheControl(res.Result().Header))
+		})
+	}
+}
+
+func TestSessionRedirectRequiresPublicDestination(t *testing.T) {
+	router, mux, policy := test.NewHTTPRouter()
+	handler := http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})
+	session := http.WithRouteAuth(auth.Session)
+	redirect := http.WithRouteSessionRedirect("/enter")
+	router.HandleRoute("GET /reports", handler, session, redirect)
+	router.HandleRoute("POST /reports", handler, http.WithRouteAuth(auth.JWT), redirect)
+	router.HandleRoute("GET /invalid", handler, session, redirect, http.WithRouteSessionRedirect("//example.org"))
+	router.HandleRoute("GET staff.example/enter", handler, session, redirect)
+	router.HandleRoute("GET /private", handler, session, http.WithRouteSessionRedirect("/reports"))
+	router.HandleRoute("GET /dashboard", handler, session, http.WithRouteSessionRedirect("/"))
+	router.HandleRoute("GET /{$}", handler)
+
+	match := func(method, target string) *http.Request {
+		req := httptest.NewRequestWithContext(t.Context(), method, target, http.NoBody)
+		_, req.Pattern = mux.Handler(req)
+		require.NotEmpty(t, req.Pattern, target)
+		return req
+	}
+	reports := match(http.MethodGet, "/reports")
+	require.Empty(t, policy.SessionRedirect(reports, mux), "missing login")
+	router.HandleRoute("POST /enter", handler)
+	require.Empty(t, policy.SessionRedirect(reports, mux), "POST only")
+	router.HandleRoute("GET /enter", handler)
+	require.Equal(t, "/enter", policy.SessionRedirect(reports, mux))
+
+	invalid := match(http.MethodGet, "/invalid")
+	require.Equal(t, auth.Session, policy.AuthKind(invalid))
+	require.Empty(t, policy.SessionRedirect(invalid, mux))
+	require.Empty(t, policy.SessionRedirect(match(http.MethodPost, "/reports"), mux), "bearer route")
+	require.Equal(t, "/", policy.SessionRedirect(match(http.MethodGet, "/dashboard"), mux))
+	for _, target := range []string{"/private", "https://staff.example:8443/reports", "https://staff.example:8443/enter"} {
+		require.Empty(t, policy.SessionRedirect(match(http.MethodGet, target), mux), target)
 	}
 }
 
@@ -114,9 +186,7 @@ func TestRouterPrefersAuthenticationOverOperation(t *testing.T) {
 		{name: "operation registered last", get: []http.RouteOption{required}, post: []http.RouteOption{operation}, postOperation: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			mux := http.NewServeMux()
-			policy := http.NewRoutePolicy()
-			router := http.NewRouter(mux, policy)
+			router, mux, policy := test.NewHTTPRouter()
 			if tt.postFirst {
 				router.HandleRoute("POST /reports", handler, tt.post...)
 			}
@@ -138,9 +208,7 @@ func TestRouterPrefersAuthenticationOverOperation(t *testing.T) {
 }
 
 func TestRouterMatchesParameterizedOperationPath(t *testing.T) {
-	mux := http.NewServeMux()
-	policy := http.NewRoutePolicy()
-	router := http.NewRouter(mux, policy)
+	router, mux, policy := test.NewHTTPRouter()
 	router.HandleRoute("GET /operations/{id}", http.HandlerFunc(func(res http.ResponseWriter, _ *http.Request) {
 		res.WriteHeader(http.StatusNoContent)
 	}), http.WithRouteOperation())
@@ -155,9 +223,7 @@ func TestRouterMatchesParameterizedOperationPath(t *testing.T) {
 }
 
 func TestRouterRetainsLiteralOperationFallbackAfterNonOperationMatch(t *testing.T) {
-	mux := http.NewServeMux()
-	policy := http.NewRoutePolicy()
-	router := http.NewRouter(mux, policy)
+	router, mux, policy := test.NewHTTPRouter()
 	router.HandleRoute("GET /colors/blue", http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}), http.WithRouteOperation())
 	router.HandleRoute("POST /{id...}", http.HandlerFunc(func(res http.ResponseWriter, _ *http.Request) {
 		res.WriteHeader(http.StatusNoContent)
@@ -182,9 +248,7 @@ func TestRouterRetainsLiteralOperationFallbackAfterNonOperationMatch(t *testing.
 }
 
 func TestRoutePolicyMethodAndPathOptions(t *testing.T) {
-	mux := http.NewServeMux()
-	policy := http.NewRoutePolicy()
-	router := http.NewRouter(mux, policy)
+	router, mux, policy := test.NewHTTPRouter()
 	handler := http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})
 	router.HandleRoute("/events/feed", handler, http.WithRouteAuth(auth.JWT), http.WithRouteStream(http.StreamRequest))
 	router.HandleRoute("POST /events/feed", handler, http.WithRouteRPC(), http.WithRouteStream(http.StreamResponse))
@@ -193,6 +257,7 @@ func TestRoutePolicyMethodAndPathOptions(t *testing.T) {
 		method            string
 		path              string
 		auth              auth.Kind
+		miss              bool
 		rpc               bool
 		requestStreaming  bool
 		responseStreaming bool
@@ -200,13 +265,14 @@ func TestRoutePolicyMethodAndPathOptions(t *testing.T) {
 		{method: http.MethodPost, path: "/events/feed", auth: auth.None, rpc: true, responseStreaming: true},
 		{method: http.MethodPut, path: "/events/feed", auth: auth.JWT, requestStreaming: true},
 		// The decoded path matches both registrations, but the mux sees one segment.
-		{method: http.MethodPost, path: "/events%2Ffeed", auth: auth.None},
-		{method: http.MethodPut, path: "/events%2Ffeed", auth: auth.None},
+		{method: http.MethodPost, path: "/events%2Ffeed", auth: auth.None, miss: true},
+		{method: http.MethodPut, path: "/events%2Ffeed", auth: auth.None, miss: true},
 	} {
 		t.Run(tt.method+" "+tt.path, func(t *testing.T) {
 			req := httptest.NewRequestWithContext(t.Context(), tt.method, tt.path, http.NoBody)
 			mux.ServeHTTP(httptest.NewRecorder(), req)
 
+			require.Equal(t, tt.miss, policy.IsRouteMiss(req))
 			require.Equal(t, tt.auth, policy.AuthKind(req))
 			require.Equal(t, tt.rpc, policy.IsRPC(req))
 			require.Equal(t, tt.requestStreaming, policy.IsRequestStreaming(req))

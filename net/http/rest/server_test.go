@@ -20,15 +20,13 @@ import (
 )
 
 func TestGetAcceptsUnaryHandler(t *testing.T) {
-	mux := http.NewServeMux()
-	policy := http.NewRoutePolicy()
-	router := http.NewRouter(mux, policy)
+	router, mux, policy := test.NewHTTPRouter()
 	server := rest.NewServer(router, test.UnaryContent, test.StreamContent, stream.Options{})
 
 	var handler unary.Handler[test.Response] = func(context.Context) (*test.Response, error) {
 		return &test.Response{Greeting: "Hello Bob"}, nil
 	}
-	server.Get("/hello", handler, http.WithRouteOperation(), http.WithRouteAuth(auth.None))
+	server.Get("/hello", handler, http.WithRouteOperation(), http.WithRouteAuth(auth.None), http.WithRouteCacheControl("private, no-cache"))
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/hello", http.NoBody)
 	res := httptest.NewRecorder()
@@ -36,14 +34,13 @@ func TestGetAcceptsUnaryHandler(t *testing.T) {
 	mux.ServeHTTP(res, req)
 
 	require.Equal(t, http.StatusOK, res.Code)
+	require.Equal(t, "private, no-cache", res.Result().Header.Get(http.CacheControlKey))
 	require.True(t, policy.IsOperation(req))
 	require.True(t, policy.IsUnauthenticated(req))
 }
 
 func TestStreamGetSendsValuesAndMarksRouteStreaming(t *testing.T) {
-	mux := http.NewServeMux()
-	policy := http.NewRoutePolicy()
-	router := http.NewRouter(mux, policy)
+	router, mux, policy := test.NewHTTPRouter()
 	server := rest.NewServer(router, test.UnaryContent, test.StreamContent, stream.Options{})
 
 	server.StreamGet("/hello", func(_ context.Context, stream *rest.Stream[test.Response]) error {
@@ -52,7 +49,7 @@ func TestStreamGetSendsValuesAndMarksRouteStreaming(t *testing.T) {
 		}
 
 		return stream.Send(&test.Response{Greeting: "Hello Alice"})
-	}, http.WithRouteOperation(), http.WithRouteAuth(auth.None))
+	}, http.WithRouteOperation(), http.WithRouteAuth(auth.None), http.WithRouteCacheControl("private, no-cache"))
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/hello", http.NoBody)
 	req.Header.Set(http.AcceptKey, media.NDJSON)
@@ -62,6 +59,7 @@ func TestStreamGetSendsValuesAndMarksRouteStreaming(t *testing.T) {
 
 	require.Equal(t, http.StatusOK, res.Code)
 	require.Equal(t, media.NDJSON, res.Header().Get(http.ContentTypeKey))
+	require.Equal(t, "private, no-cache", res.Result().Header.Get(http.CacheControlKey))
 	require.True(t, policy.IsOperation(req))
 	require.True(t, policy.IsUnauthenticated(req))
 	require.False(t, policy.IsRequestStreaming(req))
@@ -74,9 +72,7 @@ func TestStreamGetSendsValuesAndMarksRouteStreaming(t *testing.T) {
 }
 
 func TestStreamRouteLimitsRequestBody(t *testing.T) {
-	mux := http.NewServeMux()
-	policy := http.NewRoutePolicy()
-	router := http.NewRouter(mux, policy)
+	router, mux, policy := test.NewHTTPRouter()
 	server := rest.NewServer(router, test.UnaryContent, test.StreamContent, stream.Options{})
 
 	called := false
@@ -102,8 +98,7 @@ func TestStreamRouteLimitsRequestBody(t *testing.T) {
 }
 
 func TestStreamPostRejectsHTTP1(t *testing.T) {
-	mux := http.NewServeMux()
-	router := http.NewRouter(mux, http.NewRoutePolicy())
+	router, mux, _ := test.NewHTTPRouter()
 	server := rest.NewServer(router, test.UnaryContent, test.StreamContent, stream.Options{})
 
 	server.StreamPost("/hello", func(_ context.Context, _ *rest.RequestStream[test.Request, test.Response]) error {
@@ -122,9 +117,7 @@ func TestStreamPostRejectsHTTP1(t *testing.T) {
 }
 
 func TestStreamPostPutPatchRecvAndSendOverHTTP2(t *testing.T) {
-	mux := http.NewServeMux()
-	policy := http.NewRoutePolicy()
-	router := http.NewRouter(mux, policy)
+	router, mux, policy := test.NewHTTPRouter()
 	server := rest.NewServer(router, test.UnaryContent, test.StreamContent, stream.Options{})
 
 	tests := []struct {

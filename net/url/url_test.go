@@ -48,6 +48,20 @@ func TestJoinPathPreservesEscapedSegment(t *testing.T) {
 	require.Equal(t, "https://example.com/items/a%2Fb", joined)
 }
 
+func TestIsLocalPath(t *testing.T) {
+	t.Parallel()
+
+	for _, name := range []string{"/", "/reports", "/staff/sign-in"} {
+		require.True(t, url.IsLocalPath(name), name)
+	}
+	for _, name := range []string{
+		"", "relative", "https://example.org", "//example.org", `/\example.org`, "/%2Fexample.org",
+		"/../", "/a//b", "/a\n/b", "/a b", "/a?b", "/a#b",
+	} {
+		require.False(t, url.IsLocalPath(name), name)
+	}
+}
+
 func TestParseQuery(t *testing.T) {
 	t.Parallel()
 

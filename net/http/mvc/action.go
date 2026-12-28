@@ -6,6 +6,7 @@ import (
 	"github.com/alexfalkowski/go-service/v4/net/http"
 	"github.com/alexfalkowski/go-service/v4/net/http/meta"
 	"github.com/alexfalkowski/go-service/v4/net/http/status"
+	"github.com/alexfalkowski/go-service/v4/net/url"
 	"github.com/alexfalkowski/go-service/v4/strings"
 )
 
@@ -34,9 +35,34 @@ func (s *Server) Patch[Model any](pattern string, action Action[Model], opts ...
 	return s.Route(strings.Join(strings.Space, http.MethodPatch, pattern), action, opts...)
 }
 
+// Redirect registers a GET route that sends an empty response with a fixed local
+// destination and status 301, 302, 303, 307 or 308. Use "/{$}" to match only the root.
+//
+// It returns false without registering a route when MVC is undefined, the destination
+// fails [url.IsLocalPath], the code is unsupported or opts includes [WithRouteRedirect].
+// Use [WithRouteRedirect] on an action when a controller must run first.
+func (s *Server) Redirect(pattern, destination string, code int, opts ...RouteOption) bool {
+	options := s.routeOptions(opts...)
+	if options == nil || options.redirect != nil || !url.IsLocalPath(destination) {
+		return false
+	}
+
+	switch code {
+	case http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther, http.StatusTemporaryRedirect, http.StatusPermanentRedirect:
+		handler := func(res http.ResponseWriter, _ *http.Request) {
+			writeRedirect(res, destination, code)
+		}
+		s.registerRoute(strings.Join(strings.Space, http.MethodGet, pattern), handler, options)
+		return true
+	default:
+		return false
+	}
+}
+
 // Route registers an MVC action for pattern and renders its response.
 //
-// It returns false when MVC is not defined (see IsDefined).
+// It returns false without registering the action when MVC is undefined (see [Server.IsDefined])
+// or the [WithRouteRedirect] destination fails [url.IsLocalPath].
 // Options apply MVC route registration policy.
 //
 // The handler sets the response Content-Type to HTML and stores the request and response writer in the
@@ -52,34 +78,32 @@ func (s *Server) Patch[Model any](pattern string, action Action[Model], opts ...
 // [github.com/alexfalkowski/go-service/v4/net/http/status.RecordError], surfaced through the HTTP access log.
 // The first error is retained. Use [Template.Error] for the client-facing details selected by the handler.
 func (s *Server) Route[Model any](pattern string, action Action[Model], opts ...RouteOption) bool {
-	if !s.IsDefined() {
+	options := s.routeOptions(opts...)
+	if options == nil || (options.redirect != nil && !url.IsLocalPath(*options.redirect)) {
 		return false
 	}
 
-	options := &routeOptions{}
-	for _, opt := range opts {
-		opt.apply(options)
-	}
-
 	handler := func(res http.ResponseWriter, req *http.Request) {
-		header := res.Header()
-		header.Set(http.ContentTypeKey, htmlContentType)
-		if !strings.IsEmpty(options.cacheControl) {
-			header.Set(http.CacheControlKey, options.cacheControl)
-		}
+		res.Header().Set(http.ContentTypeKey, htmlContentType)
 
-		ctx := req.Context()
-		ctx = meta.WithRequestResponse(ctx, req, res)
-
-		view, model, err := action.Handle(ctx)
-		s.writeAction(ctx, res, view, model, err, action.OnFailure)
+		ctx := meta.WithRequestResponse(req.Context(), req, res)
+		s.writeAction(ctx, res, action, options.redirect)
 	}
 
-	s.router.HandleRoute(pattern, http.HandlerFunc(handler), http.WithRouteAuth(options.auth))
+	s.registerRoute(pattern, handler, options)
 	return true
 }
 
-func (s *Server) writeAction[Model any](ctx context.Context, res http.ResponseWriter, view *View, model *Model, err error, onFailure FailureHandler[Model]) {
+func (s *Server) registerRoute(pattern string, handler http.HandlerFunc, options *routeOptions) {
+	s.router.HandleRoute(pattern, handler,
+		http.WithRouteAuth(options.auth),
+		http.WithRouteCacheControl(options.cacheControl),
+		http.WithRouteSessionRedirect(options.sessionRedirect),
+	)
+}
+
+func (s *Server) writeAction[Model any](ctx context.Context, res http.ResponseWriter, action Action[Model], redirect *string) {
+	view, model, err := action.Handle(ctx)
 	status.RecordError(ctx, err)
 
 	requestErr := ctx.Err()
@@ -95,15 +119,21 @@ func (s *Server) writeAction[Model any](ctx context.Context, res http.ResponseWr
 		return
 	}
 
-	if err == nil {
-		writeView(ctx, res, view, &Template{Model: model}, http.StatusOK)
+	if err != nil {
+		s.writeFailure(ctx, res, action, Failure[Model]{View: view, Model: model, Err: err})
 		return
 	}
+	if redirect != nil {
+		writeRedirect(res, *redirect, http.StatusSeeOther)
+		return
+	}
+	writeView(ctx, res, view, &Template{Model: model}, http.StatusOK)
+}
 
-	if onFailure != nil {
+func (s *Server) writeFailure[Model any](ctx context.Context, res http.ResponseWriter, action Action[Model], failure Failure[Model]) {
+	if action.OnFailure != nil {
 		res.Header().Del(http.ContentLengthKey)
-		failure := Failure[Model]{View: view, Model: model, Err: err}
-		if failureView, response := onFailure(ctx, failure); failureView != nil && response != nil {
+		if failureView, response := action.OnFailure(ctx, failure); failureView != nil && response != nil {
 			template := &Template{
 				Model: response,
 				Error: &TemplateError{Code: response.Code, Message: response.Message},
@@ -115,9 +145,18 @@ func (s *Server) writeAction[Model any](ctx context.Context, res http.ResponseWr
 			return
 		}
 	}
-	code := status.Code(err)
-	// The action already selected its failure at render entry, including a deadline.
+	code := status.Code(failure.Err)
 	if handled, _ := s.writeError(ctx, res, meta.Request(ctx), code, allowExpiredAction); !handled {
 		writeEmptyResponse(res, code)
 	}
+}
+
+func writeRedirect(res http.ResponseWriter, destination string, code int) {
+	res.Header().Set(http.LocationKey, destination)
+	writeEmptyResponse(res, code)
+}
+
+// The action already checked cancellation and selected its failure at render entry.
+func allowExpiredAction() error {
+	return nil
 }

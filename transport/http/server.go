@@ -29,7 +29,7 @@ import (
 	"github.com/alexfalkowski/go-service/v4/transport/http/telemetry/logger"
 	"github.com/alexfalkowski/go-service/v4/transport/http/token"
 	"github.com/alexfalkowski/go-signal/v2"
-	sync "github.com/alexfalkowski/go-sync"
+	"github.com/alexfalkowski/go-sync"
 )
 
 // ServerParams defines dependencies for constructing an HTTP transport [Server].
@@ -169,27 +169,31 @@ func NewServer(params ServerParams) (*Server, error) {
 
 	neg := NewChainedHandlers()
 	neg.Use(httpmeta.NewHandler(params.UserAgent, params.Version, params.ID, params.Mux, params.Limit))
-	_, hasWriteTimeout := params.Config.Options["write_timeout"]
-	neg.Use(timeout.NewHandler(params.RoutePolicy, params.Config.GetTimeout(), hasWriteTimeout))
+	neg.Use(timeout.NewHandler(params.RoutePolicy, params.Config.GetTimeout(), params.Config.GetWriteGrace()))
 
 	if params.Logger != nil {
 		neg.Use(logger.NewHandler(params.RoutePolicy, params.Logger))
 	}
 
 	neg.Use(&recovery.Handler{})
-	middleware.UseAuthHandler(neg, params.RoutePolicy, params.Verifiers, params.Sessions)
+
+	routes := middleware.RouteParams{
+		Mux:         params.Mux,
+		RoutePolicy: params.RoutePolicy,
+		Verifiers:   params.Verifiers,
+	}
+	middleware.UseAuthHandler(neg, middleware.AuthParams{RouteParams: routes, Sessions: params.Sessions})
 
 	if params.Limiter != nil {
 		neg.Use(limiter.NewHandler(params.RoutePolicy, params.Limiter))
 	}
 
-	middleware.UseRouteHandler(neg, token.NewAccessHandler(params.RoutePolicy, params.Access))
-	guardRoutes := params.Access != nil || params.Verifiers != nil
-
+	neg.Use(token.NewAccessHandler(params.RoutePolicy, params.Access))
 	neg.Use(body.NewHandler(params.RoutePolicy, params.Config.GetMaxReceiveSize().Bytes()))
 
-	for _, hd := range params.Handlers {
-		middleware.UseApplicationHandler(neg, params.RoutePolicy, guardRoutes, hd)
+	app := middleware.AppParams{RouteParams: routes, Access: params.Access}
+	for _, handler := range params.Handlers {
+		middleware.UseApplicationHandler(neg, app, handler)
 	}
 
 	handler := http.NewMuxErrorHandler(params.Mux, params.Pool, status.HandleMuxError)

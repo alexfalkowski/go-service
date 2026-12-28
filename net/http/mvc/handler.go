@@ -10,11 +10,6 @@ import (
 	"github.com/alexfalkowski/go-service/v4/net/http/status"
 )
 
-const (
-	checkRequestDeadline = true
-	allowExpiredAction   = false
-)
-
 // ErrorHandler enables registered [Server.Error] views for [status.WriteError] calls
 // inside next. The HTTP transport installs it around the middleware chain and mux.
 func (s *Server) ErrorHandler(next http.Handler) http.Handler {
@@ -48,7 +43,7 @@ func (h *Handler) ServeHTTP(res http.ResponseWriter, req *http.Request) {
 			r = request.WithContext(ctx)
 			r.Body, r.GetBody = http.NoBody, nil
 		}
-		return h.server.writeError(ctx, res, r, code, checkRequestDeadline)
+		return h.server.writeError(ctx, res, r, code, ctx.Err)
 	})
 	request = req.WithContext(ctx)
 	defer func() {
@@ -72,11 +67,12 @@ func (s *Server) NewHandler(mux *http.ServeMux) http.Handler {
 }
 
 func (s *Server) handleMuxError(res http.ResponseWriter, req *http.Request, code int) bool {
-	handled, _ := s.writeError(req.Context(), res, req, code, checkRequestDeadline)
+	ctx := req.Context()
+	handled, _ := s.writeError(ctx, res, req, code, ctx.Err)
 	return handled
 }
 
-func (s *Server) writeError(ctx context.Context, res http.ResponseWriter, req *http.Request, code int, checkDeadline bool) (bool, error) {
+func (s *Server) writeError(ctx context.Context, res http.ResponseWriter, req *http.Request, code int, checkRequest func() error) (bool, error) {
 	if s.errorControllers[code] == nil || !acceptsHTML(res, req) {
 		return false, nil
 	}
@@ -88,11 +84,8 @@ func (s *Server) writeError(ctx context.Context, res http.ResponseWriter, req *h
 	// A failed controller or translation must not leave view headers on the fallback.
 	header := res.Header()
 	original := header.Clone()
-	err := s.renderError(ctx, buffer, code, checkDeadline)
-	var requestErr error
-	if checkDeadline {
-		requestErr = ctx.Err()
-	}
+	err := s.renderError(ctx, buffer, code, checkRequest)
+	requestErr := checkRequest()
 	if err != nil || requestErr != nil {
 		clear(header)
 		maps.Copy(header, original)

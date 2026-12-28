@@ -117,29 +117,30 @@ func (m *Manager) Logout(res http.ResponseWriter, req *http.Request) error {
 	return nil
 }
 
-// Verify returns the authenticated subject and renews the idle timeout.
+// Verify renews the idle timeout and returns the authenticated subject and CSRF
+// proof from the same session. Both values are empty if verification or renewal fails.
 // Unsafe methods must supply the session's proof in X-CSRF-Token.
 // A missing or invalid session returns 401, a bad proof 403 and a store failure 503.
-func (m *Manager) Verify(req *http.Request) (string, error) {
+func (m *Manager) Verify(req *http.Request) (string, string, error) {
 	s, err := m.load(req)
 	if err != nil {
-		return strings.Empty, err
+		return strings.Empty, strings.Empty, err
 	}
 	if strings.IsEmpty(s.Subject) {
-		return strings.Empty, status.UnauthorizedError(nil)
+		return strings.Empty, strings.Empty, status.UnauthorizedError(nil)
 	}
 
 	if csrf.Required(req.Method) {
 		if err := csrf.Verify(req.Header, s.CSRF); err != nil {
-			return strings.Empty, err
+			return strings.Empty, strings.Empty, err
 		}
 	}
 
 	if err := m.refresh(req.Context(), s); err != nil {
-		return strings.Empty, err
+		return strings.Empty, strings.Empty, err
 	}
 
-	return s.Subject, nil
+	return s.Subject, s.CSRF, nil
 }
 
 func (m *Manager) issue(ctx context.Context, res http.ResponseWriter, subject string) (string, error) {
