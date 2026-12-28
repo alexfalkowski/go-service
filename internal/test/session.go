@@ -1,0 +1,186 @@
+package test
+
+import (
+	"net/http/httptest"
+	"testing"
+
+	"github.com/alexfalkowski/go-service/v4/config"
+	"github.com/alexfalkowski/go-service/v4/crypto/bcrypt"
+	"github.com/alexfalkowski/go-service/v4/flag"
+	"github.com/alexfalkowski/go-service/v4/meta"
+	"github.com/alexfalkowski/go-service/v4/net/http"
+	"github.com/alexfalkowski/go-service/v4/net/http/status"
+	"github.com/alexfalkowski/go-service/v4/strings"
+	"github.com/alexfalkowski/go-service/v4/telemetry/logger"
+	"github.com/alexfalkowski/go-service/v4/transport/auth"
+	"github.com/alexfalkowski/go-service/v4/transport/http/session"
+	"github.com/alexfalkowski/go-service/v4/transport/http/session/driver"
+	"github.com/alexfalkowski/go-service/v4/transport/http/session/user"
+	"github.com/alexfalkowski/go-signal/v2"
+	"github.com/alexfalkowski/go-signal/v2/signaltest"
+	"github.com/stretchr/testify/require"
+)
+
+// SessionRedisURL keeps session tests separate from application cache flushes.
+const SessionRedisURL = "redis://localhost:6379/15"
+
+// PasswordHash hashes a test password with the service's bcrypt signer.
+func PasswordHash(tb testing.TB, password string) string {
+	tb.Helper()
+	hash, err := bcrypt.NewSigner().Sign(strings.Bytes(password))
+	require.NoError(tb, err)
+	return string(hash)
+}
+
+// NewSessionConfig configures Alice with a dedicated memory or Redis store.
+func NewSessionConfig(tb testing.TB, kind string) *session.Config {
+	tb.Helper()
+	set := flag.NewFlagSet("test")
+	set.AddConfig(FilePath("configs/session.config.yaml"))
+	service, err := config.NewConfig[config.Config](NewDecoder(set), Validator)
+	require.NoError(tb, err)
+
+	cfg := service.Transport.HTTP.Session
+	cfg.Users = user.Users{{Name: "alice", PasswordHash: PasswordHash(tb, "password")}}
+	cfg.Store.Kind = kind
+	if kind == "redis" {
+		cfg.Store.Options = map[string]any{"url": SessionRedisURL}
+	}
+	return cfg
+}
+
+// NewRedisSessionDriver starts a Redis session driver and closes it during test cleanup.
+func NewRedisSessionDriver(tb testing.TB, url string) driver.Driver {
+	tb.Helper()
+	lc := signaltest.NewLifecycle(tb)
+	d, err := newSessionDriver(lc, &driver.Config{
+		Kind:    "redis",
+		Options: map[string]any{"url": url},
+	}, nil)
+	require.NoError(tb, err)
+	tb.Cleanup(lc.RequireStop)
+	lc.RequireStart()
+	return d
+}
+
+// NewSessionManagerParams builds the dependencies used by test servers and session tests.
+func NewSessionManagerParams(lc signal.Lifecycle, cfg *session.Config, log *logger.Logger) (session.ManagerParams, error) {
+	if !cfg.IsEnabled() {
+		return session.ManagerParams{}, nil
+	}
+	d, err := newSessionDriver(lc, cfg.Store, log)
+	if err != nil {
+		return session.ManagerParams{}, err
+	}
+	return session.ManagerParams{
+		Config: cfg, Driver: d, Generator: Rand,
+		Verifier: user.NewVerifier(cfg.Users, bcrypt.NewSigner()),
+	}, nil
+}
+
+func newSessionDriver(lc signal.Lifecycle, cfg *driver.Config, log *logger.Logger) (driver.Driver, error) {
+	return driver.NewDriver(driver.DriverParams{
+		Lifecycle: lc,
+		FS:        FS,
+		Config:    cfg,
+		Logger:    log,
+	})
+}
+
+// NewSessionWorld starts an HTTPS server with login, logout and protected /me routes.
+// Options can override the default policy granting Alice access to /me.
+func NewSessionWorld(tb testing.TB, cfg *session.Config, opts ...WorldOption) *World {
+	tb.Helper()
+	transport := NewSecureTransportConfig()
+	transport.HTTP.Session = cfg
+	defaults := make([]WorldOption, 0, 4+len(opts))
+	defaults = append(defaults, WithWorldHTTP(), WithWorldSecure(), WithWorldTransportConfig(transport),
+		WithWorldAccessPolicy(tb, "p, user:alice, http:GET /me, invoke\np, user:alice, http:PUT /me, invoke"))
+	world := NewWorld(tb, append(defaults, opts...)...)
+	world.HandleRoute("GET /csrf", http.HandlerFunc(func(res http.ResponseWriter, req *http.Request) {
+		proof, err := world.Sessions.CSRF(res, req)
+		writeSessionProof(res, req, proof, err)
+	}))
+	world.HandleRoute("POST /login", http.HandlerFunc(func(res http.ResponseWriter, req *http.Request) {
+		proof, err := world.Sessions.Login(res, req, "alice", "password")
+		writeSessionProof(res, req, proof, err)
+	}))
+	world.HandleRoute("POST /logout", http.HandlerFunc(func(res http.ResponseWriter, req *http.Request) {
+		if err := world.Sessions.Logout(res, req); err != nil {
+			_ = status.WriteError(req.Context(), res, err)
+			return
+		}
+		res.WriteHeader(http.StatusNoContent)
+	}))
+
+	me := http.HandlerFunc(func(res http.ResponseWriter, req *http.Request) {
+		_ = status.WriteText(res, meta.UserID(req.Context()).Value())
+	})
+	world.HandleRoute("GET /me", me, http.WithRouteAuth(auth.Session))
+	world.HandleRoute("PUT /me", me, http.WithRouteAuth(auth.Session))
+	return world.Start()
+}
+
+// SessionProof fetches the pre-session cookie and CSRF proof needed for login.
+func (w *World) SessionProof() http.Header {
+	w.t.Helper()
+	res, proof, err := w.GetBody(w.t.Context(), w.PathServerURL("https", "csrf"), nil)
+	require.NoError(w.t, err)
+	return sessionHeaders(w.t, res, proof)
+}
+
+// Login starts a browser session and signs Alice in.
+func (w *World) Login() http.Header {
+	w.t.Helper()
+	return w.LoginWithProof(w.SessionProof())
+}
+
+// LoginWithProof signs Alice in and checks that both the cookie and proof rotate.
+func (w *World) LoginWithProof(preSession http.Header) http.Header {
+	w.t.Helper()
+	res, proof, err := w.PostBody(w.t.Context(), w.PathServerURL("https", "login"), preSession, http.NoBody)
+	require.NoError(w.t, err)
+	header := sessionHeaders(w.t, res, proof)
+	require.NotEqual(w.t, preSession.Get("X-Csrf-Token"), proof)
+	require.NotEqual(w.t, preSession.Get("Cookie"), header.Get("Cookie"))
+	return header
+}
+
+// RequireSessionCookie checks the attributes of the single session cookie in a recorded response.
+func RequireSessionCookie(tb testing.TB, recorder *httptest.ResponseRecorder) *http.Cookie {
+	tb.Helper()
+
+	response := recorder.Result()
+	tb.Cleanup(func() {
+		require.NoError(tb, response.Body.Close())
+	})
+	cookies := response.Cookies()
+	require.Len(tb, cookies, 1)
+
+	cookie := cookies[0]
+	require.Equal(tb, "__Host-session", cookie.Name)
+	require.Equal(tb, "/", cookie.Path)
+	require.Empty(tb, cookie.Domain)
+	require.True(tb, cookie.Secure)
+	require.True(tb, cookie.HttpOnly)
+	require.Equal(tb, http.SameSiteLaxMode, cookie.SameSite)
+	return cookie
+}
+
+func sessionHeaders(tb testing.TB, res *http.Response, proof string) http.Header {
+	tb.Helper()
+	require.Equal(tb, http.StatusOK, res.StatusCode)
+	require.NotEmpty(tb, proof)
+	cookies := res.Cookies()
+	require.Len(tb, cookies, 1)
+	require.Equal(tb, "__Host-session", cookies[0].Name)
+	return http.Header{"Cookie": {"__Host-session=" + cookies[0].Value}, "X-Csrf-Token": {proof}}
+}
+
+func writeSessionProof(res http.ResponseWriter, req *http.Request, proof string, err error) {
+	if err != nil {
+		_ = status.WriteError(req.Context(), res, err)
+		return
+	}
+	_ = status.WriteText(res, proof)
+}

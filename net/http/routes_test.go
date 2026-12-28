@@ -44,6 +44,8 @@ func TestRouterAppliesRouteOptions(t *testing.T) {
 		{name: "unauthenticated", options: []http.RouteOption{http.WithRouteAuth(auth.None)}, auth: auth.None},
 		{name: "opaque token", options: []http.RouteOption{http.WithRouteAuth(auth.Opaque)}, auth: auth.Opaque, hasTokenRoutes: true},
 		{name: "unknown kind", options: []http.RouteOption{http.WithRouteAuth(255)}, auth: 255, hasTokenRoutes: true},
+		{name: "session replaces bearer", options: []http.RouteOption{http.WithRouteAuth(auth.JWT), http.WithRouteAuth(auth.Session)}, auth: auth.Session, hasTokenRoutes: true},
+		{name: "bearer replaces session", options: []http.RouteOption{http.WithRouteAuth(auth.Session), http.WithRouteAuth(auth.JWT)}, auth: auth.JWT, hasTokenRoutes: true},
 		{name: "last kind", options: []http.RouteOption{http.WithRouteAuth(auth.JWT), http.WithRouteAuth(auth.Paseto)}, auth: auth.Paseto, hasTokenRoutes: true},
 		{name: "clear kind", options: []http.RouteOption{http.WithRouteAuth(auth.Opaque), http.WithRouteAuth(auth.None)}, auth: auth.None},
 		{name: "clear exemption", options: []http.RouteOption{http.WithRouteAuth(auth.None), http.WithRouteAuth(auth.JWT)}, auth: auth.JWT, hasTokenRoutes: true},

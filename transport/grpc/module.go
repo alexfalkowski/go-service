@@ -21,11 +21,7 @@ import (
 // can resolve TLS sources from the configured filesystem.
 var Module = signal.Module(
 	signal.BeforeRegister(Register),
-	signal.Constructor(NewServerLimiter),
-	signal.Constructor(NewVerifierMap),
-	signal.Constructor(grpc.NewMethodPolicy),
-	signal.Constructor(NewServer),
-	signal.Constructor(registrar),
-	signal.Constructor(serviceRegistrar),
+	signal.Constructor(NewServerLimiter, NewVerifierMap, grpc.NewMethodPolicy),
+	signal.Constructor(NewServer, registrar, serviceRegistrar),
 	health.Module,
 )

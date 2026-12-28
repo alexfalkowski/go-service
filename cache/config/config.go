@@ -2,8 +2,7 @@ package config
 
 import "github.com/alexfalkowski/go-service/v4/bytes"
 
-// DefaultMaxEntries is the default maximum number of entries for bounded in-memory cache drivers.
-const DefaultMaxEntries = 1024
+const defaultMaxEntries = 1024
 
 // Config configures the cache subsystem.
 type Config struct {
@@ -35,7 +34,7 @@ type Config struct {
 
 	// MaxEntries limits the number of entries retained by bounded in-memory cache drivers.
 	//
-	// A zero value applies [DefaultMaxEntries].
+	// Zero uses the default of 1024 entries.
 	MaxEntries int `yaml:"max_entries" json:"max_entries" toml:"max_entries" validate:"gte=0"`
 }
 
@@ -57,10 +56,10 @@ func (c *Config) GetMaxSize() bytes.Size {
 
 // GetMaxEntries returns the configured cache entry limit.
 //
-// A nil receiver or a zero value falls back to [DefaultMaxEntries].
+// A nil receiver or zero limit uses the default.
 func (c *Config) GetMaxEntries() int {
 	if c == nil || c.MaxEntries == 0 {
-		return DefaultMaxEntries
+		return defaultMaxEntries
 	}
 
 	return c.MaxEntries

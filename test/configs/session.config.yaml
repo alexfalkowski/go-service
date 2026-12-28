@@ -1,0 +1,14 @@
+environment: production
+id:
+  kind: uuid
+cache:
+  kind: ttlcache
+transport:
+  http:
+    address: tcp://localhost:0
+    session:
+      users: []
+      store:
+        kind: ttlcache
+      idle_timeout: 30m
+      lifetime: 8h

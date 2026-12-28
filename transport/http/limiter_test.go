@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/alexfalkowski/go-service/v4/context"
+	"github.com/alexfalkowski/go-service/v4/id/uuid"
 	"github.com/alexfalkowski/go-service/v4/internal/test"
 	"github.com/alexfalkowski/go-service/v4/net/http"
 	"github.com/alexfalkowski/go-service/v4/net/http/media"
@@ -12,6 +13,7 @@ import (
 	"github.com/alexfalkowski/go-service/v4/net/http/mvc"
 	"github.com/alexfalkowski/go-service/v4/net/http/status"
 	"github.com/alexfalkowski/go-service/v4/transport/auth"
+	"github.com/alexfalkowski/go-service/v4/transport/http/token"
 	"github.com/alexfalkowski/go-service/v4/transport/limiter"
 	"github.com/stretchr/testify/require"
 )
@@ -370,4 +372,41 @@ func TestClientClosedLimiter(t *testing.T) {
 	_, _, err = world.ResponseWithBody(t.Context(), url, http.MethodGet, http.Header{}, http.NoBody)
 	require.Error(t, err)
 	require.Equal(t, http.StatusInternalServerError, status.Code(err))
+}
+
+func TestServerLimiterSharesQuotaBetweenSessionAndJWT(t *testing.T) {
+	jwt := token.NewToken(test.NewToken(), auth.JWT, test.FS, uuid.NewGenerator(), test.Name)
+	signed, err := jwt.Generate("GET /hello", "user:alice")
+	require.NoError(t, err)
+	bearer := http.Header{http.AuthorizationKey: {"Bearer " + string(signed)}}
+
+	world := test.NewSessionWorld(t, test.NewSessionConfig(t, "ttlcache"),
+		test.WithWorldServerLimiter(test.NewLimiterConfig("user-id", "1m", 2)),
+		test.WithWorldToken(auth.JWT, nil, jwt),
+		test.WithWorldAccessPolicy(t, "p, user:alice, http:GET /me, invoke\np, user:alice, http:GET /hello, invoke"))
+	world.HandleHello(http.WithRouteAuth(auth.JWT))
+
+	// The proof and login requests exhaust the anonymous quota.
+	anonymous := world.SessionProof()
+	cookie := world.LoginWithProof(anonymous)
+
+	// Run in order. Alice gets two requests across both credentials.
+	for _, step := range []struct {
+		name, path string
+		header     http.Header
+		status     int
+		rateLimit  bool
+	}{
+		{"anonymous quota exhausted", "csrf", nil, http.StatusTooManyRequests, true},
+		{"first request by JWT", "hello", bearer, http.StatusOK, true},
+		{"second request by session", "me", cookie, http.StatusOK, true},
+		{"session quota exhausted", "me", cookie, http.StatusTooManyRequests, true},
+		{"JWT quota exhausted", "hello", bearer, http.StatusTooManyRequests, true},
+		{"missing cookie rejected before limiting", "me", nil, http.StatusUnauthorized, false},
+	} {
+		res, err := world.GetNoBody(t.Context(), world.PathServerURL("https", step.path), step.header)
+		require.NoError(t, err, step.name)
+		require.Equal(t, step.status, res.StatusCode, step.name)
+		require.Equal(t, step.rateLimit, res.Header.Get(http.RateLimitKey) != "", step.name)
+	}
 }

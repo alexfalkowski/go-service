@@ -13,9 +13,7 @@ import "github.com/alexfalkowski/go-signal/v2"
 // When metrics are disabled (*[Config] is nil), [NewReader] returns a nil reader and
 // [NewMeterProvider] installs and returns the package noop provider.
 var Module = signal.Module(
-	signal.Constructor(NewReader),
-	signal.Constructor(NewMeterProvider),
-	signal.Constructor(NewMeter),
+	signal.Constructor(NewReader, NewMeterProvider, NewMeter),
 	signal.Register(registerMeterProvider),
 )
 

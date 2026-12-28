@@ -31,14 +31,11 @@ import (
 // Missing environment variables and unreadable files fail startup during projection.
 var Module = signal.Module(
 	validate.Module,
-	signal.Constructor(NewDecoder), signal.Constructor(NewConfig[Config]),
-	signal.Constructor(cryptoAESConfig), signal.Constructor(cryptoED25519Config),
-	signal.Constructor(cryptoHMACConfig), signal.Constructor(cryptoRSAConfig),
-	signal.Constructor(environmentConfig), signal.Constructor(cacheConfig),
-	signal.Constructor(idConfig), signal.Constructor(timeConfig),
-	signal.Constructor(pgConfig), signal.Constructor(featureConfig),
-	signal.Constructor(attributeMap), signal.Constructor(metadataLimit),
-	signal.Constructor(loggerConfig), signal.Constructor(tracerConfig), signal.Constructor(metricsConfig),
-	signal.Constructor(propagationConfig),
-	signal.Constructor(accessConfig), signal.Constructor(hooksConfig), signal.Constructor(transportConfigs),
+	signal.Constructor(NewDecoder, NewConfig[Config]),
+	signal.Constructor(cryptoAESConfig, cryptoED25519Config, cryptoHMACConfig, cryptoRSAConfig),
+	signal.Constructor(environmentConfig, cacheConfig, idConfig, timeConfig, pgConfig, featureConfig),
+	signal.Constructor(attributeMap, metadataLimit),
+	signal.Constructor(loggerConfig, tracerConfig, metricsConfig, propagationConfig),
+	signal.Constructor(accessConfig, hooksConfig, transportConfigs),
+	signal.Constructor(sessionConfig, sessionUsers, sessionStore),
 )

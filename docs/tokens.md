@@ -55,7 +55,7 @@ transport:
             hash: file:/etc/secrets/reports-token-hash
 ```
 
-Use the [Casbin model](#access-control-casbin) in `config/rbac.conf` and add the grants below to `config/rbac.csv`. Each route accepts one token kind. Omit the option for public routes.
+Use the [Casbin model](#access-control-casbin) in `config/rbac.conf` and add the grants below to `config/rbac.csv`. Each route accepts one credential kind. Omit the option for public routes.
 
 Use `http.WithRouteAuth` for REST and HTTP RPC, `mvc.WithRouteAuth` for MVC views and `mvc.WithStaticAuth` for static files and asset bundles. These options and gRPC method policies share `auth.Kind` from `github.com/alexfalkowski/go-service/v4/transport/auth`.
 
@@ -65,6 +65,7 @@ Use `http.WithRouteAuth` for REST and HTTP RPC, `mvc.WithRouteAuth` for MVC view
 | `auth.Opaque` | Require a registered opaque token and a Casbin grant. |
 | `auth.JWT` | Require a JWT and a Casbin grant. |
 | `auth.Paseto` | Require a PASETO token and a Casbin grant. |
+| `auth.Session` | Require a [browser session](#browser-sessions) and a Casbin grant. HTTP only. |
 
 Add `signal.Register(registerRoutes)` to your service module. Go-signal injects the REST and RPC servers. Your service supplies the handlers `getReport` and `listLogs`.
 
@@ -89,9 +90,9 @@ p, service:reports, http:GET /reports/{id}, invoke
 p, service:logs, http:POST /einblick.v1.Service/ListLogs, invoke
 ```
 
-Send one `Authorization: Bearer <token>` header over TLS. Redact it at proxies and in application logs. A valid JWT cannot authenticate the opaque route, and an opaque token cannot authenticate the JWT route. The server returns 401 if the selected kind is unconfigured, the request has duplicate authorization headers or the caller sends only a cookie. Malformed bearer headers return 400. There is no login redirect. After authorization, your handler can read the verified subject with `meta.UserID(ctx)`.
+For a bearer route, send one `Authorization: Bearer <token>` header over TLS. Redact it at proxies and in application logs. A valid JWT cannot authenticate the opaque route, and an opaque token cannot authenticate the JWT route. The server returns 401 if the selected kind is unconfigured, the request has duplicate authorization headers or the caller sends only a cookie. Malformed bearer headers return 400. There is no login redirect. After authorization, your handler can read the verified subject with `meta.UserID(ctx)`.
 
-The last authentication option wins. Passing `http.WithRouteAuth(auth.None)` last makes the route public. Unknown enum values return HTTP 401. A specific token kind takes precedence over [operation exemptions](transport.md#http-route-policy) regardless of registration order.
+The last authentication option wins. Passing `http.WithRouteAuth(auth.None)` last makes the route public. Unknown enum values return HTTP 401. An explicit credential takes precedence over [operation exemptions](transport.md#http-route-policy) regardless of registration order.
 
 The route option applies only to incoming HTTP requests. Native gRPC methods and outbound clients have independent token settings.
 
@@ -223,13 +224,78 @@ Keep passwords and production hashes out of Git and logs. A copy of a hash allow
 
 To reset a password, replace its hash. To revoke an account, remove its record. Use `users: []` to deny all logins. Restart every instance after each change. Running instances keep their previous accounts until restarted.
 
-Inject `*http.Config` from `transport/http` and `*bcrypt.Signer` from `crypto/bcrypt` into your MVC route registration function. Check `cfg.IsEnabled() && cfg.Session.IsEnabled()` before registering the login action. Skip registration if either HTTP or local accounts are disabled.
-
-When both are enabled, create the verifier with `verifier := user.NewVerifier(cfg.Session.Users, signer)` from `transport/http/session/user` and pass it to the login action. Treat the resolved configuration as sensitive.
+For password verification alone, omit `store`. Inject `*session.Config` and `*user.Verifier` from `transport/http/session` and `transport/http/session/user` into your MVC route registration function. Check `cfg.IsEnabled()` on the session config before registering the login action. When enabled, pass the verifier to the action.
 
 For each login, call `subject, err := verifier.Verify(name, password)`. A match for `alice` returns `user:alice`. Every failure returns an empty subject and `user.ErrInvalidCredentials`. Show the same failure message for all rejected credentials. Unknown names skip bcrypt, so response times can reveal whether an account exists.
 
-Your service still supplies the login action, session handling and access checks. Keep grants in [Casbin](#access-control-casbin). Configuring accounts alone leaves route access unchanged.
+Configuring accounts alone leaves route access unchanged. To keep a user signed in across requests, enable browser sessions.
+
+## Browser sessions
+
+Use `module.Server` with HTTPS. Your service supplies the login page, login and logout actions, and [Casbin grants](#access-control-casbin). The HTTP transport supplies a shared `*session.Manager` from `transport/http/session` and checks routes marked `auth.Session`. It registers no login URLs or redirects.
+
+For one process, add a bounded store to your [local accounts](#local-mvc-accounts). Both timeouts must be positive. Each valid request to a session route renews the idle timeout up to the fixed lifetime.
+
+```yaml
+transport:
+  http:
+    session:
+      users:
+        - name: alice
+          password_hash: file:/secrets/alice-password-hash
+      idle_timeout: 30m
+      lifetime: 8h
+      store:
+        kind: ttlcache
+        max_entries: 1024
+```
+
+Before login, a [pre-session](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html#possible-csrf-vulnerabilities-in-login-forms) holds the login form's CSRF token. It grants no access to protected routes. A successful login destroys the pre-session and creates an authenticated session.
+
+The in-memory store loses its sessions on restart. Its default limit of 1024 entries covers both kinds of session. At capacity, a new pre-session replaces the least recently used pre-session. If every slot holds an authenticated session, requests for a new pre-session return 503 until a slot opens. Existing sessions can still retrieve their proofs.
+
+For multiple pods, replace only the `store` block below `session`. Use Redis 7 or newer for [conditional expiry](https://redis.io/docs/latest/commands/pexpireat/). Set `SESSION_REDIS_URL` to the same Redis database on every pod. Use a database or endpoint dedicated to this service's sessions. The application cache can be disabled. If it uses Redis, flushing it clears its entire selected database, including any sessions stored there.
+
+```yaml
+store:
+  kind: redis
+  options:
+    url: env:SESSION_REDIS_URL
+```
+
+### Sign in and protect a page
+
+The HTTP module includes `session.Module`, which builds the account verifier, a dedicated session driver and the shared manager. Inject `*session.Manager` in your registration function. A nil manager means the store or HTTP is disabled. Skip login registration in that case. Keep the protection on private routes even when the manager is nil.
+
+1. In a public GET action, call `proof, err := sessions.CSRF(res, req)`. This starts a pre-session when needed. Return the proof in the page or response body with `Cache-Control: no-store`. In MVC actions, get `res` and `req` from `meta.Response(ctx)` and `meta.Request(ctx)` in `net/http/meta`.
+2. Have browser code send the cross-site request forgery (CSRF) proof in the `X-CSRF-Token` header on login, logout and every unsafe session request, including PUT requests for partial views. A plain HTML form cannot set this header. Use a same-origin request such as `fetch`. Keep passwords, cookies and proofs out of URLs, logs and traces.
+3. In your public POST login action, read the credentials from the body and call `proof, err := sessions.Login(res, req, name, password)`. On success, return the new proof to the browser. Login checks bcrypt, invalidates the previous ID and rotates both the proof and the host-only `__Host-session` cookie. The cookie uses `Path=/`, `Secure`, `HttpOnly` and `SameSite=Lax`.
+4. Register the protected handlers and grant the verified subject access. For example, use the following routes and grants for Alice's logs page.
+5. In a POST logout action, call `err := sessions.Logout(res, req)`. The manager checks the proof, deletes the server record and clears the cookie. Check the error before reporting success. The action can use a public route so a missing Casbin grant cannot prevent sign-out.
+
+```go
+server.Get("/logs", page, mvc.WithRouteAuth(auth.Session))
+server.Put("/logs", results, mvc.WithRouteAuth(auth.Session))
+```
+
+```csv
+p, user:alice, http:GET /logs, invoke
+p, user:alice, http:PUT /logs, invoke
+```
+
+The HTTP middleware sets `Cache-Control: no-store` on `auth.Session` routes by default. Keep this policy for personalized pages and responses containing session data.
+
+If the pre-session expires or is evicted before login, the login action returns 401 even with valid credentials. Repeat the public GET request to obtain a fresh cookie and proof before resubmitting. When two logins use the same session, only one can rotate it.
+
+With a `user-id` limiter, public proof, login and logout actions share the anonymous quota. Use [per-path quotas](limiter.md#per-path-quotas) to give them separate limits.
+
+Check every manager error before writing a response. Return it from an MVC controller or pass it to `status.WriteError(req.Context(), res, err)` from `net/http/status`. A missing, forged or expired cookie on a session route returns 401. A missing or invalid proof on a live session returns 403 without extending it. Redis errors return 503. The server never switches to local sessions during an outage.
+
+With both credentials present, the route selects one. A valid bearer cannot replace a missing session. A cookie alone on a bearer route returns 401 with `WWW-Authenticate: Bearer`. Malformed authorization headers still return 400. The limiter, Casbin and your handler all see the same verified `meta.UserID(ctx)` from the top-level `meta` package. A missing policy or grant returns 403 before your handler runs.
+
+### Restarts and revocation
+
+Every pod checks the account against the password hash it loaded at startup. Changing the hash or removing the account invalidates old sessions on each updated pod. Finish rolling out the change to revoke access everywhere. An unchanged account stays signed in across application restarts while Redis retains its data. Logout applies across pods even when another request renews the session concurrently. [Asynchronous Redis replication](https://redis.io/docs/latest/operate/oss_and_stack/management/replication/) can lose an acknowledged logout during failover.
 
 ## Access control (Casbin)
 

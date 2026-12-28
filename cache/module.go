@@ -19,8 +19,6 @@ import (
 // returns a nil *[Cache]. [Register] is still invoked with nil, which makes the package-level helpers behave as if
 // caching is disabled (no-ops / zero values) rather than failing.
 var Module = signal.Module(
-	signal.Constructor(driver.NewDriver),
-	signal.Constructor(NewPinger),
-	signal.Constructor(NewCache),
+	signal.Constructor(driver.NewDriver, NewPinger, NewCache),
 	signal.Register(Register),
 )

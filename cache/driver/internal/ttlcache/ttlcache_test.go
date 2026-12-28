@@ -4,8 +4,6 @@ import (
 	"testing"
 	"testing/synctest"
 
-	"github.com/alexfalkowski/go-service/v4/cache"
-	"github.com/alexfalkowski/go-service/v4/cache/config"
 	drivererrors "github.com/alexfalkowski/go-service/v4/cache/driver/errors"
 	cachettl "github.com/alexfalkowski/go-service/v4/cache/driver/internal/ttlcache"
 	"github.com/alexfalkowski/go-service/v4/context"
@@ -13,13 +11,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-var _ cache.Pinger = (*cachettl.Driver)(nil)
-
 func TestDriverHonorsCanceledContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	d := cachettl.NewDriver(config.DefaultMaxEntries)
+	d := cachettl.NewDriver(1)
 	require.ErrorIs(t, d.Save(ctx, "key", "value", 0), context.Canceled)
 	_, err := d.Get(ctx, "key")
 	require.ErrorIs(t, err, context.Canceled)
@@ -32,7 +28,7 @@ func TestDriverHonorsCanceledContext(t *testing.T) {
 }
 
 func TestDriverGetOrSave(t *testing.T) {
-	d := cachettl.NewDriver(config.DefaultMaxEntries)
+	d := cachettl.NewDriver(1)
 
 	existing, loaded, err := d.GetOrSave(t.Context(), "key", "first", 0)
 	require.NoError(t, err)
@@ -50,14 +46,14 @@ func TestDriverGetOrSave(t *testing.T) {
 }
 
 func TestDriverPingsSuccessfully(t *testing.T) {
-	d := cachettl.NewDriver(config.DefaultMaxEntries)
+	d := cachettl.NewDriver(1)
 
 	require.NoError(t, d.Ping(t.Context()))
 }
 
 func TestDriverExpiresEntries(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		d := cachettl.NewDriver(config.DefaultMaxEntries)
+		d := cachettl.NewDriver(1)
 
 		require.NoError(t, d.Save(t.Context(), "key", "value", time.Nanosecond))
 		time.Sleep(2 * time.Nanosecond)

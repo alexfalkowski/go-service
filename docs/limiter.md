@@ -41,6 +41,10 @@ transport:
 
 ## Per-path quotas
 
+For [browser sessions](tokens.md#browser-sessions), the limiter runs before public handlers identify the user. With a shared `user-id` quota, all browsers use the same anonymous bucket for public proof, login and logout requests. A one-token limit can let the proof request through and reject the login with 429. Give each action its own path quota if needed.
+
+On protected routes, a session and a bearer token for the same subject share the same `user-id` bucket when they use the same quota.
+
 Use `limiter.paths` to give an HTTP route or gRPC method its own quota. For example, these servers allow each verified user 100 requests per second on the default quota and 5 creates per minute on each transport.
 
 ```yaml

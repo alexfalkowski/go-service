@@ -5,8 +5,9 @@
 // Enable transport.http in your service configuration and add a route registration function to your service module with signal.Register.
 // [github.com/alexfalkowski/go-service/v4/module.Server] supplies the REST, RPC and MVC servers. For raw handlers, request a *[Router] and call [Router.HandleRoute].
 //
-// Routes are public by default. Configure verifiers under transport.http.token and grants under transport.access.
-// Use [github.com/alexfalkowski/go-service/v4/net/http.WithRouteAuth] to select a token kind or allow anonymous access on a route.
+// Routes are public by default. Configure bearer verifiers under transport.http.token or browser sessions under transport.http.session.
+// Use [github.com/alexfalkowski/go-service/v4/net/http.WithRouteAuth] to select the required credential and grant access under transport.access.
+// For browser login and logout, inject a [github.com/alexfalkowski/go-service/v4/transport/http/session.Manager] pointer into your registration function.
 // Anonymous routes still consume rate limits. Health and metrics endpoints normally bypass both authentication and rate limiting.
 //
 // Set transport.http.tls.cert and transport.http.tls.key to serve HTTPS. Add transport.http.tls.ca to require client certificates.

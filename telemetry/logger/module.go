@@ -13,8 +13,7 @@ import "github.com/alexfalkowski/go-signal/v2"
 // When logging is disabled (*[Config] is nil), [NewLogger] returns a nil *[Logger]
 // and `convertLogger` will therefore provide a nil `*slog.Logger`.
 var Module = signal.Module(
-	signal.Constructor(NewLogger),
-	signal.Constructor(convertLogger),
+	signal.Constructor(NewLogger, convertLogger),
 	signal.BeforeRegister(registerLogger),
 )
 

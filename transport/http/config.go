@@ -1,9 +1,9 @@
 package http
 
 import (
-	"github.com/alexfalkowski/go-service/v4/config/server"
+	server "github.com/alexfalkowski/go-service/v4/config/server"
 	"github.com/alexfalkowski/go-service/v4/net/http/content/stream"
-	netserver "github.com/alexfalkowski/go-service/v4/net/server"
+	net "github.com/alexfalkowski/go-service/v4/net/server"
 	"github.com/alexfalkowski/go-service/v4/time"
 	"github.com/alexfalkowski/go-service/v4/transport/http/session"
 )
@@ -25,7 +25,7 @@ import (
 //
 // The struct tags are compatible with the repository's config decoder (YAML/JSON/TOML).
 type Config struct {
-	// Session supplies local MVC accounts independently of bearer authentication.
+	// Session configures local MVC accounts and optional browser sessions independently of bearer authentication.
 	Session *session.Config `yaml:"session,omitempty" json:"session,omitempty" toml:"session,omitempty"`
 
 	// Config supplies common listener and authentication settings.
@@ -80,7 +80,7 @@ func (c *Config) GetWriteTimeout() time.Duration {
 }
 
 // newStreamOptions shares the HTTP server's limits and drain signal across REST and RPC streams.
-func newStreamOptions(cfg *Config, drain *netserver.Drain) stream.Options {
+func newStreamOptions(cfg *Config, drain *net.Drain) stream.Options {
 	if !cfg.IsEnabled() {
 		return stream.Options{}
 	}

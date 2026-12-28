@@ -31,6 +31,8 @@ func NewDriver(lc signal.Lifecycle, fs *os.FS, cfg *config.Config, log *logger.L
 		return nil, drivererrors.ErrInvalidURL
 	}
 
+	// Bound socket reads and writes by the caller's deadline.
+	opts.ContextTimeoutEnabled = true
 	opts.MaintNotificationsConfig = &notifications.Config{
 		Mode: notifications.ModeDisabled,
 	}

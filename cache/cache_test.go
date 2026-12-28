@@ -676,11 +676,12 @@ func TestNewDriverRejectsInvalidCacheConfiguration(t *testing.T) {
 
 func TestNewDriverAndCacheSupportDisabledConfiguration(t *testing.T) {
 	t.Run("driver", func(t *testing.T) {
-		_, err := driver.NewDriver(driver.DriverParams{
+		d, err := driver.NewDriver(driver.DriverParams{
 			Lifecycle: signaltest.NewLifecycle(t),
 			FS:        test.FS,
 		})
 		require.NoError(t, err)
+		require.Nil(t, d)
 	})
 
 	t.Run("cache", func(t *testing.T) {
@@ -791,7 +792,7 @@ func TestGetValidEmptyBufferCache(t *testing.T) {
 
 func TestGetMissingCache(t *testing.T) {
 	lc := signaltest.NewLifecycle(t)
-	cfg := &config.Config{Kind: "ttlcache", MaxEntries: config.DefaultMaxEntries}
+	cfg := &config.Config{Kind: "ttlcache"}
 
 	d, err := driver.NewDriver(driver.DriverParams{
 		Lifecycle: lc,
@@ -820,7 +821,7 @@ func TestGetMissingCache(t *testing.T) {
 }
 
 func TestGetExpiredCacheLeavesDestinationUnchanged(t *testing.T) {
-	cfg := &config.Config{Kind: "ttlcache", MaxEntries: config.DefaultMaxEntries}
+	cfg := &config.Config{Kind: "ttlcache"}
 	c := cache.NewCache(cache.CacheParams{
 		Config:     cfg,
 		Compressor: test.Compressor,

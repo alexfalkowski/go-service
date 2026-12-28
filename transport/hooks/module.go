@@ -11,6 +11,5 @@ import "github.com/alexfalkowski/go-signal/v2"
 // Disabled behavior: if hooks configuration is disabled (nil *[Config]), [NewHook] returns (nil, nil) so
 // downstream consumers can treat webhook verification/signing as optional.
 var Module = signal.Module(
-	signal.Constructor(NewGenerator),
-	signal.Constructor(NewHook),
+	signal.Constructor(NewGenerator, NewHook),
 )

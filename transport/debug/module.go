@@ -19,7 +19,6 @@ import (
 // Register attaches handlers to the debug mux only when the debug server is enabled. The mux is then
 // used by the debug server when it is enabled via configuration.
 var Module = signal.Module(
-	signal.Constructor(http.NewServeMux),
-	signal.Constructor(NewServer),
+	signal.Constructor(http.NewServeMux, NewServer),
 	signal.Register(Register),
 )

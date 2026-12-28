@@ -28,11 +28,12 @@ import (
 // top-level wiring supplies that dependency through [github.com/alexfalkowski/go-service/v4/module.Library]
 // via [github.com/alexfalkowski/go-service/v4/crypto.Module].
 var Module = signal.Module(
-	signal.Constructor(ksuid.NewGenerator),
-	signal.Constructor(nanoid.NewGenerator),
-	signal.Constructor(ulid.NewGenerator),
-	signal.Constructor(uuid.NewGenerator),
-	signal.Constructor(xid.NewGenerator),
-	signal.Constructor(NewMap),
-	signal.Constructor(NewGenerator),
+	signal.Constructor(
+		ksuid.NewGenerator,
+		nanoid.NewGenerator,
+		ulid.NewGenerator,
+		uuid.NewGenerator,
+		xid.NewGenerator,
+	),
+	signal.Constructor(NewMap, NewGenerator),
 )

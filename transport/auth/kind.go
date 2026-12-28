@@ -21,3 +21,6 @@ const JWT Kind = 2
 
 // Paseto requires a PASETO bearer token.
 const Paseto Kind = 3
+
+// Session requires a browser session on an HTTP route.
+const Session Kind = 4

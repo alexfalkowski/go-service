@@ -46,11 +46,11 @@ func TestConfigAcceptsValidLimitsAndRejectsInvalidLimits(t *testing.T) {
 	}{
 		{
 			name: "valid",
-			cfg:  &config.Config{MaxEntries: config.DefaultMaxEntries},
+			cfg:  &config.Config{MaxEntries: 2},
 		},
 		{
 			name: "valid max size",
-			cfg:  &config.Config{MaxSize: bytes.MaxConfigSize, MaxEntries: config.DefaultMaxEntries},
+			cfg:  &config.Config{MaxSize: bytes.MaxConfigSize},
 		},
 		{
 			name: "valid max entries",
@@ -66,12 +66,12 @@ func TestConfigAcceptsValidLimitsAndRejectsInvalidLimits(t *testing.T) {
 		},
 		{
 			name: "negative max size",
-			cfg:  &config.Config{MaxSize: -1, MaxEntries: config.DefaultMaxEntries},
+			cfg:  &config.Config{MaxSize: -1},
 			err:  true,
 		},
 		{
 			name: "oversized max size",
-			cfg:  &config.Config{MaxSize: bytes.MaxConfigSize + 1, MaxEntries: config.DefaultMaxEntries},
+			cfg:  &config.Config{MaxSize: bytes.MaxConfigSize + 1},
 			err:  true,
 		},
 		{
