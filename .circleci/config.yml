@@ -43,7 +43,7 @@ commands:
 executors:
   go:
     docker:
-      - image: &go_image alexfalkowski/go:5.45
+      - image: &go_image alexfalkowski/go:5.46
   go-with-postgres-valkey-status-observability:
     docker:
       - image: *go_image
