@@ -57,7 +57,22 @@ executors:
         command: server -config env:CONFIG
         environment:
           CONFIG: yaml:ZW52aXJvbm1lbnQ6IGRldmVsb3BtZW50CmhlYWx0aDoKICBkdXJhdGlvbjogMXMKICB0aW1lb3V0OiAxcwppZDoKICBraW5kOiB1dWlkCnRlbGVtZXRyeToKICBsb2dnZXI6CiAgICBraW5kOiB0ZXh0CiAgICBsZXZlbDogaW5mbwp0cmFuc3BvcnQ6CiAgaHR0cDoKICAgIGFkZHJlc3M6IHRjcDovLzo2MDAwCiAgICB0aW1lb3V0OiAxMHMK
-      - image: grafana/otel-lgtm:latest
+      - image: otel/opentelemetry-collector
+        command: ["--config=env:OTEL_CONFIG"]
+        environment:
+          OTEL_CONFIG: |
+            receivers:
+              otlp:
+                protocols:
+                  grpc: {endpoint: "0.0.0.0:4317"}
+                  http: {endpoint: "0.0.0.0:4318"}
+            exporters:
+              nop: {}
+            service:
+              pipelines:
+                logs: {receivers: [otlp], exporters: [nop]}
+                metrics: {receivers: [otlp], exporters: [nop]}
+                traces: {receivers: [otlp], exporters: [nop]}
   release:
     docker:
       - image: alexfalkowski/release:8.71
