@@ -115,7 +115,6 @@ kind = "nts"
 endpoint = "time.cloudflare.com"
 
 [transport.access]
-model = "file:../test/configs/rbac.conf"
 policy = "file:../test/configs/rbac.csv"
 
 [transport.debug]

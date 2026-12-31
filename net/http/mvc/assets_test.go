@@ -22,6 +22,7 @@ import (
 )
 
 func TestNewServerAppliesAssetAuthenticationOptions(t *testing.T) {
+	jwt := mvc.WithStaticAuth(auth.JWT, "assets:read", "ignored")
 	for _, scenario := range []struct {
 		name    string
 		options []mvc.StaticOption
@@ -29,10 +30,10 @@ func TestNewServerAppliesAssetAuthenticationOptions(t *testing.T) {
 	}{
 		{name: "public without an option", kind: auth.None},
 		{name: "unauthenticated", options: []mvc.StaticOption{mvc.WithStaticAuth(auth.None)}, kind: auth.None},
-		{name: "authenticated", options: []mvc.StaticOption{mvc.WithStaticAuth(auth.JWT)}, kind: auth.JWT},
-		{name: "last kind", options: []mvc.StaticOption{mvc.WithStaticAuth(auth.JWT), mvc.WithStaticAuth(auth.Paseto)}, kind: auth.Paseto},
-		{name: "clear kind", options: []mvc.StaticOption{mvc.WithStaticAuth(auth.JWT), mvc.WithStaticAuth(auth.None)}, kind: auth.None},
-		{name: "clear exemption", options: []mvc.StaticOption{mvc.WithStaticAuth(auth.None), mvc.WithStaticAuth(auth.Opaque)}, kind: auth.Opaque},
+		{name: "authenticated", options: []mvc.StaticOption{jwt}, kind: auth.JWT},
+		{name: "last kind", options: []mvc.StaticOption{jwt, mvc.WithStaticAuth(auth.Paseto, "assets:read")}, kind: auth.Paseto},
+		{name: "clear kind", options: []mvc.StaticOption{jwt, mvc.WithStaticAuth(auth.None)}, kind: auth.None},
+		{name: "clear exemption", options: []mvc.StaticOption{mvc.WithStaticAuth(auth.None), mvc.WithStaticAuth(auth.Opaque, "assets:read")}, kind: auth.Opaque},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			assets, err := mvc.NewAssets(test.FileSystem, "/assets", []mvc.Asset{
@@ -53,6 +54,9 @@ func TestNewServerAppliesAssetAuthenticationOptions(t *testing.T) {
 			req, res := serveGet(t.Context(), mux, "/assets/robots.txt")
 			require.Equal(t, http.StatusOK, res.Code)
 			require.Equal(t, scenario.kind, policy.AuthKind(req))
+			if scenario.kind != auth.None {
+				require.Equal(t, "assets:read", policy.Permission(req))
+			}
 			require.Empty(t, res.Header().Get("Cache-Control"))
 		})
 	}

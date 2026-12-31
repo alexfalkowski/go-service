@@ -477,7 +477,6 @@ func verifyDebugConfig(t *testing.T, cfg *config.Config) {
 func verifyGRPCConfig(t *testing.T, cfg *config.Config) {
 	t.Helper()
 
-	require.Equal(t, "file:../test/configs/rbac.conf", cfg.Transport.Access.Model)
 	require.Equal(t, "file:../test/configs/rbac.csv", cfg.Transport.Access.Policy)
 	require.True(t, cfg.Transport.GRPC.Token.IsEnabled())
 	require.Equal(t, time.Hour, cfg.Transport.GRPC.Token.JWT.Expiration)

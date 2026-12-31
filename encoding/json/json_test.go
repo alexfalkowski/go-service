@@ -109,8 +109,8 @@ func TestMarshalProducesEncodedValue(t *testing.T) {
 
 	data, err := json.Marshal(msg)
 	require.NoError(t, err)
-	require.JSONEq(t, "{\"test\":\"test\"}", string(data))
-	require.Contains(t, string(data), "\n  \"test\": \"test\"\n")
+	require.JSONEq(t, "{\"test\":\"test\"}", bytes.String(data))
+	require.Contains(t, bytes.String(data), "\n  \"test\": \"test\"\n")
 }
 
 func TestMarshalReturnsError(t *testing.T) {

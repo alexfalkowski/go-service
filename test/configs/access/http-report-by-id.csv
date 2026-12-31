@@ -1,1 +1,1 @@
-p, reporting, http:GET /reports/{id}, invoke
+p, reporting, reports:read

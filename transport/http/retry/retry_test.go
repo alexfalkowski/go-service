@@ -5,6 +5,7 @@ import (
 	"testing"
 	"testing/synctest"
 
+	"github.com/alexfalkowski/go-service/v4/bytes"
 	"github.com/alexfalkowski/go-service/v4/context"
 	"github.com/alexfalkowski/go-service/v4/env"
 	"github.com/alexfalkowski/go-service/v4/internal/test"
@@ -442,7 +443,7 @@ func TestRoundTripperReturnsFinalRetryableResponseWhenExhausted(t *testing.T) {
 
 	body, _, readErr := io.ReadAll(res.Body)
 	require.NoError(t, readErr)
-	require.Equal(t, "second failure", string(body))
+	require.Equal(t, "second failure", bytes.String(body))
 	require.NoError(t, res.Body.Close())
 	require.Equal(t, 2, rt.Calls)
 }

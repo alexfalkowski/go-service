@@ -9,7 +9,6 @@
 // Set transport.http.limiter.kind or transport.grpc.limiter.kind to choose which requests share a quota.
 //
 //   - "user-id": [meta.UserID]
-//   - "transport-service-method": [meta.TransportServiceMethod]
 //   - "service-method": [meta.ServiceMethod]
 //   - "ip": [meta.IPAddr]
 //   - "user-agent": [meta.UserAgent]
@@ -21,16 +20,10 @@
 // JWT/PASETO tokens this is the subject claim. Prefer it for per-principal
 // quotas when authenticated identity is available.
 //
-// The "transport-service-method" key prefixes that service-method value with
-// the transport name, such as "http:GET /users/{id}" or
-// "grpc:/users.v1.Users/Get". Use it when HTTP and gRPC operations should have
-// independent limiter buckets even if their service-method values overlap.
-//
 // The "service-method" key uses transport metadata populated by the HTTP and
 // gRPC metadata layers. HTTP stores the matched request pattern when available
-// and otherwise the URL path; gRPC stores the full method name. Prefer
-// "transport-service-method" unless cross-transport operations intentionally
-// share quota.
+// and otherwise the URL path. gRPC stores the full method name. The standard
+// HTTP and gRPC stacks construct separate limiters with independent quotas.
 //
 // The "ip" key uses IP metadata populated by transport metadata middleware. That
 // middleware intentionally trusts common forwarding headers such as

@@ -1,2 +1,1 @@
-p, test, http:/api/reports, invoke
-p, test, http:/api/users, invoke
+p, test, api:read

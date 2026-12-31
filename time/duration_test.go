@@ -3,6 +3,7 @@ package time_test
 import (
 	"testing"
 
+	"github.com/alexfalkowski/go-service/v4/bytes"
 	"github.com/alexfalkowski/go-service/v4/encoding/json"
 	"github.com/alexfalkowski/go-service/v4/time"
 	"github.com/stretchr/testify/require"
@@ -27,7 +28,7 @@ func TestDurationTextRoundTrip(t *testing.T) {
 
 	text, err := duration.MarshalText()
 	require.NoError(t, err)
-	require.Equal(t, "5.25s", string(text))
+	require.Equal(t, "5.25s", bytes.String(text))
 
 	var decoded time.Duration
 	require.NoError(t, decoded.UnmarshalText(text))
@@ -41,7 +42,7 @@ func TestDurationJSONRoundTrip(t *testing.T) {
 
 	data, err := json.Marshal(duration)
 	require.NoError(t, err)
-	require.Equal(t, `"3m15s"`, string(data))
+	require.Equal(t, `"3m15s"`, bytes.String(data))
 
 	var decoded time.Duration
 	require.NoError(t, json.Unmarshal(data, &decoded))
@@ -53,8 +54,11 @@ func TestDurationTextRejectsInvalidValue(t *testing.T) {
 
 	var duration time.Duration
 
-	err := duration.UnmarshalText([]byte("not-a-duration"))
+	text := []byte("not-a-duration")
+	err := duration.UnmarshalText(text)
 	require.Error(t, err)
+	clear(text)
+	require.ErrorContains(t, err, "not-a-duration")
 }
 
 func TestDurationJSONRejectsInvalidValue(t *testing.T) {
@@ -120,9 +124,9 @@ func TestDurationZeroValueEncodesAsZero(t *testing.T) {
 
 	text, err := duration.MarshalText()
 	require.NoError(t, err)
-	require.Equal(t, "0s", string(text))
+	require.Equal(t, "0s", bytes.String(text))
 
 	data, err := json.Marshal(duration)
 	require.NoError(t, err)
-	require.Equal(t, `"0s"`, string(data))
+	require.Equal(t, `"0s"`, bytes.String(data))
 }

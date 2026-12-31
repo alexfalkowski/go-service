@@ -188,7 +188,6 @@ func TestRoundTripperStoresServiceMethod(t *testing.T) {
 		env.UserAgent("agent"),
 		test.StaticIDGenerator("request-id"),
 		test.RoundTripperFunc(func(req *http.Request) (*http.Response, error) {
-			require.Equal(t, meta.Ignored("http"), meta.Transport(req.Context()))
 			require.Equal(t, meta.Ignored("/users/123"), meta.ServiceMethod(req.Context()))
 			require.NotContains(t, meta.Strings(req.Context()), meta.ServiceMethodKey)
 
@@ -274,7 +273,6 @@ func TestHandlerStoresServiceMethodFromPath(t *testing.T) {
 	res := httptest.NewRecorder()
 
 	handler.ServeHTTP(res, req, func(_ http.ResponseWriter, req *http.Request) {
-		require.Equal(t, meta.Ignored("http"), meta.Transport(req.Context()))
 		require.Equal(t, meta.Ignored("/users/123"), meta.ServiceMethod(req.Context()))
 		require.NotContains(t, meta.Strings(req.Context()), meta.ServiceMethodKey)
 	})
@@ -303,7 +301,6 @@ func TestHandlerStoresServiceMethodFromPattern(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			handler := httpmeta.NewHandler(env.UserAgent("agent"), env.Version("v1"), test.StaticIDGenerator("request-id"), tt.mux, 1024)
 			chain := http.NewChainedHandlers(handler, test.RequestMiddleware(func(req *http.Request) {
-				require.Equal(t, meta.Ignored("http"), meta.Transport(req.Context()))
 				require.Equal(t, meta.Ignored(tt.service), meta.ServiceMethod(req.Context()))
 				require.Equal(t, tt.pattern, req.Pattern)
 				require.NotContains(t, meta.Strings(req.Context()), meta.ServiceMethodKey)

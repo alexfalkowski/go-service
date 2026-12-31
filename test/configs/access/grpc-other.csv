@@ -1,1 +1,1 @@
-p, test, grpc:/greet.v1.GreeterService/Other, invoke
+p, test, greetings:other

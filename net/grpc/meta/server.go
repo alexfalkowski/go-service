@@ -46,7 +46,6 @@ type Server struct {
 // For non-ignored methods, the interceptor:
 //
 //   - copies incoming metadata from the request context
-//   - stores "grpc" as the ignored transport attribute
 //   - resolves "user-agent" and "request-id", preferring existing context
 //     attributes and then incoming metadata values
 //   - stores the RPC full method name as the ignored service-method attribute
@@ -78,7 +77,6 @@ func (s *Server) UnaryInterceptor() grpc.UnaryServerInterceptor {
 			return nil, status.SafeError(codes.InvalidArgument, err)
 		}
 		ctx = meta.WithAttributes(ctx,
-			meta.WithTransport(meta.Ignored("grpc")),
 			meta.WithUserAgent(ua),
 			meta.WithRequestID(id),
 			meta.WithServiceMethod(meta.Ignored(info.FullMethod)),
@@ -101,7 +99,7 @@ func (s *Server) UnaryInterceptor() grpc.UnaryServerInterceptor {
 // visible to downstream stream interceptors that need request metadata for resource controls.
 //
 // The interceptor performs the same metadata-to-context projection as [Server.UnaryInterceptor], but applies it to
-// the wrapped stream context, stores "grpc" as the ignored transport attribute, and emits response headers
+// the wrapped stream context and emits response headers
 // through the stream API.
 func (s *Server) StreamInterceptor() grpc.StreamServerInterceptor {
 	serviceVersion := s.version.String()
@@ -128,7 +126,6 @@ func (s *Server) StreamInterceptor() grpc.StreamServerInterceptor {
 			auth = a
 		}
 		ctx = meta.WithAttributes(ctx,
-			meta.WithTransport(meta.Ignored("grpc")),
 			meta.WithUserAgent(ua),
 			meta.WithRequestID(id),
 			meta.WithServiceMethod(meta.Ignored(info.FullMethod)),

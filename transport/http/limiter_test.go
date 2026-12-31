@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/alexfalkowski/go-service/v4/bytes"
 	"github.com/alexfalkowski/go-service/v4/context"
 	"github.com/alexfalkowski/go-service/v4/id/uuid"
 	"github.com/alexfalkowski/go-service/v4/internal/test"
@@ -47,7 +48,6 @@ func TestServerLimiter(t *testing.T) {
 		{name: "limits by user agent", kind: "user-agent"},
 		{name: "limits by IP address", kind: "ip"},
 		{name: "limits by service method", kind: "service-method"},
-		{name: "limits by transport service method", kind: "transport-service-method"},
 	}
 
 	for _, key := range keys {
@@ -106,41 +106,37 @@ func TestServerLimiterMatchesRoutePattern(t *testing.T) {
 }
 
 func TestServerLimiterSeparatesRouteMisses(t *testing.T) {
-	for _, kind := range []string{"service-method", "transport-service-method"} {
-		t.Run(kind, func(t *testing.T) {
-			cfg := test.NewLimiterConfig(kind, "1m", 1)
-			cfg.Paths = map[string]limiter.PathConfig{"/api/reports": {Tokens: new(uint64(2))}}
-			world := test.NewWorld(t, test.WithWorldHTTP(), test.WithWorldServerLimiter(cfg),
-				test.WithWorldToken(auth.JWT, nil, test.NewVerifier("test")),
-				test.WithWorldAccessPolicy(t, "http-api.csv"))
-			for _, path := range []string{"/api/reports", "/api/users"} {
-				world.HandleRoute(path, http.HandlerFunc(func(res http.ResponseWriter, _ *http.Request) {
-					res.WriteHeader(http.StatusNoContent)
-				}), http.WithRouteAuth(auth.JWT))
-			}
-			world.Start()
+	cfg := test.NewLimiterConfig("service-method", "1m", 1)
+	cfg.Paths = map[string]limiter.PathConfig{"/api/reports": {Tokens: new(uint64(2))}}
+	world := test.NewWorld(t, test.WithWorldHTTP(), test.WithWorldServerLimiter(cfg),
+		test.WithWorldToken(auth.JWT, nil, test.NewVerifier("test")),
+		test.WithWorldAccessPolicy(t, "http-api.csv"))
+	for _, path := range []string{"/api/reports", "/api/users"} {
+		world.HandleRoute(path, http.HandlerFunc(func(res http.ResponseWriter, _ *http.Request) {
+			res.WriteHeader(http.StatusNoContent)
+		}), http.WithRouteAuth(auth.JWT, "api:read"))
+	}
+	world.Start()
 
-			miss := world.PathServerURL("http", "api%2Freports")
-			res, err := world.GetNoBody(t.Context(), miss, nil)
-			require.NoError(t, err)
-			require.Equal(t, http.StatusNotFound, res.StatusCode)
-			require.Equal(t, `"default";q=1;w=60`, res.Header.Get(http.RateLimitPolicyKey))
+	miss := world.PathServerURL("http", "api%2Freports")
+	res, err := world.GetNoBody(t.Context(), miss, nil)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusNotFound, res.StatusCode)
+	require.Equal(t, `"default";q=1;w=60`, res.Header.Get(http.RateLimitPolicyKey))
 
-			res, err = world.GetNoBody(t.Context(), miss, nil)
-			require.NoError(t, err)
-			require.Equal(t, http.StatusTooManyRequests, res.StatusCode)
+	res, err = world.GetNoBody(t.Context(), miss, nil)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusTooManyRequests, res.StatusCode)
 
-			res, err = world.GetNoBody(t.Context(), world.PathServerURL("http", "api%2Fusers"), nil)
-			require.NoError(t, err)
-			require.Equal(t, http.StatusNotFound, res.StatusCode)
+	res, err = world.GetNoBody(t.Context(), world.PathServerURL("http", "api%2Fusers"), nil)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusNotFound, res.StatusCode)
 
-			header := http.Header{http.AuthorizationKey: {"Bearer test"}}
-			for _, path := range []string{"api/reports", "api/users"} {
-				res, err = world.GetNoBody(t.Context(), world.PathServerURL("http", path), header)
-				require.NoError(t, err)
-				require.Equal(t, http.StatusNoContent, res.StatusCode, path)
-			}
-		})
+	header := http.Header{http.AuthorizationKey: {"Bearer test"}}
+	for _, path := range []string{"api/reports", "api/users"} {
+		res, err = world.GetNoBody(t.Context(), world.PathServerURL("http", path), header)
+		require.NoError(t, err)
+		require.Equal(t, http.StatusNoContent, res.StatusCode, path)
 	}
 }
 
@@ -243,7 +239,6 @@ func TestClientLimiterRejectsExcessRequests(t *testing.T) {
 		{name: "limits by user agent", kind: "user-agent"},
 		{name: "limits by IP address", kind: "ip"},
 		{name: "limits by service method", kind: "service-method"},
-		{name: "limits by transport service method", kind: "transport-service-method"},
 	}
 
 	for _, key := range keys {
@@ -322,7 +317,7 @@ func TestServerLimiterUsesVerifiedUserID(t *testing.T) {
 		test.WithWorldAccessPolicy(t, "http-get-hello.csv"),
 		test.WithWorldHTTP(),
 	)
-	world.HandleHello(http.WithRouteAuth(auth.JWT))
+	world.HandleHello(http.WithRouteAuth(auth.JWT, "hello:read"))
 	world.Start()
 
 	url := world.PathServerURL("http", "hello")
@@ -378,13 +373,13 @@ func TestServerLimiterSharesQuotaBetweenSessionAndJWT(t *testing.T) {
 	jwt := token.NewToken(test.NewToken(), auth.JWT, test.FS, uuid.NewGenerator(), test.Name)
 	signed, err := jwt.Generate("GET /hello", "user:alice")
 	require.NoError(t, err)
-	bearer := http.Header{http.AuthorizationKey: {"Bearer " + string(signed)}}
+	bearer := http.Header{http.AuthorizationKey: {"Bearer " + bytes.String(signed)}}
 
 	world := test.NewSessionWorld(t, test.NewSessionConfig(t, "ttlcache"),
 		test.WithWorldServerLimiter(test.NewLimiterConfig("user-id", "1m", 2)),
 		test.WithWorldToken(auth.JWT, nil, jwt),
 		test.WithWorldAccessPolicy(t, "session-me-and-hello.csv"))
-	world.HandleHello(http.WithRouteAuth(auth.JWT))
+	world.HandleHello(http.WithRouteAuth(auth.JWT, "hello:read"))
 
 	// The proof and login requests exhaust the anonymous quota.
 	anonymous := world.SessionProof()

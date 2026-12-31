@@ -218,7 +218,7 @@ func (r *RequestBodyRecorderRoundTripper) RoundTrip(req *http.Request) (*http.Re
 		return nil, err
 	}
 
-	r.Bodies = append(r.Bodies, string(body))
+	r.Bodies = append(r.Bodies, bytes.String(body))
 
 	return ResponseWithStatus(defaultStatus(r.Status, http.StatusServiceUnavailable)), nil
 }
@@ -239,7 +239,7 @@ func (r *TransportErrorThenSuccessRoundTripper) RoundTrip(req *http.Request) (*h
 	}
 
 	r.Calls++
-	r.Bodies = append(r.Bodies, string(body))
+	r.Bodies = append(r.Bodies, bytes.String(body))
 	if r.Calls == 1 {
 		return nil, defaultError(r.Err, io.ErrUnexpectedEOF)
 	}
@@ -270,7 +270,7 @@ func (r *OriginalBodyRoundTripper) RoundTrip(req *http.Request) (*http.Response,
 	}
 
 	r.Calls++
-	r.Bodies = append(r.Bodies, string(body))
+	r.Bodies = append(r.Bodies, bytes.String(body))
 
 	return ResponseWithStatus(http.StatusServiceUnavailable), nil
 }

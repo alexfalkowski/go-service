@@ -6,7 +6,7 @@
 //
 //   - Methods are public unless a method or service policy requires authentication.
 //     Public methods retain metadata extraction, logging and limiting.
-//   - Protected methods require a verified token and a matching access grant.
+//   - Protected methods require a verified token and a grant for the selected permission.
 //   - Operation unary methods skip server request telemetry and bypass metadata
 //     extraction, token verification, limiting, and access control.
 //   - Operation streams retain metadata extraction and stream limiting, but

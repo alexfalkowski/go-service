@@ -96,7 +96,7 @@ func (s *Server) Route[Model any](pattern string, action Action[Model], opts ...
 
 func (s *Server) registerRoute(pattern string, handler http.HandlerFunc, options *routeOptions) {
 	s.router.HandleRoute(pattern, handler,
-		http.WithRouteAuth(options.auth),
+		http.WithRouteAuth(options.auth.Kind, options.auth.Permission),
 		http.WithRouteCacheControl(options.cacheControl),
 		http.WithRouteSessionRedirect(options.sessionRedirect),
 	)

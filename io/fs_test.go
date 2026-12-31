@@ -4,6 +4,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/alexfalkowski/go-service/v4/bytes"
 	"github.com/alexfalkowski/go-service/v4/io"
 	"github.com/alexfalkowski/go-service/v4/time"
 	"github.com/stretchr/testify/require"
@@ -20,7 +21,7 @@ func TestSubReadsWithinDirectory(t *testing.T) {
 
 	data, err := io.ReadFile(sub, "file.txt")
 	require.NoError(t, err)
-	require.Equal(t, " contents \n", string(data))
+	require.Equal(t, " contents \n", bytes.String(data))
 
 	_, err = io.Sub(fsys, "../assets")
 	require.ErrorIs(t, err, io.ErrInvalid)

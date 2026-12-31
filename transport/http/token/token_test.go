@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/alexfalkowski/go-service/v4/bytes"
 	"github.com/alexfalkowski/go-service/v4/env"
 	"github.com/alexfalkowski/go-service/v4/internal/test"
 	"github.com/alexfalkowski/go-service/v4/meta"
@@ -82,7 +83,7 @@ func TestHandlerVerifiesTokenForMethodPath(t *testing.T) {
 	policy := http.NewRoutePolicy()
 	http.NewRouter(mux, policy).HandleRoute("PATCH /users/{id}", http.HandlerFunc(func(res http.ResponseWriter, _ *http.Request) {
 		res.WriteHeader(http.StatusNoContent)
-	}), http.WithRouteAuth(auth.JWT))
+	}), http.WithRouteAuth(auth.JWT, "users:update"))
 
 	tests := []struct {
 		name   string
@@ -133,7 +134,8 @@ func TestAccessHandler(t *testing.T) {
 			router := http.NewRouter(mux, policy)
 			handlerFunc := http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})
 			router.HandleRoute("GET /service/healthz", handlerFunc, http.WithRouteOperation())
-			router.HandleRoute("GET /users/{id}", handlerFunc, http.WithRouteAuth(auth.JWT))
+			router.HandleRoute("GET /users/{id}", handlerFunc, http.WithRouteAuth(auth.JWT, "users:read"))
+			router.HandleRoute("GET /reports", handlerFunc, http.WithRouteAuth(auth.JWT))
 			handler := httptoken.NewAccessHandler(policy, tt.controller)
 			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, tt.path, http.NoBody)
 			require.NoError(t, err)
@@ -242,7 +244,7 @@ type audienceVerifier struct {
 
 func (v *audienceVerifier) Verify(token []byte, aud string) (string, error) {
 	v.aud = aud
-	if string(token) != v.token {
+	if bytes.String(token) != v.token {
 		return strings.Empty, test.ErrInvalid
 	}
 
@@ -273,6 +275,13 @@ var accessHandlerTests = []accessHandlerTest{
 		controller: accessControllerFunc(func(context.Context) (bool, error) { return true, nil }),
 	},
 	{
+		name:       "missing permission is forbidden",
+		path:       "/reports",
+		status:     http.StatusForbidden,
+		user:       "frontend",
+		controller: accessControllerFunc(func(context.Context) (bool, error) { return true, nil }),
+	},
+	{
 		name:       "controller error is internal server error",
 		path:       "/users/123",
 		status:     http.StatusInternalServerError,
@@ -298,6 +307,6 @@ var accessHandlerTests = []accessHandlerTest{
 
 type accessControllerFunc func(context.Context) (bool, error)
 
-func (f accessControllerFunc) HasAccess(ctx context.Context) (bool, error) {
+func (f accessControllerFunc) HasAccess(ctx context.Context, _ string) (bool, error) {
 	return f(ctx)
 }

@@ -17,10 +17,8 @@ import (
 type Config struct {
 	// Access configures shared authorization policy for HTTP and gRPC.
 	//
-	// When nil, token-protected HTTP routes deny access. When configured, the same controller is injected into
-	// HTTP and gRPC server middleware/interceptors, and policies distinguish protocols through
-	// meta.TransportServiceMethod values such as "http:GET /users/{id}" or
-	// "grpc:/package.Service/Method".
+	// Protected routes and methods deny access without a grant. Routes and
+	// methods with the same permission share grants across transports.
 	Access *access.Config `yaml:"access,omitempty" json:"access,omitempty" toml:"access,omitempty"`
 
 	// Debug configures the separate HTTP listener for diagnostic endpoints.

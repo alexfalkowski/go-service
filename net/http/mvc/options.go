@@ -12,7 +12,7 @@ type routeOptions struct {
 	redirect        *string
 	sessionRedirect string
 	cacheControl    string
-	auth            auth.Kind
+	auth            auth.Policy
 }
 
 // StaticOption configures static file response behavior.
@@ -40,9 +40,12 @@ func (f staticOptionFunc) apply(o *staticOptions) {
 // WithRouteAuth sets the authentication policy for an MVC route.
 // Omitting this option leaves the route public.
 // See [github.com/alexfalkowski/go-service/v4/net/http.WithRouteAuth] for the supported policies.
-func WithRouteAuth(kind auth.Kind) RouteOption {
+// Only the first permission is used. Omit it for [auth.None].
+// Without a nonblank permission, the HTTP transport denies access to a protected route.
+func WithRouteAuth(kind auth.Kind, permissions ...string) RouteOption {
+	policy := auth.NewPolicy(kind, permissions...)
 	return routeOptionFunc(func(options *routeOptions) {
-		options.auth = kind
+		options.auth = policy
 	})
 }
 
@@ -81,9 +84,12 @@ func WithSessionRedirect(destination string) RouteOption {
 // WithStaticAuth sets the authentication policy for each static route.
 // Omitting this option leaves the route public.
 // See [github.com/alexfalkowski/go-service/v4/net/http.WithRouteAuth] for the supported policies.
-func WithStaticAuth(kind auth.Kind) StaticOption {
+// Only the first permission is used. Omit it for [auth.None].
+// Without a nonblank permission, the HTTP transport denies access to a protected route.
+func WithStaticAuth(kind auth.Kind, permissions ...string) StaticOption {
+	policy := auth.NewPolicy(kind, permissions...)
 	return staticOptionFunc(func(options *staticOptions) {
-		options.auth = kind
+		options.auth = policy
 	})
 }
 

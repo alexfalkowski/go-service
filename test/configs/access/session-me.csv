@@ -1,2 +1,2 @@
-p, user:alice, http:GET /me, invoke
-p, user:alice, http:PUT /me, invoke
+p, user:alice, profile:read
+p, user:alice, profile:update

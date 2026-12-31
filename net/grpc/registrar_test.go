@@ -8,20 +8,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestRegistrarRegisterService(t *testing.T) {
-	serviceRegistrar := &stubServiceRegistrar{}
-	policy := grpc.NewMethodPolicy()
-	registrar := grpc.NewRegistrar(serviceRegistrar, policy)
-	desc := &grpc.ServiceDesc{ServiceName: "greet.v1.GreeterService"}
-	impl := new(struct{})
-
-	registrar.RegisterService(desc, impl)
-
-	require.Same(t, desc, serviceRegistrar.desc)
-	require.Same(t, impl, serviceRegistrar.impl)
-	require.False(t, policy.IsOperation("/greet.v1.GreeterService/SayHello"))
-}
-
 func TestRegistrarRegisterOperationService(t *testing.T) {
 	serviceRegistrar := &stubServiceRegistrar{}
 	policy := grpc.NewMethodPolicy()
@@ -47,7 +33,7 @@ func TestRegistrarRegisterOperationService(t *testing.T) {
 	require.True(t, policy.IsOperation("/grpc.health.v1.Health/Watch"))
 }
 
-func TestRegistrarRegisterUnauthenticatedService(t *testing.T) {
+func TestRegistrarRegisterService(t *testing.T) {
 	serviceRegistrar := &stubServiceRegistrar{}
 	policy := grpc.NewMethodPolicy()
 	registrar := grpc.NewRegistrar(serviceRegistrar, policy)
@@ -62,12 +48,13 @@ func TestRegistrarRegisterUnauthenticatedService(t *testing.T) {
 	}
 	impl := new(struct{})
 
-	policy.SetAuth("/events.v1.EventsService/Receive", auth.Opaque)
-	registrar.RegisterUnauthenticatedService(desc, impl)
+	policy.SetAuth("/events.v1.EventsService/Receive", auth.Opaque, "events:receive")
+	registrar.RegisterService(desc, impl)
 
 	require.Same(t, desc, serviceRegistrar.desc)
 	require.Same(t, impl, serviceRegistrar.impl)
 	require.Equal(t, auth.Opaque, policy.AuthKind("/events.v1.EventsService/Receive"))
+	require.Equal(t, "events:receive", policy.Permission("/events.v1.EventsService/Receive"))
 	require.True(t, policy.IsUnauthenticated("/events.v1.EventsService/Subscribe"))
 	require.False(t, policy.IsOperation("/events.v1.EventsService/Receive"))
 }

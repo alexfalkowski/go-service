@@ -32,7 +32,7 @@ func FuzzCompressor(f *testing.F) {
 
 		decompressed, err := cmp.Decompress(compressed, size)
 		require.NoError(t, err)
-		require.Equal(t, string(data), string(decompressed))
+		require.Equal(t, bytes.String(data), bytes.String(decompressed))
 	})
 }
 

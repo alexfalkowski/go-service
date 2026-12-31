@@ -81,10 +81,9 @@ var ConfigOptions = configoptions.Map{
 	"read_header_timeout": "10m",
 }
 
-// NewAccessConfig returns an access model and policy config backed by the RBAC fixtures in `test/configs`.
+// NewAccessConfig returns the shared RBAC policy fixture configuration.
 func NewAccessConfig() *access.Config {
 	return &access.Config{
-		Model:  FilePath("configs/rbac.conf"),
 		Policy: FilePath("configs/rbac.csv"),
 	}
 }

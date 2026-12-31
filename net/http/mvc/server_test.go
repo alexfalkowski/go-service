@@ -737,7 +737,7 @@ func TestGetAppliesRouteOptions(t *testing.T) {
 			return view, &test.Page{}, nil
 		},
 	}
-	require.True(t, server.Get("/hello", action, mvc.WithRouteAuth(auth.JWT), mvc.WithRouteAuth(auth.None), mvc.WithRouteCacheControl(cacheControl)))
+	require.True(t, server.Get("/hello", action, mvc.WithRouteAuth(auth.JWT, "hello:read"), mvc.WithRouteAuth(auth.None), mvc.WithRouteCacheControl(cacheControl)))
 
 	req, res := serveGet(t.Context(), mux, "/hello")
 
@@ -778,7 +778,7 @@ func TestRedirectAppliesRouteOptions(t *testing.T) {
 			server, mux, policy := test.NewMVCServer(test.FileSystem)
 			require.True(t, server.Redirect("/login", "/sign-in", http.StatusFound))
 			require.True(t, server.Redirect("/reports", "/logs", code,
-				mvc.WithRouteAuth(auth.Session), mvc.WithSessionRedirect("/login"), mvc.WithRouteCacheControl("private, no-store")))
+				mvc.WithRouteAuth(auth.Session, "reports:view", "ignored"), mvc.WithSessionRedirect("/login"), mvc.WithRouteCacheControl("private, no-store")))
 
 			req, res := serveGet(t.Context(), mux, "/reports")
 			require.Equal(t, code, res.Code)
@@ -786,6 +786,7 @@ func TestRedirectAppliesRouteOptions(t *testing.T) {
 			require.Equal(t, "private, no-store", res.Result().Header.Get(http.CacheControlKey))
 			require.Equal(t, auth.Session, policy.AuthKind(req))
 			require.Equal(t, "/login", policy.SessionRedirect(req, mux))
+			require.Equal(t, "reports:view", policy.Permission(req))
 			test.RequireEmptyResponseBody(t, res)
 		})
 	}
@@ -845,7 +846,7 @@ func TestStaticFileAppliesRouteOptions(t *testing.T) {
 	server, mux, policy := test.NewMVCServer(test.FileSystem)
 
 	cache := mvc.WithStaticCacheControl("private, max-age=60")
-	require.True(t, server.StaticFile("/robots.txt", "static/robots.txt", mvc.WithStaticAuth(auth.JWT), mvc.WithStaticAuth(auth.None), cache))
+	require.True(t, server.StaticFile("/robots.txt", "static/robots.txt", mvc.WithStaticAuth(auth.JWT, "assets:read"), mvc.WithStaticAuth(auth.None), cache))
 	require.True(t, server.StaticPathValue("/assets/{file}", "file", "static", cache))
 
 	for _, path := range []string{"/robots.txt", "/assets/robots.txt"} {

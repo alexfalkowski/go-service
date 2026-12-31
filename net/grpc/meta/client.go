@@ -27,7 +27,7 @@ type Client struct {
 //
 // It ensures "user-agent" and "request-id" are present in outgoing metadata,
 // preferring values already present in the context or outgoing metadata, and
-// stores the chosen values plus transport metadata back into the context.
+// stores the chosen values and full RPC method name in the context.
 //
 // Existing outgoing metadata values for these keys are replaced so repeated
 // interceptor invocation does not accumulate duplicates or preserve stale
@@ -37,7 +37,6 @@ func (c *Client) UnaryInterceptor() grpc.UnaryClientInterceptor {
 		md, ua, requestID := clientMetadata(ctx, c.userAgent, c.generator)
 
 		ctx = meta.WithAttributes(ctx,
-			meta.WithTransport(meta.Ignored("grpc")),
 			meta.WithUserAgent(ua),
 			meta.WithRequestID(requestID),
 			meta.WithServiceMethod(meta.Ignored(fullMethod)),
@@ -51,7 +50,7 @@ func (c *Client) UnaryInterceptor() grpc.UnaryClientInterceptor {
 //
 // It ensures "user-agent" and "request-id" are present in outgoing metadata,
 // preferring values already present in the context or outgoing metadata, and
-// stores the chosen values plus transport metadata back into the context.
+// stores the chosen values and full RPC method name in the context.
 //
 // Existing outgoing metadata values for these keys are replaced so repeated
 // interceptor invocation does not accumulate duplicates or preserve stale
@@ -61,7 +60,6 @@ func (c *Client) StreamInterceptor() grpc.StreamClientInterceptor {
 		md, ua, requestID := clientMetadata(ctx, c.userAgent, c.generator)
 
 		ctx = meta.WithAttributes(ctx,
-			meta.WithTransport(meta.Ignored("grpc")),
 			meta.WithUserAgent(ua),
 			meta.WithRequestID(requestID),
 			meta.WithServiceMethod(meta.Ignored(fullMethod)),

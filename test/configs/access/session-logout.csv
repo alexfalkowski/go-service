@@ -1,1 +1,1 @@
-p, user:alice, http:POST /logout, invoke
+p, user:alice, session:logout

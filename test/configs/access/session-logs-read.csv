@@ -1,1 +1,1 @@
-p, user:alice, http:GET /logs, invoke
+p, user:alice, logs:view

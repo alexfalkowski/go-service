@@ -1,6 +1,6 @@
-p, reader, http:GET /reports/{id}, invoke
-p, reader, http:POST /greet.v1.GreeterService/SayHello, invoke
-p, reader, http:GET /dashboard, invoke
-p, reader, http:GET /assets/{file}, invoke
-p, reader, http:GET /signed, invoke
+p, reader, reports:read
+p, reader, greetings:send
+p, reader, dashboard:view
+p, reader, assets:read
+p, reader, signed:list
 g, reporting, reader

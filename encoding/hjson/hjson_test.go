@@ -26,7 +26,7 @@ func TestMarshalAndUnmarshalRoundTripValue(t *testing.T) {
 
 	data, err := hjson.Marshal(&message{Test: "test"})
 	require.NoError(t, err)
-	require.Contains(t, string(data), "test")
+	require.Contains(t, bytes.String(data), "test")
 
 	msg := &message{}
 	require.NoError(t, hjson.Unmarshal(data, msg))

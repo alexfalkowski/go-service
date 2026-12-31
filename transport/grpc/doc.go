@@ -7,7 +7,7 @@
 // [github.com/alexfalkowski/go-service/v4/module.Server] manages the listener, health service and shutdown. Configure server certificates under transport.grpc.tls.
 //
 // RPCs are public unless a service or method policy requires authentication.
-// Use [github.com/alexfalkowski/go-service/v4/net/grpc.MethodPolicy] during registration to require a token and a Casbin grant.
+// Use [github.com/alexfalkowski/go-service/v4/net/grpc.MethodPolicy] during registration to select a token kind and a named permission.
 //
 // The transport.grpc.timeout setting applies to unary RPCs. Use stream contexts and application deadlines to bound streaming work.
 // Graceful shutdown waits for stream handlers without canceling their contexts or interrupting an active receive.

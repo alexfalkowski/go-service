@@ -3,6 +3,7 @@ package os_test
 import (
 	"testing"
 
+	"github.com/alexfalkowski/go-service/v4/bytes"
 	"github.com/alexfalkowski/go-service/v4/internal/test"
 	"github.com/alexfalkowski/go-service/v4/io"
 	"github.com/alexfalkowski/go-service/v4/os"
@@ -27,7 +28,7 @@ func TestOpenRootAllowsFileOperationsWithinDirectory(t *testing.T) {
 
 	data, err := test.FS.ReadFile(test.FS.Join(dir, "file.txt"))
 	require.NoError(t, err)
-	require.Equal(t, "contents", string(data))
+	require.Equal(t, "contents", bytes.String(data))
 }
 
 func TestOpenRootReportsMissingDirectory(t *testing.T) {
@@ -52,7 +53,7 @@ func TestOpenInRootOpensFileForReading(t *testing.T) {
 
 	data, _, err := io.ReadAll(file)
 	require.NoError(t, err)
-	require.Equal(t, "contents", string(data))
+	require.Equal(t, "contents", bytes.String(data))
 }
 
 func TestOpenInRootRejectsFileOutsideDirectory(t *testing.T) {

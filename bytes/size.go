@@ -90,7 +90,7 @@ func (s Size) MarshalText() ([]byte, error) {
 // Accepted inputs use the same format as [ParseSize], such as `64B`, `2MB`, or
 // `4GB`.
 func (s *Size) UnmarshalText(text []byte) error {
-	size, err := ParseSize(string(text))
+	size, err := ParseSize(String(text))
 	if err != nil {
 		return err
 	}
@@ -106,7 +106,7 @@ func (s Size) MarshalJSON() ([]byte, error) {
 		return nil, err
 	}
 
-	return []byte(strconv.Quote(string(text))), nil
+	return []byte(strconv.Quote(String(text))), nil
 }
 
 // UnmarshalJSON decodes a quoted decimal size string into s.
@@ -118,7 +118,7 @@ func (s *Size) UnmarshalJSON(data []byte) error {
 		return strconv.ErrSyntax
 	}
 
-	text, err := strconv.Unquote(string(data))
+	text, err := strconv.Unquote(String(data))
 	if err != nil {
 		return err
 	}
