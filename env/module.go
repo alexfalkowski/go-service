@@ -9,7 +9,7 @@ import "github.com/alexfalkowski/go-signal/v2"
 //
 //   - [ID] via [NewID] (SERVICE_ID or generated id)
 //   - [UserAgent] via [NewUserAgent] ("<name>/<version>")
-//   - [UserID] via [NewUserID] (SERVICE_USER_ID or service name)
+//   - [UserID] via [NewUserID] (SERVICE_USER_ID or "service:<name>")
 //
 // Note: this module does not provide [Name] or [Version] directly; those are commonly constructed by
 // callers using [NewName] (requires *[os.FS]) and [NewVersion] (uses runtime metadata). Consumers that

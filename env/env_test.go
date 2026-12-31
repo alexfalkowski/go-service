@@ -21,6 +21,14 @@ func TestNewUserAgentCombinesNameAndVersion(t *testing.T) {
 	require.Equal(t, "test/test", env.NewUserAgent(env.Name("test"), env.Version("test")).String())
 }
 
+func TestNewUserIDUsesEnvironmentOverrideOrServiceName(t *testing.T) {
+	t.Setenv("SERVICE_USER_ID", "")
+	require.Equal(t, "service:test", env.NewUserID(test.Name).String())
+
+	t.Setenv("SERVICE_USER_ID", "reports")
+	require.Equal(t, "reports", env.NewUserID(test.Name).String())
+}
+
 func TestNewIDUsesEnvironmentOverrideOrGenerator(t *testing.T) {
 	t.Run("generated default", func(t *testing.T) {
 		generator := uuid.NewGenerator()

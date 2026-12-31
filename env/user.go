@@ -4,17 +4,16 @@ import (
 	"cmp"
 
 	"github.com/alexfalkowski/go-service/v4/os"
+	"github.com/alexfalkowski/go-service/v4/strings"
 )
 
-// NewUserID returns a service user identifier.
+// NewUserID returns the service identity used as the JWT or PASETO subject
+// when passed to an HTTP or gRPC client.
 //
-// It prefers the SERVICE_USER_ID environment variable when set (non-empty); otherwise it falls back
-// to the service name.
-//
-// This value is commonly used when a stable "user" identity is required for integrations that need a
-// username/user-id concept, but where the service itself is the actor.
+// A non-empty SERVICE_USER_ID supplies the complete identity. Otherwise,
+// the identity is "service:<name>" and is shared by replicas with the same name.
 func NewUserID(name Name) UserID {
-	return UserID(cmp.Or(os.Getenv("SERVICE_USER_ID"), name.String()))
+	return UserID(cmp.Or(os.Getenv("SERVICE_USER_ID"), strings.Concat("service:", name.String())))
 }
 
 // UserID is the service user identifier.

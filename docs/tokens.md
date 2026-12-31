@@ -21,6 +21,11 @@ If you construct the middleware directly, replace `transport/http.NewTokenMap`, 
 
 In a custom HTTP middleware chain, [resolve the route pattern](transport.md#http-route-policy) before checking authentication and access. An empty `req.Pattern` selects `auth.None`.
 
+When you pass the injected `env.UserID` to `WithClientTokenGenerator`, HTTP and gRPC clients use it as the JWT or PASETO subject (`sub`). With `SERVICE_NAME=reports`, the default subject is now `service:reports`. A non-empty `SERVICE_USER_ID` overrides the entire subject. `SERVICE_ID` identifies a running instance in telemetry. Opaque tokens keep the subject configured in the server registry.
+
+> [!IMPORTANT]
+> Before upgrading clients that used the old default, review [Casbin grants](#access-control-casbin) and role memberships for both `reports` and `service:reports`. Grant the new subject the intended access before switching clients. To keep the old subject during migration, set `SERVICE_USER_ID=reports`.
+
 For example, with `token` imported from `transport/token` and `http` from `transport/http`, pass this option to your HTTP client constructor. The same pattern works with `grpc.WithClientTokenGenerator`.
 
 ```go
