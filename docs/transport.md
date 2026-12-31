@@ -35,6 +35,14 @@ If you imported both retry packages, use a single `github.com/alexfalkowski/go-s
 
 Keep existing imports under `transport/http` and `transport/grpc`. Those packages still provide the protocol adapters.
 
+### Migrating request metadata
+
+Use `meta.ServiceMethod(ctx)` for the HTTP route or gRPC method and [`service-method` for per-operation quotas](limiter.md). The transports no longer store a separate protocol attribute. The `TransportKey`, `WithTransport`, `Transport` and `TransportServiceMethod` APIs have been removed.
+
+Use the root `meta` package for `Pair`, `NewPair`, `WithAttributes` and `Error` in place of the `net/http/meta` wrappers. Replace `WithSystem`, `WithService`, `WithMethod`, `WithCode` and `WithDuration` with `meta.NewPair` and the corresponding key, such as `meta.NewPair(meta.MethodKey, value)`.
+
+Replace `storage.Clone()` with `storage.AddPairs()` for a writable shallow copy of a `meta.Storage` map, even when `storage` is nil. Use `maps.Clone(storage)` if you want a nil input to stay nil.
+
 ## Sharing an HTTP client
 
 Share one `*http.Client` across REST, RPC, CloudEvents and SDK calls to the same destination when they use the same credentials, middleware and redirect policy. Rewrapping an instrumented transport can record each request twice.
@@ -137,32 +145,29 @@ Use `application/x-ndjson` for newline-delimited JSON values. Streaming requests
 
 ## gRPC method policy
 
-**Methods are public unless a method or service policy requires authentication.** Set [the token kind for a service or method](tokens.md#selecting-a-token-kind-per-grpc-method) on the injected `*grpc.MethodPolicy` during registration. Use `auth.None` to exempt one RPC on a protected service from authentication and access control while keeping logging and rate limits. `RegisterUnauthenticatedService` applies that service default and respects individual method overrides.
+**Methods are public unless a method or service policy requires authentication.** Set [the token kind and permission for a service or method](tokens.md#selecting-a-token-kind-per-grpc-method) on the injected `*grpc.MethodPolicy` during registration. Use `policy.SetAuth(name, auth.None)` to exempt one RPC on a protected service from authentication and access control while keeping logging and rate limits.
 
 Reserve `Operation` and `OperationService` for infrastructure such as health checks. Operations skip request telemetry, verification and access control. Unary operations also skip metadata extraction and limiting. Operation streams keep metadata extraction and limiting. An explicit token requirement overrides these exemptions in either registration order.
 
 ### Migrating gRPC authentication
 
-Remove `transport.grpc.token.kind` and import `github.com/alexfalkowski/go-service/v4/transport/auth`. For each service that previously relied on the transport default, call `policy.SetServiceAuth(desc, auth.JWT)` or select the appropriate kind. A method override wins regardless of registration order.
+Remove `transport.grpc.token.kind` and import `github.com/alexfalkowski/go-service/v4/transport/auth`. For each service that previously relied on the transport default, call `policy.SetServiceAuth(desc, auth.JWT, "reports:read")` or select the appropriate kind. A method override wins regardless of registration order.
 
-| Previous call | Replacement |
-| --- | --- |
-| `policy.AllowUnauthenticated(name)` | `policy.SetAuth(name, auth.None)` |
-| `policy.AllowUnauthenticatedService(desc)` | `policy.SetServiceAuth(desc, auth.None)` |
+Use `registrar.RegisterService(desc, impl)` for ordinary services. It preserves any configured policies. To clear a previously configured service default, call `policy.SetServiceAuth(desc, auth.None)`. Explicit method overrides still apply.
 
 Configure [access grants](tokens.md#access-control-casbin) for every protected method, including internal queries and ingestion RPCs. Every gRPC `opaque` block needs its own [registry](tokens.md#opaque-integration-tokens).
 
 ## HTTP route policy
 
-**Routes are public by default.** Register a route with `http.WithRouteAuth` to require a specific bearer token or a [browser session](tokens.md#browser-sessions) and a matching Casbin grant. Configuring verifiers or an access policy alone leaves routes public.
+**Routes are public by default.** Use `http.WithRouteAuth(kind, permission)` to require a specific bearer token or a [browser session](tokens.md#browser-sessions) and a matching Casbin grant. Configuring verifiers or an access policy alone leaves routes public.
 
 For raw handlers, request `*http.Router` from `net/http` in your registration function. Here the feed is public, reports require an opaque token, the account route requires a JWT and the dashboard uses a session cookie.
 
 ```go
 router.HandleRoute("GET /feed", feed)
-router.HandleRoute("GET /reports", reports, http.WithRouteAuth(auth.Opaque))
-router.HandleRoute("GET /account", account, http.WithRouteAuth(auth.JWT))
-router.HandleRoute("GET /dashboard", dashboard, http.WithRouteAuth(auth.Session))
+router.HandleRoute("GET /reports", reports, http.WithRouteAuth(auth.Opaque, "reports:read"))
+router.HandleRoute("GET /account", account, http.WithRouteAuth(auth.JWT, "account:read"))
+router.HandleRoute("GET /dashboard", dashboard, http.WithRouteAuth(auth.Session, "dashboard:read"))
 ```
 
 > [!WARNING]
@@ -172,7 +177,7 @@ router.HandleRoute("GET /dashboard", dashboard, http.WithRouteAuth(auth.Session)
 >
 > `http.WithRouteAuth(auth.None)` bypasses transport authentication and access control while retaining rate limiting and normal outcome logging. Omitting the option has the same effect on an ordinary route.
 
-REST and RPC route helpers accept HTTP route options. Use [`http.WithRouteAuth(kind)`](tokens.md#selecting-a-token-kind-per-http-route) to select the authentication policy.
+REST and RPC route helpers accept HTTP route options. Select [a credential and a permission](tokens.md#selecting-a-token-kind-per-http-route) for each protected route. If the permission is missing or blank, the route still registers and authenticated requests receive HTTP 403.
 
 Authentication, RPC logging and streaming use only the route matched by the mux. The standard server populates `req.Pattern` before these checks. If you wire middleware directly, run `net/http/meta.NewHandler` with the same mux first. An empty pattern selects no authentication, RPC or streaming options.
 
@@ -180,7 +185,7 @@ For raw handlers, pass `http.WithRouteStream(direction)` to declare which bodies
 
 The [REST and RPC streaming helpers](#http-streaming-ndjson) add their directions automatically. Response-only streaming keeps the usual cumulative request-body limit. Select `http.StreamRequest` only when the handler reads the request incrementally.
 
-MVC views accept `mvc.WithRouteAuth(kind)` alongside `mvc.WithRouteCacheControl`. Files and asset bundles use `mvc.WithStaticAuth(kind)`. Each accepts the same `auth.Kind`. The last authentication option wins.
+MVC views and redirects use `mvc.WithRouteAuth(kind, permission)`. Files and asset bundles use `mvc.WithStaticAuth(kind, permission)`. Each call uses only the first permission argument. The last authentication option replaces both the credential and the permission.
 
 ### HTTP route cache control
 
@@ -202,23 +207,15 @@ Use `policy.CacheControl(req).IsNoStore()` to check the matched route's policy. 
 
 ### Migrating HTTP route options
 
-Remove `transport.http.token.kind` and review every registration. Routes that relied on the transport default now need an explicit requirement. Import `github.com/alexfalkowski/go-service/v4/transport/auth` and update type declarations, HTTP route registrations and MVC options. Keep using `github.com/alexfalkowski/go-service/v4/net/http` for HTTP route and streaming options.
+Remove `transport.http.token.kind` and review every registration that relied on the transport default. Import `github.com/alexfalkowski/go-service/v4/transport/auth` for `auth.Kind`. Give each protected route a [credential and named permission](tokens.md#selecting-a-token-kind-per-http-route). For public routes, omit the option or use `auth.None` to clear an earlier requirement.
 
-| Previous API | Replacement |
-| --- | --- |
-| `http.AuthKind` | `auth.Kind` |
-| `http.AuthDefault` or `token.Inherit` | Select the required kind explicitly or omit the option for public access. |
-| `http.AuthNone` | `auth.None` |
-| `http.AuthOpaque` | `auth.Opaque` |
-| `http.AuthJWT` | `auth.JWT` |
-| `http.AuthPaseto` | `auth.Paseto` |
-| `http.WithRouteUnauthenticated()` | `http.WithRouteAuth(auth.None)` |
-| `mvc.WithRouteUnauthenticated()` | `mvc.WithRouteAuth(auth.None)` |
-| `mvc.WithStaticUnauthenticated()` | `mvc.WithStaticAuth(auth.None)` |
-| `mvc.WithStaticAuthenticated()` | `mvc.WithStaticAuth(kind)` with the required kind |
-| `http.WithRouteRequestStreaming()` | `http.WithRouteStream(http.StreamRequest)` |
-| `http.WithRouteResponseStreaming()` | `http.WithRouteStream(http.StreamResponse)` |
-| `http.WithRouteStreaming()` | `http.WithRouteStream(http.StreamBoth)` |
+| Route | Protected | Explicitly public |
+| --- | --- | --- |
+| Raw HTTP, REST and RPC | `http.WithRouteAuth(kind, permission)` | `http.WithRouteAuth(auth.None)` |
+| MVC views and redirects | `mvc.WithRouteAuth(kind, permission)` | `mvc.WithRouteAuth(auth.None)` |
+| Static files and asset bundles | `mvc.WithStaticAuth(kind, permission)` | `mvc.WithStaticAuth(auth.None)` |
+
+For raw HTTP streams, use `http.WithRouteStream` from `net/http` with `http.StreamRequest`, `http.StreamResponse` or `http.StreamBoth`.
 
 Replace `transport/http/token.TokenMap` with `transport/http/token.VerifierMap` for incoming requests. Use `verifiers[auth.JWT]` to select a verifier. For outbound calls, [construct a generator for each destination](tokens.md#upgrading-go-token-constructors).
 
@@ -315,10 +312,9 @@ Choose 301, 302, 303, 307 or 308 and a [fixed local destination](#sign-in-redire
 Choose the sign-in destination per route. For example, these actions share a [session manager](tokens.md#sign-in-and-protect-a-page) and use different responses when the session is missing or expired.
 
 ```go
-private := mvc.WithRouteAuth(auth.Session)
-server.Get("/dashboard", dashboard, private, mvc.WithSessionRedirect("/sign-in"))
-server.Get("/reports", reports, private, mvc.WithSessionRedirect("/staff/sign-in"))
-server.Get("/account", account, private)
+server.Get("/dashboard", dashboard, mvc.WithRouteAuth(auth.Session, "dashboard:read"), mvc.WithSessionRedirect("/sign-in"))
+server.Get("/reports", reports, mvc.WithRouteAuth(auth.Session, "reports:read"), mvc.WithSessionRedirect("/staff/sign-in"))
+server.Get("/account", account, mvc.WithRouteAuth(auth.Session, "account:read"))
 ```
 
 Register each destination as a public GET on the request’s host. Browsers get a 303. Requests with `HX-Request: true` get an empty 204 with [`HX-Redirect`](https://four.htmx.org/reference/headers/HX-Redirect/) so HTMX navigates the whole window. The account route keeps its 401 response. A disabled session store or an unregistered or protected destination also gives 401. A signed-in user without the required grant gets 403.
@@ -420,10 +416,10 @@ Use `assets/scripts/site.js` as the conventional main JavaScript entry point. De
 
 If your app uses positional `mvc.Asset` literals, switch to keyed fields when upgrading. For example, replace `mvc.Asset{"logs.css", "static/logs.css", ""}` with `mvc.Asset{Name: "logs.css", File: "static/logs.css"}`.
 
-In the app's go-signal module, add `signal.Constructor(NewAssets)`. MVC mounts the asset routes at startup when a filesystem and a valid layout are configured. Asset routes are public unless you set `mvc.WithStaticAuth` to a required kind. The same options apply to `mvc.NewAssets`, `server.StaticFile` and `server.StaticPathValue`. For example, this route requires a JWT and a Casbin grant for `http:GET /reports/{file}` with action `invoke`.
+In the app's go-signal module, add `signal.Constructor(NewAssets)`. MVC mounts the asset routes at startup when a filesystem and a valid layout are configured. Asset routes are public unless you set `mvc.WithStaticAuth` to a required kind. The same options apply to `mvc.NewAssets`, `server.StaticFile` and `server.StaticPathValue`. For example, this route requires a JWT and a Casbin grant for `reports:read`.
 
 ```go
-server.StaticPathValue("/reports/{file}", "file", "reports", mvc.WithStaticAuth(auth.JWT))
+server.StaticPathValue("/reports/{file}", "file", "reports", mvc.WithStaticAuth(auth.JWT, "reports:read"))
 ```
 
 During the first rolling deployment from `server.StaticFile` to `mvc.NewAssets`, a legacy replica can serve cacheable old bytes under a new fingerprint. Choose a rollout sequence before publishing new asset URLs.

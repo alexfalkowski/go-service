@@ -100,7 +100,6 @@ transport:
   debug:
     address: tcp://localhost:6060
   access:
-    model: file:../test/configs/rbac.conf
     policy: file:../test/configs/rbac.csv
   hooks:
     key: current

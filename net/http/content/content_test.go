@@ -258,7 +258,7 @@ func TestUnaryDetachesRequestBodyFromResponseBuffer(t *testing.T) {
 
 	data, _, err := io.ReadAll(body)
 	require.NoError(t, err)
-	require.JSONEq(t, `{"Name":"Bob"}`, string(data))
+	require.JSONEq(t, `{"Name":"Bob"}`, bytes.String(data))
 }
 
 func TestUnaryDefaultRedirectRejectsCrossOriginCredentialRoundTrip(t *testing.T) {

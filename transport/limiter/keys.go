@@ -25,8 +25,6 @@ const (
 //
 // Supported default kinds, in the usual order of preference, are:
 //   - "user-id": rate limit per verified user/principal identifier ([meta.UserID])
-//   - "transport-service-method": rate limit per transport-prefixed service method
-//     ([meta.TransportServiceMethod])
 //   - "service-method": rate limit per HTTP route/path or gRPC full method ([meta.ServiceMethod])
 //   - "ip": rate limit per client IP address ([meta.IPAddr])
 //   - "user-agent": rate limit per User-Agent header ([meta.UserAgent])
@@ -38,11 +36,10 @@ const (
 // for those boundaries.
 func NewKeyMap() KeyMap {
 	return KeyMap{
-		"user-id":                  meta.UserID,
-		"transport-service-method": meta.TransportServiceMethod,
-		"service-method":           meta.ServiceMethod,
-		"ip":                       meta.IPAddr,
-		"user-agent":               meta.UserAgent,
+		"user-id":        meta.UserID,
+		"service-method": meta.ServiceMethod,
+		"ip":             meta.IPAddr,
+		"user-agent":     meta.UserAgent,
 	}
 }
 

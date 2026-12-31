@@ -1,2 +1,4 @@
-p, frontend, grpc:/greet.v1.GreeterService/SayHello, invoke
-p, admin-api, grpc:/greet.v1.GreeterService/ListGreetings, invoke
+p, role:greeter, greetings:send
+p, admin-api, greetings:list
+g, frontend, role:client
+g, role:client, role:greeter

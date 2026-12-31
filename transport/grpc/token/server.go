@@ -108,14 +108,15 @@ func (s *Server) checkAccess(ctx context.Context, fullMethod string) error {
 	if s.policy.IsUnauthenticated(fullMethod) {
 		return nil
 	}
-	if s.controller == nil {
+	permission := s.policy.Permission(fullMethod)
+	if s.controller == nil || strings.IsEmpty(permission) {
 		return status.SafeError(codes.PermissionDenied, access.ErrAccessDenied)
 	}
 	if meta.UserID(ctx).IsEmpty() {
 		return status.SafeError(codes.Unauthenticated, header.ErrInvalidAuthorization)
 	}
 
-	ok, err := s.controller.HasAccess(ctx)
+	ok, err := s.controller.HasAccess(ctx, permission)
 	if err != nil {
 		return status.SafeError(codes.Internal, err)
 	}

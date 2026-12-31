@@ -1,1 +1,1 @@
-p, test, grpc:/greet.v1.GreeterService/SayStreamHello, invoke
+p, test, greetings:stream

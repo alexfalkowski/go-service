@@ -23,7 +23,7 @@ func TestUnaryHandlerPropagatesTokenError(t *testing.T) {
 		test.WithWorldToken(auth.JWT, test.NewGenerator("bob", test.ErrGenerate), test.NewVerifier("test")),
 		test.WithWorldGRPC(),
 	)
-	world.GRPCMethodPolicy.SetServiceAuth(&v1.GreeterService_ServiceDesc, auth.JWT)
+	world.GRPCMethodPolicy.SetServiceAuth(&v1.GreeterService_ServiceDesc, auth.JWT, "greetings:send")
 	world.Start()
 
 	conn := test.RequireGRPCConn(t, world)
@@ -44,7 +44,7 @@ func TestUnaryHandlerRejectsEmptyAuthentication(t *testing.T) {
 		test.WithWorldToken(auth.JWT, test.NewGenerator(strings.Empty, nil), test.NewVerifier("test")),
 		test.WithWorldGRPC(),
 	)
-	world.GRPCMethodPolicy.SetServiceAuth(&v1.GreeterService_ServiceDesc, auth.JWT)
+	world.GRPCMethodPolicy.SetServiceAuth(&v1.GreeterService_ServiceDesc, auth.JWT, "greetings:send")
 	world.Start()
 
 	conn := test.RequireGRPCConn(t, world)
@@ -61,7 +61,7 @@ func TestUnaryHandlerRejectsEmptyAuthentication(t *testing.T) {
 
 func TestUnaryHandlerRejectsMissingClientAuthentication(t *testing.T) {
 	world := test.NewWorld(t, test.WithWorldToken(auth.JWT, nil, test.NewVerifier("test")), test.WithWorldGRPC())
-	world.GRPCMethodPolicy.SetServiceAuth(&v1.GreeterService_ServiceDesc, auth.JWT)
+	world.GRPCMethodPolicy.SetServiceAuth(&v1.GreeterService_ServiceDesc, auth.JWT, "greetings:send")
 	world.Start()
 
 	conn := test.RequireGRPCConn(t, world)
@@ -82,7 +82,7 @@ func TestRejectsInvalidAuthUnary(t *testing.T) {
 		test.WithWorldToken(auth.JWT, test.NewGenerator("bob", nil), test.NewVerifier("test")),
 		test.WithWorldGRPC(),
 	)
-	world.GRPCMethodPolicy.SetServiceAuth(&v1.GreeterService_ServiceDesc, auth.JWT)
+	world.GRPCMethodPolicy.SetServiceAuth(&v1.GreeterService_ServiceDesc, auth.JWT, "greetings:send")
 	world.Start()
 
 	ctx := t.Context()
@@ -146,7 +146,7 @@ func TestUnaryHandlerAcceptsLowercaseBearerScheme(t *testing.T) {
 		test.WithWorldAccessPolicy(t, "grpc-unary.csv"),
 		test.WithWorldGRPC(),
 	)
-	world.GRPCMethodPolicy.SetServiceAuth(&v1.GreeterService_ServiceDesc, auth.JWT)
+	world.GRPCMethodPolicy.SetServiceAuth(&v1.GreeterService_ServiceDesc, auth.JWT, "greetings:send")
 	world.Start()
 
 	ctx := t.Context()
@@ -177,7 +177,7 @@ func TestUnaryHandlerAcceptsValidAuthentication(t *testing.T) {
 				test.WithWorldAccessPolicy(t, "grpc-unary.csv"),
 				test.WithWorldGRPC(),
 			)
-			world.GRPCMethodPolicy.SetServiceAuth(&v1.GreeterService_ServiceDesc, kind)
+			world.GRPCMethodPolicy.SetServiceAuth(&v1.GreeterService_ServiceDesc, kind, "greetings:send")
 			world.Start()
 
 			conn := test.RequireGRPCConn(t, world)
@@ -200,7 +200,7 @@ func TestOpaqueClientUsesProvisionedBearer(t *testing.T) {
 	cfg := test.NewOpaqueClientToken("env:STREAM_TOKEN")
 	tkn := grpctoken.NewToken(cfg, auth.Opaque, test.FS, nil, "client")
 	world := test.NewWorld(t, test.WithWorldGRPC(), test.WithWorldOpaqueTokens(t, tkn))
-	world.GRPCMethodPolicy.SetServiceAuth(&v1.GreeterService_ServiceDesc, auth.Opaque)
+	world.GRPCMethodPolicy.SetServiceAuth(&v1.GreeterService_ServiceDesc, auth.Opaque, "greetings:send")
 	world.Start()
 	conn := test.RequireGRPCConn(t, world)
 	t.Cleanup(func() {
@@ -222,7 +222,7 @@ func TestOpaqueClientUsesProvisionedBearer(t *testing.T) {
 func TestOpaqueTokenAuthentication(t *testing.T) {
 	t.Run("explicit service policy", func(t *testing.T) {
 		world := test.NewWorld(t, test.WithWorldGRPC(), test.WithWorldOpaqueTokens(t, nil))
-		world.GRPCMethodPolicy.SetServiceAuth(&v1.GreeterService_ServiceDesc, auth.Opaque)
+		world.GRPCMethodPolicy.SetServiceAuth(&v1.GreeterService_ServiceDesc, auth.Opaque, "greetings:send")
 		world.Start()
 		checkOpaqueAuthentication(t, world)
 	})
@@ -236,7 +236,7 @@ func TestOpaqueTokenAuthentication(t *testing.T) {
 
 		policy := world.GRPCMethodPolicy
 		policy.Operation(v1.GreeterService_SayHello_FullMethodName)
-		policy.SetServiceAuth(&v1.GreeterService_ServiceDesc, auth.Opaque)
+		policy.SetServiceAuth(&v1.GreeterService_ServiceDesc, auth.Opaque, "greetings:send")
 		policy.Operation(v1.GreeterService_SayStreamHello_FullMethodName)
 		checkOpaqueAuthentication(t, world.Start())
 	})
@@ -256,6 +256,8 @@ func TestMethodTokenKinds(t *testing.T) {
 		streamCode codes.Code
 	}{
 		{"no authentication policy", auth.JWT, auth.None, auth.None, httpOnly, codes.OK, codes.OK},
+		{"unary grant only", auth.JWT, auth.JWT, auth.JWT, "grpc-unary.csv", codes.OK, codes.PermissionDenied},
+		{"stream grant only", auth.JWT, auth.JWT, auth.JWT, "grpc-stream.csv", codes.PermissionDenied, codes.OK},
 		{"JWT", auth.JWT, auth.JWT, auth.Paseto, grants, codes.OK, codes.Unauthenticated},
 		{"PASETO", auth.Paseto, auth.JWT, auth.Paseto, grants, codes.Unauthenticated, codes.OK},
 		{"no policy", auth.JWT, auth.JWT, auth.JWT, strings.Empty, codes.PermissionDenied, codes.PermissionDenied},
@@ -277,8 +279,12 @@ func TestMethodTokenKinds(t *testing.T) {
 			}
 			world := test.NewWorld(t, opts...)
 			if tt.service != auth.None {
-				world.GRPCMethodPolicy.SetServiceAuth(&v1.GreeterService_ServiceDesc, tt.service)
-				world.GRPCMethodPolicy.SetAuth(v1.GreeterService_SayStreamHello_FullMethodName, tt.stream)
+				world.GRPCMethodPolicy.SetServiceAuth(&v1.GreeterService_ServiceDesc, tt.service, "greetings:send")
+				if tt.stream == auth.None {
+					world.GRPCMethodPolicy.SetAuth(v1.GreeterService_SayStreamHello_FullMethodName, auth.None)
+				} else {
+					world.GRPCMethodPolicy.SetAuth(v1.GreeterService_SayStreamHello_FullMethodName, tt.stream, "greetings:stream")
+				}
 			}
 			conn := test.RequireGRPCConn(t, world.Start())
 			t.Cleanup(func() {
@@ -299,7 +305,7 @@ func TestMethodTokenKinds(t *testing.T) {
 
 func TestMethodTokenRequiresConfiguration(t *testing.T) {
 	world := test.NewWorld(t, test.WithWorldGRPC())
-	world.GRPCMethodPolicy.SetServiceAuth(&v1.GreeterService_ServiceDesc, auth.Opaque)
+	world.GRPCMethodPolicy.SetServiceAuth(&v1.GreeterService_ServiceDesc, auth.Opaque, "greetings:send")
 	conn := test.RequireGRPCConn(t, world.Start())
 	t.Cleanup(func() {
 		require.NoError(t, conn.Close())
@@ -329,11 +335,11 @@ func TestMethodOverridesPublicService(t *testing.T) {
 				test.WithWorldAccessPolicy(t, "grpc-reporting-unary.csv"))
 			policy := world.GRPCMethodPolicy
 			if tt.first {
-				policy.SetAuth(v1.GreeterService_SayHello_FullMethodName, auth.Opaque)
+				policy.SetAuth(v1.GreeterService_SayHello_FullMethodName, auth.Opaque, "greetings:send")
 				policy.SetServiceAuth(&v1.GreeterService_ServiceDesc, auth.None)
 			} else {
 				policy.SetServiceAuth(&v1.GreeterService_ServiceDesc, auth.None)
-				policy.SetAuth(v1.GreeterService_SayHello_FullMethodName, auth.Opaque)
+				policy.SetAuth(v1.GreeterService_SayHello_FullMethodName, auth.Opaque, "greetings:send")
 			}
 			conn := test.RequireGRPCConn(t, world.Start())
 			t.Cleanup(func() {
@@ -386,7 +392,7 @@ func TestUnaryHandlerRejectsDeniedAccess(t *testing.T) {
 		test.WithWorldAccessPolicy(t, "grpc-other.csv"),
 		test.WithWorldGRPC(),
 	)
-	world.GRPCMethodPolicy.SetServiceAuth(&v1.GreeterService_ServiceDesc, auth.JWT)
+	world.GRPCMethodPolicy.SetServiceAuth(&v1.GreeterService_ServiceDesc, auth.JWT, "greetings:send")
 	world.Start()
 
 	conn := test.RequireGRPCConn(t, world)
@@ -406,7 +412,7 @@ func TestUnaryHandlerRejectsUnknownTokenKind(t *testing.T) {
 	require.Nil(t, grpctoken.NewToken(cfg, 255, test.FS, nil, test.Name))
 
 	world := test.NewWorld(t, test.WithWorldTelemetry("otlp"), test.WithWorldToken(auth.JWT, test.NewGenerator("test", nil), test.NewVerifier("test")), test.WithWorldGRPC())
-	world.GRPCMethodPolicy.SetServiceAuth(&v1.GreeterService_ServiceDesc, 255)
+	world.GRPCMethodPolicy.SetServiceAuth(&v1.GreeterService_ServiceDesc, 255, "greetings:send")
 	world.Start()
 
 	conn := test.RequireGRPCConn(t, world)
@@ -428,7 +434,7 @@ func TestStreamHandlerAcceptsValidAuthentication(t *testing.T) {
 		test.WithWorldToken(auth.JWT, test.NewGenerator("test", nil), test.NewVerifier("test")),
 		test.WithWorldAccessPolicy(t, "grpc-stream.csv"), test.WithWorldGRPC(),
 	)
-	world.GRPCMethodPolicy.SetServiceAuth(&v1.GreeterService_ServiceDesc, auth.JWT)
+	world.GRPCMethodPolicy.SetServiceAuth(&v1.GreeterService_ServiceDesc, auth.JWT, "greetings:stream")
 	world.Start()
 
 	conn := test.RequireGRPCConn(t, world)
@@ -453,7 +459,7 @@ func TestRejectsInvalidAuthStream(t *testing.T) {
 		test.WithWorldToken(auth.JWT, test.NewGenerator("bob", nil), test.NewVerifier("test")),
 		test.WithWorldGRPC(),
 	)
-	world.GRPCMethodPolicy.SetServiceAuth(&v1.GreeterService_ServiceDesc, auth.JWT)
+	world.GRPCMethodPolicy.SetServiceAuth(&v1.GreeterService_ServiceDesc, auth.JWT, "greetings:stream")
 	world.Start()
 
 	conn := test.RequireGRPCConn(t, world)
@@ -476,7 +482,7 @@ func TestEmptyAuthStream(t *testing.T) {
 		test.WithWorldToken(auth.JWT, test.NewGenerator(strings.Empty, nil), test.NewVerifier("test")),
 		test.WithWorldGRPC(),
 	)
-	world.GRPCMethodPolicy.SetServiceAuth(&v1.GreeterService_ServiceDesc, auth.JWT)
+	world.GRPCMethodPolicy.SetServiceAuth(&v1.GreeterService_ServiceDesc, auth.JWT, "greetings:stream")
 	world.Start()
 
 	conn := test.RequireGRPCConn(t, world)
@@ -496,7 +502,7 @@ func TestStreamHandlerRejectsMissingClientAuthentication(t *testing.T) {
 		test.WithWorldToken(auth.JWT, nil, test.NewVerifier("test")),
 		test.WithWorldGRPC(),
 	)
-	world.GRPCMethodPolicy.SetServiceAuth(&v1.GreeterService_ServiceDesc, auth.JWT)
+	world.GRPCMethodPolicy.SetServiceAuth(&v1.GreeterService_ServiceDesc, auth.JWT, "greetings:stream")
 	world.Start()
 
 	conn := test.RequireGRPCConn(t, world)
@@ -519,7 +525,7 @@ func TestTokenErrorAuthStream(t *testing.T) {
 		test.WithWorldToken(auth.JWT, test.NewGenerator(strings.Empty, test.ErrGenerate), test.NewVerifier("test")),
 		test.WithWorldGRPC(),
 	)
-	world.GRPCMethodPolicy.SetServiceAuth(&v1.GreeterService_ServiceDesc, auth.JWT)
+	world.GRPCMethodPolicy.SetServiceAuth(&v1.GreeterService_ServiceDesc, auth.JWT, "greetings:stream")
 	world.Start()
 
 	conn := test.RequireGRPCConn(t, world)

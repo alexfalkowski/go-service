@@ -5,6 +5,8 @@
 > [!WARNING]
 > **Breaking change. Authentication is opt-in.** An HTTP route without an authentication option is public. A gRPC method is public unless it has a method or service requirement. Public endpoints skip token verification and Casbin, even if the caller sends a valid bearer token.
 
+**Upgrading endpoint grants** — [Migrate to named permissions](#access-control-casbin) before starting the new server. The model is embedded. Protected endpoints without a named permission deny access even with a valid credential.
+
 Before upgrading, review all route and service registrations, including MVC assets and internal RPCs. Remove `token.kind` from server and client configuration. Configure one or more of `jwt`, `paseto` and `opaque` under each transport's `token` block. These settings supply verifiers. Only an explicit policy requires a credential and a matching [Casbin grant](#access-control-casbin).
 
 For all three kinds, the HTTP server checks tokens and access policy on matched protected routes. If token verification fails or the access check finds no verified user ID, the server returns HTTP 401 with `WWW-Authenticate: Bearer`. A missing policy or a denied grant returns HTTP 403 without a challenge. Policy evaluation errors return HTTP 500. [HTTP route misses](transport.md#http-route-misses) keep the router's 404 or 405 response without requiring a token.
@@ -42,7 +44,6 @@ To accept an opaque token from a reporting integration on one route and a JWT on
 ```yaml
 transport:
   access:
-    model: file:./config/rbac.conf
     policy: file:./config/rbac.csv
   http:
     token:
@@ -60,9 +61,9 @@ transport:
             hash: file:/etc/secrets/reports-token-hash
 ```
 
-Use the [Casbin model](#access-control-casbin) in `config/rbac.conf` and add the grants below to `config/rbac.csv`. Each route accepts one credential kind. Omit the option for public routes.
+Add the [grants](#access-control-casbin) below to `config/rbac.csv`. Pair one credential kind with a named permission. Omit both for public routes.
 
-Use `http.WithRouteAuth` for REST and HTTP RPC, `mvc.WithRouteAuth` for MVC views and `mvc.WithStaticAuth` for static files and asset bundles. These options and gRPC method policies share `auth.Kind` from `github.com/alexfalkowski/go-service/v4/transport/auth`.
+Use `http.WithRouteAuth(kind, permission)` for REST and HTTP RPC, `mvc.WithRouteAuth(kind, permission)` for MVC views and `mvc.WithStaticAuth(kind, permission)` for static files and asset bundles. These options and gRPC method policies share `auth.Kind` from `github.com/alexfalkowski/go-service/v4/transport/auth`.
 
 | Route option value | Effect |
 | --- | --- |
@@ -83,21 +84,21 @@ import (
 )
 
 func registerRoutes(restServer *rest.Server, rpcServer *rpc.Server) {
-    restServer.Get("/reports/{id}", getReport, http.WithRouteAuth(auth.Opaque))
-    rpcServer.Route("/einblick.v1.Service/ListLogs", listLogs, http.WithRouteAuth(auth.JWT))
+    restServer.Get("/reports/{id}", getReport, http.WithRouteAuth(auth.Opaque, "reports:read"))
+    rpcServer.Route("/einblick.v1.Service/ListLogs", listLogs, http.WithRouteAuth(auth.JWT, "http:logs:read"))
 }
 ```
 
-With the RBAC model below, these grants allow `service:reports` to fetch reports with its opaque credential and `service:logs` to list logs with a JWT.
+These grants allow `service:reports` to fetch reports with its opaque credential and `service:logs` to list logs with a JWT.
 
 ```csv
-p, service:reports, http:GET /reports/{id}, invoke
-p, service:logs, http:POST /einblick.v1.Service/ListLogs, invoke
+p, service:reports, reports:read
+p, service:logs, http:logs:read
 ```
 
 For a bearer route, send one `Authorization: Bearer <token>` header over TLS. Redact it at proxies and in application logs. A valid JWT cannot authenticate the opaque route, and an opaque token cannot authenticate the JWT route. The server returns 401 if the selected kind is unconfigured, the request has duplicate authorization headers or the caller sends only a cookie. Malformed bearer headers return 400. There is no login redirect. After authorization, your handler can read the verified subject with `meta.UserID(ctx)`.
 
-The last authentication option wins. Passing `http.WithRouteAuth(auth.None)` last makes the route public. Unknown enum values return HTTP 401. An explicit credential takes precedence over [operation exemptions](transport.md#http-route-policy) regardless of registration order.
+Each call uses only the first permission argument. The last authentication option replaces both the credential and the permission. Use `http.WithRouteAuth(auth.None)` to clear both. Unknown enum values return HTTP 401. An explicit credential takes precedence over [operation exemptions](transport.md#http-route-policy) regardless of registration order.
 
 The route option applies only to incoming HTTP requests. Native gRPC methods and outbound clients have independent token settings.
 
@@ -117,18 +118,18 @@ import (
 )
 
 func registerMethodAuth(policy *grpc.MethodPolicy) {
-    policy.SetServiceAuth(&v1.Service_ServiceDesc, auth.JWT)
-    policy.SetAuth(v1.Service_ListLogs_FullMethodName, auth.Opaque)
+    policy.SetServiceAuth(&v1.Service_ServiceDesc, auth.JWT, "grpc:queries")
+    policy.SetAuth(v1.Service_ListLogs_FullMethodName, auth.Opaque, "grpc:logs:read")
 }
 ```
 
-Grant the registry subject access to the native RPC in the shared [Casbin policy](#access-control-casbin). The HTTP grant for the same query does not cover gRPC.
+Grant the registry subject access to the native RPC in the shared [Casbin policy](#access-control-casbin). These examples use distinct HTTP and gRPC permissions. Use the same name on both transports only when they should share grants.
 
 ```csv
-p, service:reports, grpc:/einblick.v1.Service/ListLogs, invoke
+p, service:reports, grpc:logs:read
 ```
 
-A method setting wins over the service setting in either order. The last call at each level wins. Service settings cover unary and streaming methods. Omit both settings to leave a method public.
+Both setters use only the first permission argument. A method setting overrides both the service credential and permission in either order. Use `policy.SetAuth(name, auth.None)` to make a method public. The last call at each level wins. Service settings cover every unary and streaming method, including future additions to the descriptor. Omit both settings to leave a method public.
 
 | Setting | Effect |
 | --- | --- |
@@ -277,12 +278,11 @@ Use these three snippets in the same route registration function. Inject `server
 #### Protect the logs page
 
 ```go
-private := mvc.WithRouteAuth(auth.Session)
-viewer := []mvc.RouteOption{private, mvc.WithSessionRedirect("/login")}
+viewer := []mvc.RouteOption{mvc.WithRouteAuth(auth.Session, "browser:logs"), mvc.WithSessionRedirect("/login")}
 server.Get("/logs", page, viewer...)
 ```
 
-Once you register the login page, anonymous visitors get a 303 to `/login`. Pass `private` alone for a plain 401. A signed-in user without a [grant](#grant-access-to-logs) gets 403.
+Once you register the login page, anonymous visitors get a 303 to `/login`. Omit the redirect option for a plain 401. A signed-in user without a [grant](#grant-access-to-logs) gets 403.
 
 #### Add login and logout
 
@@ -293,7 +293,7 @@ if sessions != nil {
 
     server.Get("/login", form, public, noStore)
     server.Post("/login", login, public, noStore, mvc.WithRouteRedirect("/logs"))
-    server.Post("/logout", logout, private, mvc.WithRouteRedirect("/login"))
+    server.Post("/logout", logout, mvc.WithRouteAuth(auth.Session, "session:logout"), mvc.WithRouteRedirect("/login"))
 }
 ```
 
@@ -308,7 +308,7 @@ server.Put("/logs", results, viewer...)
 server.Get("/logs/activity", activity, viewer...)
 ```
 
-Reuse `viewer` across the page and its fragments. If several packages register these routes, move the slice into a site-owned `policy.Viewer()` function. Each route still needs its own grant.
+Reuse `viewer` across the page and its fragments. If several packages register these routes, move the slice into a site-owned `policy.Viewer()` function. All three routes check the same permission.
 
 If a session expires during a refresh, HTMX gets an empty 204 with [`HX-Redirect: /login`](transport.md#sign-in-redirects). The whole window navigates to login.
 
@@ -336,14 +336,12 @@ For URL-encoded forms, check `req.ParseForm()` and read credentials from `req.Po
 
 ### Grant access to logs
 
-Give the viewer role a separate [Casbin grant](#access-control-casbin) for each page and fragment. Grant logout directly so Alice can still sign out if she loses the role.
+Give the viewer role one [Casbin grant](#access-control-casbin) for the page and its fragments. Grant logout directly so Alice can still sign out if she loses the role.
 
 ```csv
-p, role:viewer, http:GET /logs, invoke
-p, role:viewer, http:PUT /logs, invoke
-p, role:viewer, http:GET /logs/activity, invoke
+p, role:viewer, browser:logs
 g, user:alice, role:viewer
-p, user:alice, http:POST /logout, invoke
+p, user:alice, session:logout
 ```
 
 ### Limit login attempts
@@ -372,64 +370,41 @@ Every pod checks the account against the password hash it loaded at startup. Cha
 
 ## Access control (Casbin)
 
-Access control is configured once at the transport level and shared by all enabled HTTP and gRPC server stacks:
+Go-service embeds the [RBAC model](../transport/access/rbac.conf). At startup the HTTP and gRPC servers share one policy. Each protected request checks the verified subject against the permission chosen by the application.
 
 ```yaml
 transport:
   access:
-    model: file:./config/rbac.conf
-    policy: file:./config/rbac.csv
+    policy: |
+      p, role:viewer, browser:logs
+      p, role:viewer, browser:metrics
+      p, role:logs-reader, api:logs
+      g, user:alice, role:viewer
+      g, user:bob, role:viewer
+      g, service:reports, role:logs-reader
+      g, role:operator, role:viewer
 ```
 
-> [!IMPORTANT]
-> Add a model, policy and grants for each protected operation before upgrading. A valid token without a policy or matching grant returns HTTP 403 or gRPC `PermissionDenied`.
+- A `p` row grants one exact permission to a role or directly to a subject. Use permission names without commas, such as `reports:read`. Even with CSV quoting, Casbin can treat distinct grants as duplicates.
+- A `g` row assigns a role. Here `role:operator` inherits the permissions of `role:viewer`.
+- Keep identity and role names distinct. Casbin treats identical names as the same principal. Reserve `role:` for roles and issue subjects such as `user:alice` or `service:reports`.
 
-HTTP grants do not cover native gRPC calls. Grant each protected route or method separately, including internal methods. Public routes and methods skip Casbin. Protected endpoints reject requests when the selected verifier is missing.
+Use literal text as above, `file:./config/rbac.csv` or `env:ACCESS_POLICY`. If you configure `transport.access`, its policy must resolve to nonempty content. An empty policy file or an empty `access: {}` block prevents startup. Restart each instance after changing the policy.
 
-The model is based on Casbin RBAC: <https://github.com/casbin/casbin/blob/master/examples/rbac_model.conf>
+To start without grants, omit the entire `transport.access` block. Verified callers without a matching grant get HTTP 403 or gRPC `PermissionDenied`. Public endpoints skip Casbin.
 
-Example `rbac.conf`:
-
-```ini
-[request_definition]
-r = sub, obj, act
-
-[policy_definition]
-p = sub, obj, act
-
-[role_definition]
-g = _, _
-
-[policy_effect]
-e = some(where (p.eft == allow))
-
-[matchers]
-m = g(r.sub, p.sub) && r.obj == p.obj && r.act == p.act
-```
-
-Policies use the verified user id as `sub`, `meta.TransportServiceMethod` as `obj`, and `invoke` as `act`. Example `rbac.csv`:
-
-```csv
-p, reader, http:GET /users/{id}, invoke
-p, writer, http:POST /users, invoke
-p, greeter, grpc:/greet.v1.GreeterService/SayHello, invoke
-g, frontend, reader
-g, admin, reader
-g, admin, writer
-g, billing-service, greeter
-```
-
-The `p` rows define permissions and must match the model's `p = sub, obj, act` shape, so they include `invoke`. The `g` rows define role membership and match `g = _, _`, so they only contain `subject, role`.
+### Migrating endpoint grants
 
 > [!WARNING]
-> Casbin's string policy adapter can skip malformed policy rows without failing startup. Validate policy files before deployment; a successful startup does not prove that every configured row was loaded.
+> These steps assume the previous allow-only model. The embedded model cannot express explicit denials. If your custom model used deny rules, determine what each caller could access after applying role inheritance and denials. Preserve exceptions with narrower roles or a custom controller. Before rollout, verify that previously denied callers still cannot access those endpoints.
 
-HTTP access policies use the matched route pattern when available, such as `http:GET /users/{id}`. JWT and PASETO audiences use the concrete method and path, such as `GET /users/123`. For gRPC, the policy object includes the transport prefix, such as `grpc:/greet.v1.GreeterService/SayHello`. The JWT or PASETO audience is the full method name, such as `/greet.v1.GreeterService/SayHello`.
+1. Assign each protected [HTTP route](#selecting-a-token-kind-per-http-route) and [gRPC method or service](#selecting-a-token-kind-per-grpc-method) a nonblank permission. A missing or blank permission allows registration but denies authenticated requests with HTTP 403 or gRPC `PermissionDenied`. Public endpoints ignore the permission. Reuse a name only where every holder should have the same access, including across transports.
+2. Remove `transport.access.model`. For each grant, replace the operation and trailing `invoke` with the permission name. For example, if only `GET /logs` requires `logs:page`, change `p, user:alice, http:GET /logs, invoke` to `p, user:alice, logs:page`.
+3. Keep only unscoped memberships of the form `g, subject, role`. Extra fields cause startup to fail. If your old model scoped roles by tenant or operation, create a separate role for each scope and grant it only the permissions for that scope. Simply removing the scope would make the membership global.
+4. Update custom controllers to implement `HasAccess(ctx context.Context, permission string) (bool, error)`. Go callers should remove uses of `access.Config.Model` and `GetModel`.
+5. Roll out the new registrations and policy together. Verify that a member can call each intended endpoint and that a nonmember is denied. Casbin's string adapter can skip malformed rows, including old grants, without failing startup.
 
-> [!NOTE]
-> `access.model` and `access.policy` are resolved through `os.FS.ReadSource`; use `file:` for files, `env:` for environment-provided content, or literal content.
->
-> HTTP and gRPC enforce the configured Casbin policy before protected handlers run. Use `meta.UserID(ctx)` to read the verified user ID.
+Route patterns and full RPC names still identify operations for telemetry and limiting. JWT and PASETO audiences still use the concrete HTTP method and path, such as `GET /users/123`, or the full RPC name, such as `/greet.v1.GreeterService/SayHello`.
 
 ## JWT
 

@@ -1,1 +1,1 @@
-p, test, http:GET /reports, invoke
+p, test, reports:list

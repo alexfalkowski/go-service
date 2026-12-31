@@ -97,6 +97,7 @@ func (d Duration) MarshalText() ([]byte, error) {
 // Accepted inputs use the same format as [ParseDuration], such as `250ms`,
 // `5s`, or `1m`.
 func (d *Duration) UnmarshalText(text []byte) error {
+	// ParseDuration errors retain the input, so copy the caller-owned bytes.
 	duration, err := ParseDuration(string(text))
 	if err != nil {
 		return err

@@ -1,1 +1,1 @@
-p, test, http:POST /hello, invoke
+p, test, hello:send

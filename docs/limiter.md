@@ -4,10 +4,12 @@
 
 Limiter config is `transport/limiter.Config` and is typically applied at transport level.
 
-Supported key kinds (built-in):
+> [!IMPORTANT]
+> Replace `transport-service-method` with `service-method` in limiter configuration, including path overrides. The removed key fails limiter construction with `ErrMissingKey`. If you share a custom limiter across protocols, use separate instances to keep identical method names in separate quota buckets.
+
+The built-in key kinds are
 
 - `user-id`
-- `transport-service-method`
 - `service-method`
 - `ip`
 - `user-agent`
@@ -32,8 +34,7 @@ transport:
 > - `max_keys` caps the number of caller-derived keys that receive independent in-memory buckets. A zero value uses the default `4096`; additional distinct keys share one overflow bucket.
 > - The built-in limiter is an in-memory, per-process safeguard. Use it as a last resort and prefer an external edge, gateway, ingress, load balancer, or service-mesh limiter for production abuse protection.
 > - The `user-id` key uses the verified principal stored in metadata. For JWT/PASETO tokens this is the subject claim. Prefer it when authenticated identity is available.
-> - The `transport-service-method` key prefixes the service-method value with the transport name, such as `http:GET /users/{id}` or `grpc:/users.v1.Users/Get`, so HTTP and gRPC operations use separate buckets.
-> - The `service-method` key uses HTTP route/path metadata or the gRPC full method name. Prefer `transport-service-method` unless cross-transport operations intentionally share quota.
+> - The `service-method` key uses the HTTP route pattern or path, or the full gRPC method name. The standard HTTP and gRPC stacks have independent limiter stores.
 > - On HTTP routes and gRPC methods that require token verification, missing or invalid tokens are rejected before rate limiting. Use an external limiter to enforce quotas on those attempts.
 > - [HTTP route misses](transport.md#http-route-misses) skip token verification and still consume quota unless the path is exempt. With `user-id`, these requests share the empty user ID bucket even when a bearer token is present. Metadata parsing still rejects malformed authorization headers before rate limiting.
 > - Server-side HTTP limiters set `RateLimit` and `RateLimit-Policy` headers; denied HTTP requests also set `Retry-After` when reset timing is available. Server-side gRPC limiters set `ratelimit` and `ratelimit-policy` response metadata; denied gRPC requests also attach a `google.rpc.RetryInfo` detail when reset timing is available.
@@ -73,7 +74,7 @@ transport:
 
 On HTTP servers, use the registered pattern, including its method prefix when present. Requests for `GET /users/123` and `GET /users/456` share the same user's 50-token quota. For gRPC, use the full method name including the leading slash.
 
-HTTP route misses use the default quota unless the path is exempt. With `service-method` or `transport-service-method`, each missed path has a separate key from any registered route, even when their decoded paths are identical.
+HTTP route misses use the default quota unless the path is exempt. With `service-method`, each missed path has a separate key from any registered route, even when their decoded paths are identical.
 
 HTTP clients use the URL path. Configure `"/"` to give `https://example.com` and `https://example.com/` the same root quota. Empty keys are invalid. Without a `"/"` entry, the default quota keeps the original URL path for key selection.
 

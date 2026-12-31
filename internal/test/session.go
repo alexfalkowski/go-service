@@ -4,6 +4,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/alexfalkowski/go-service/v4/bytes"
 	"github.com/alexfalkowski/go-service/v4/config"
 	"github.com/alexfalkowski/go-service/v4/crypto/bcrypt"
 	"github.com/alexfalkowski/go-service/v4/flag"
@@ -30,7 +31,7 @@ func PasswordHash(tb testing.TB, password string) string {
 	tb.Helper()
 	hash, err := bcrypt.NewSigner().Sign(strings.Bytes(password))
 	require.NoError(tb, err)
-	return string(hash)
+	return bytes.String(hash)
 }
 
 // NewSessionConfig configures Alice with a dedicated memory or Redis store.
@@ -126,8 +127,8 @@ func NewSessionWorld(tb testing.TB, cfg *session.Config, opts ...WorldOption) *W
 	me := http.HandlerFunc(func(res http.ResponseWriter, req *http.Request) {
 		_ = status.WriteText(res, meta.UserID(req.Context()).Value())
 	})
-	world.HandleRoute("GET /me", me, http.WithRouteAuth(auth.Session))
-	world.HandleRoute("PUT /me", me, http.WithRouteAuth(auth.Session))
+	world.HandleRoute("GET /me", me, http.WithRouteAuth(auth.Session, "profile:read"))
+	world.HandleRoute("PUT /me", me, http.WithRouteAuth(auth.Session, "profile:update"))
 	return world.Start()
 }
 

@@ -5,6 +5,7 @@ import (
 	"encoding/pem"
 	"testing"
 
+	"github.com/alexfalkowski/go-service/v4/bytes"
 	"github.com/alexfalkowski/go-service/v4/crypto/ed25519"
 	"github.com/alexfalkowski/go-service/v4/crypto/errors"
 	"github.com/alexfalkowski/go-service/v4/crypto/rand"
@@ -201,7 +202,7 @@ func TestSignerAndVerifierRejectUnsupportedKeyType(t *testing.T) {
 		_, verifierErr = ed25519.NewVerifier(
 			test.PEM,
 			&ed25519.Config{
-				Public:  string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: marshaledPublicKey})),
+				Public:  bytes.String(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: marshaledPublicKey})),
 				Private: test.FilePath("secrets/ed25519_private"),
 			},
 		)
@@ -214,7 +215,7 @@ func TestSignerAndVerifierRejectUnsupportedKeyType(t *testing.T) {
 			test.PEM,
 			&ed25519.Config{
 				Public:  test.FilePath("secrets/ed25519_public"),
-				Private: string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: marshaledPrivateKey})),
+				Private: bytes.String(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: marshaledPrivateKey})),
 			},
 		)
 	})

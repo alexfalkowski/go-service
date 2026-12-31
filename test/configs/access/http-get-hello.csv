@@ -1,1 +1,1 @@
-p, test, http:GET /hello, invoke
+p, test, hello:read

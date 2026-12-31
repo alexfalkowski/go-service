@@ -16,7 +16,7 @@ func TestNewSectionReaderReadsOnlyItsSection(t *testing.T) {
 
 	data, _, err := io.ReadAll(reader)
 	require.NoError(t, err)
-	require.Equal(t, "hello", string(data))
+	require.Equal(t, "hello", bytes.String(data))
 }
 
 func TestNewOffsetWriterWritesAtTheGivenOffset(t *testing.T) {
@@ -36,7 +36,7 @@ func TestNewOffsetWriterWritesAtTheGivenOffset(t *testing.T) {
 	data := make([]byte, 6)
 	_, err = file.ReadAt(data, 0)
 	require.NoError(t, err)
-	require.Equal(t, "abXYef", string(data))
+	require.Equal(t, "abXYef", bytes.String(data))
 }
 
 func TestMultiReaderReadsInOrder(t *testing.T) {
@@ -45,7 +45,7 @@ func TestMultiReaderReadsInOrder(t *testing.T) {
 
 	data, _, err := io.ReadAll(io.MultiReader(first, second))
 	require.NoError(t, err)
-	require.Equal(t, "hello world", string(data))
+	require.Equal(t, "hello world", bytes.String(data))
 }
 
 func TestMultiWriterWritesToEveryDestination(t *testing.T) {
@@ -70,7 +70,7 @@ func TestTeeReaderCopiesOnlyBytesRead(t *testing.T) {
 	data := make([]byte, 5)
 	_, err := io.ReadFull(io.TeeReader(source, buffer), data)
 	require.NoError(t, err)
-	require.Equal(t, "hello", string(data))
+	require.Equal(t, "hello", bytes.String(data))
 	require.Equal(t, "hello", buffer.String())
 }
 
@@ -121,7 +121,7 @@ func TestReadAtLeastChecksMinimumBytesRead(t *testing.T) {
 			read, err := io.ReadAtLeast(source, data, tt.minimum)
 			require.ErrorIs(t, err, tt.wantErr)
 			require.Equal(t, len(message), read)
-			require.Equal(t, message, string(data[:read]))
+			require.Equal(t, message, bytes.String(data[:read]))
 		})
 	}
 }

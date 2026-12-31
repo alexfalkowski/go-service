@@ -1,2 +1,2 @@
-p, user:alice, http:GET /account/{page}, invoke
-p, reporting, http:GET /api, invoke
+p, user:alice, account:view
+p, reporting, api:read

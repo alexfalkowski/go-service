@@ -32,7 +32,7 @@ func TestMarshalAndUnmarshalRoundTripValue(t *testing.T) {
 
 	data, err := yaml.Marshal(msg)
 	require.NoError(t, err)
-	require.Equal(t, "test: test", strings.TrimSpace(string(data)))
+	require.Equal(t, "test: test", strings.TrimSpace(bytes.String(data)))
 
 	var actual map[string]string
 	require.NoError(t, yaml.Unmarshal(data, &actual))

@@ -6,7 +6,8 @@
 // [github.com/alexfalkowski/go-service/v4/module.Server] supplies the REST, RPC and MVC servers. For raw handlers, request a *[Router] and call [Router.HandleRoute].
 //
 // Routes are public by default. Configure bearer verifiers under transport.http.token or browser sessions under transport.http.session.
-// Use [github.com/alexfalkowski/go-service/v4/net/http.WithRouteAuth] to select the required credential and grant access under transport.access.
+// Use [github.com/alexfalkowski/go-service/v4/net/http.WithRouteAuth] to set the credential and permission for a protected route.
+// Grant that permission under transport.access.policy.
 // For browser login and logout, inject a [github.com/alexfalkowski/go-service/v4/transport/http/session.Manager] pointer into your registration function.
 // Anonymous routes still consume rate limits. Health and metrics endpoints normally bypass both authentication and rate limiting.
 //

@@ -4,6 +4,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/alexfalkowski/go-service/v4/bytes"
 	"github.com/alexfalkowski/go-service/v4/cache"
 	"github.com/alexfalkowski/go-service/v4/env"
 	"github.com/alexfalkowski/go-service/v4/flag"
@@ -98,8 +99,8 @@ func TestServerChecksCredentialsBeforeBindingListeners(t *testing.T) {
 	require.NoError(t, err)
 	passwordHash, err := test.FS.ReadFile(test.Path("secrets/alice-password-hash"))
 	require.NoError(t, err)
-	t.Setenv("REPORTS_TOKEN_HASH", string(tokenHash))
-	t.Setenv("ALICE_PASSWORD_HASH", string(passwordHash))
+	t.Setenv("REPORTS_TOKEN_HASH", bytes.String(tokenHash))
+	t.Setenv("ALICE_PASSWORD_HASH", bytes.String(passwordHash))
 
 	// With valid credentials, startup reaches the intentionally invalid listener ports.
 	cfg := serverConfig("invalid_credentials.config.yaml")

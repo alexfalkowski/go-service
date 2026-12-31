@@ -172,7 +172,7 @@ func TestSessionStoreOutage(t *testing.T) {
 	world.HandleHello()
 	world.HandleRoute("GET /reports", http.HandlerFunc(func(res http.ResponseWriter, _ *http.Request) {
 		res.WriteHeader(http.StatusNoContent)
-	}), http.WithRouteAuth(auth.Opaque))
+	}), http.WithRouteAuth(auth.Opaque, "reports:list"))
 	bearer := http.Header{http.AuthorizationKey: {"Bearer " + test.OpaqueToken("reports")}}
 
 	for _, tt := range []struct {
@@ -222,7 +222,7 @@ func TestMVCProtectedRoutesWithoutSessionStore(t *testing.T) {
 	}}
 	// Even a registered public destination cannot enable a disabled session store.
 	world.MVCServer.Get("/sign-in", action)
-	private := []mvc.RouteOption{mvc.WithRouteAuth(auth.Session), mvc.WithSessionRedirect("/sign-in")}
+	private := []mvc.RouteOption{mvc.WithRouteAuth(auth.Session, "logs:view"), mvc.WithSessionRedirect("/sign-in")}
 	world.MVCServer.Get("/logs", action, private...)
 	world.MVCServer.Put("/logs", action, private...)
 	requireNoLogin(t, world.Start())
@@ -504,7 +504,7 @@ func TestMVCLoginLeavesBearerAndWebhookRoutesIndependent(t *testing.T) {
 	world := newLoginWorld(t, test.NewSessionConfig(t, "ttlcache"), test.WithWorldOpaqueTokens(t, nil))
 	ctx := t.Context()
 	world.RegisterEvents(ctx)
-	world.HandleHello(http.WithRouteAuth(auth.Opaque))
+	world.HandleHello(http.WithRouteAuth(auth.Opaque, "hello:read"))
 
 	res, err := world.GetNoBody(ctx, world.PathServerURL("https", "hello"), http.Header{http.HXRequestKey: {"true"}})
 	require.NoError(t, err)
@@ -548,15 +548,16 @@ func newLoginWorld(t *testing.T, cfg *session.Config, opts ...test.WorldOption) 
 		}
 		return full, &test.Model, nil
 	}}
-	private := mvc.WithRouteAuth(auth.Session)
-	logs := []mvc.RouteOption{private, mvc.WithSessionRedirect("/login")}
+
+	logs := []mvc.RouteOption{mvc.WithRouteAuth(auth.Session, "logs:view"), mvc.WithSessionRedirect("/login")}
+	query := []mvc.RouteOption{mvc.WithRouteAuth(auth.Session, "logs:query"), mvc.WithSessionRedirect("/login")}
 	server.Get("/logs", action, logs...)
-	server.Put("/logs", action, logs...)
-	server.Get("/logs/activity", action, logs...)
-	server.Get("/account", action, private, mvc.WithRouteCacheControl("private, no-cache"))
-	server.Get("/invalid", action, private, mvc.WithSessionRedirect("//example.org"))
-	server.Get("/events", action, private, mvc.WithSessionRedirect("/staff/sign-in"), mvc.WithRouteCacheControl("private, no-store"))
-	server.Get("/reports", action, private, mvc.WithSessionRedirect("/staff/sign-in"), mvc.WithRouteCacheControl("private, max-age=60"))
+	server.Put("/logs", action, query...)
+	server.Get("/logs/activity", action, query...)
+	server.Get("/account", action, mvc.WithRouteAuth(auth.Session, "account:view"), mvc.WithRouteCacheControl("private, no-cache"))
+	server.Get("/invalid", action, mvc.WithRouteAuth(auth.Session, "invalid:view"), mvc.WithSessionRedirect("//example.org"))
+	server.Get("/events", action, mvc.WithRouteAuth(auth.Session, "events:view"), mvc.WithSessionRedirect("/staff/sign-in"), mvc.WithRouteCacheControl("private, no-store"))
+	server.Get("/reports", action, mvc.WithRouteAuth(auth.Session, "reports:view"), mvc.WithSessionRedirect("/staff/sign-in"), mvc.WithRouteCacheControl("private, max-age=60"))
 	return world.Start()
 }
 
@@ -601,7 +602,7 @@ func registerLogin(world *test.World) {
 		Handle: func(ctx context.Context) (*mvc.View, *any, error) {
 			return nil, nil, sessions.Logout(meta.Response(ctx), meta.Request(ctx))
 		},
-	}, mvc.WithRouteAuth(auth.Session), mvc.WithRouteRedirect("/login"))
+	}, mvc.WithRouteAuth(auth.Session, "session:logout"), mvc.WithRouteRedirect("/login"))
 }
 
 func csrfProof(t *testing.T, body, prefix string) string {

@@ -37,7 +37,7 @@ type Asset struct {
 
 // NewAssets loads the declared assets from fsys and fingerprints their final bytes with SHA-256.
 // Provide the result through [ServerParams.Assets] to mount the routes at startup.
-// Asset routes are public unless [WithStaticAuth] requires a credential.
+// Asset routes are public unless [WithStaticAuth] requires a credential and a grant.
 // Pass [StaticOption] values to configure authentication and caching for all routes in the declaration.
 // Prefix is a clean absolute URL path such as /assets. Prefix and asset names use literal URL paths
 // that require no escaping. The constructor returns an error on duplicate names, invalid paths,

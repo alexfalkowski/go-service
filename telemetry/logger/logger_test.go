@@ -96,8 +96,8 @@ func TestNewDiagnosticLogger(t *testing.T) {
 			content, err := test.FS.ReadFile(file.Name())
 			require.NoError(t, err)
 
-			require.Contains(t, string(content), "diagnostic")
-			require.Contains(t, string(content), context.Canceled.Error())
+			require.Contains(t, bytes.String(content), "diagnostic")
+			require.Contains(t, bytes.String(content), context.Canceled.Error())
 
 			record := map[string]any{}
 			if tt.json {

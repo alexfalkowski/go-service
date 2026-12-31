@@ -1,46 +1,16 @@
-// Package access provides authorization (access control) helpers used by go-service.
+// Package access checks named permissions using an embedded Casbin RBAC model.
 //
-// This package is focused on answering the question "is the verified request
-// subject allowed to invoke this transport operation?" based on an authorization
-// policy. It currently provides:
+// HTTP routes and gRPC methods supply a permission to [Controller.HasAccess].
+// The controller checks the verified [github.com/alexfalkowski/go-service/v4/meta.UserID]
+// against the policy loaded at startup. A permission can be shared across transports.
 //
-//   - Controller: an interface for permission checks.
-//   - A Casbin-backed implementation of Controller.
+// A policy can grant permissions directly or through roles. For example,
+// both Alice and members of role:operator can read reports with this policy.
 //
-// # Access checks
+//	p, role:reader, reports:read
+//	g, user:alice, role:reader
+//	g, role:operator, role:reader
 //
-// [Controller.HasAccess] expects a request context populated by the transport
-// metadata middleware. The Casbin request tuple is:
-//
-//   - sub: [github.com/alexfalkowski/go-service/v4/meta.UserID]
-//   - obj: [github.com/alexfalkowski/go-service/v4/meta.TransportServiceMethod]
-//   - act: "invoke"
-//
-// HTTP servers use the matched route pattern as the service-method when one is
-// available, for example "http:GET /users/{id}". gRPC servers use the full RPC
-// method, for example "grpc:/package.Service/Method".
-//
-// # Casbin implementation
-//
-// NewController constructs a CasbinController backed by [github.com/casbin/casbin/v2]:
-//
-//   - The model is resolved with [os.FS.ReadSource] and parsed by Casbin.
-//   - The policy is resolved with [os.FS.ReadSource] and loaded using Casbin's string adapter.
-//
-// Security note: Casbin's string adapter ignores malformed policy-line errors.
-// Policy content is treated as trusted deployment configuration here, and startup
-// still fails for empty policy content or invalid model construction.
-//
-// Model and Policy support go-service source strings such as "env:NAME" and
-// "file:<path>", plus literal content. File paths may be absolute or relative
-// according to [os.FS.ReadSource].
-//
-// # Enablement
-//
-// Enablement is modeled by presence: if *[Config] is nil, NewController returns
-// (nil, nil). Callers should handle a nil Controller as "authorization
-// disabled/unconfigured" and decide on an appropriate default behavior at a
-// higher layer.
-//
-// Start with Config and NewController.
+// Keep subject and role names distinct. Casbin's string adapter can skip
+// malformed rows, so validate policies before deployment.
 package access

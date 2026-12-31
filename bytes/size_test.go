@@ -41,7 +41,7 @@ func TestSizeTextRoundTrip(t *testing.T) {
 
 			text, err := tt.size.MarshalText()
 			require.NoError(t, err)
-			require.Equal(t, tt.text, string(text))
+			require.Equal(t, tt.text, bytes.String(text))
 
 			var decoded bytes.Size
 			require.NoError(t, decoded.UnmarshalText(text))
@@ -68,7 +68,7 @@ func TestSizeJSONRoundTrip(t *testing.T) {
 
 			data, err := json.Marshal(tt.size)
 			require.NoError(t, err)
-			require.Equal(t, tt.text, string(data))
+			require.Equal(t, tt.text, bytes.String(data))
 
 			var decoded bytes.Size
 			require.NoError(t, json.Unmarshal(data, &decoded))
@@ -82,8 +82,13 @@ func TestSizeUnmarshalTextRejectsInvalidInput(t *testing.T) {
 
 	var size bytes.Size
 
-	err := size.UnmarshalText([]byte("not-a-size"))
-	require.Error(t, err)
+	for _, input := range []string{"not-a-size", "bad1"} {
+		text := []byte(input)
+		err := size.UnmarshalText(text)
+		require.Error(t, err)
+		clear(text)
+		require.ErrorContains(t, err, input)
+	}
 }
 
 func TestSizeUnmarshalJSONRejectsInvalidInput(t *testing.T) {
@@ -160,9 +165,9 @@ func TestSizeZeroValueEncoding(t *testing.T) {
 
 	text, err := size.MarshalText()
 	require.NoError(t, err)
-	require.Equal(t, "0B", string(text))
+	require.Equal(t, "0B", bytes.String(text))
 
 	data, err := json.Marshal(size)
 	require.NoError(t, err)
-	require.Equal(t, `"0B"`, string(data))
+	require.Equal(t, `"0B"`, bytes.String(data))
 }

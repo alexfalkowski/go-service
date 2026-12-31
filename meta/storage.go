@@ -55,16 +55,6 @@ func (s Storage) Strings() Map {
 	return attributes
 }
 
-// Clone returns a shallow copy of the storage.
-//
-// Values are copied by assignment, which is sufficient because [Value] is immutable.
-func (s Storage) Clone() Storage {
-	cloned := make(Storage, len(s))
-	maps.Copy(cloned, s)
-
-	return cloned
-}
-
 func attributes(ctx context.Context) Storage {
 	m := ctx.Value(metaKey)
 	if m == nil {

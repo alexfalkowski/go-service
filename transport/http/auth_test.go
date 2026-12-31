@@ -30,7 +30,7 @@ func TestUnaryHandlerAuthenticatesSupportedToken(t *testing.T) {
 			world := test.NewStartedWorld(t, test.WithWorldTelemetry("otlp"), test.WithWorldHTTP(),
 				test.WithWorldToken(kind, tkn, tkn), test.WithWorldAccessPolicy(t, "http-post-hello.csv"))
 
-			world.RPCServer.Route("/hello", test.SuccessSayHello, http.WithRouteAuth(kind))
+			world.RPCServer.Route("/hello", test.SuccessSayHello, http.WithRouteAuth(kind, "hello:send"))
 
 			header := http.Header{}
 			header.Set(http.ContentTypeKey, media.JSON)
@@ -96,7 +96,7 @@ func TestOpaqueClientUsesProvisionedBearer(t *testing.T) {
 	world := test.NewWorld(t, test.WithWorldHTTP(), test.WithWorldOpaqueTokens(t, tkn))
 	world.HandleRoute("GET /reports", http.HandlerFunc(func(res http.ResponseWriter, req *http.Request) {
 		_, _ = res.Write([]byte(meta.UserID(req.Context()).Value()))
-	}), http.WithRouteAuth(auth.Opaque))
+	}), http.WithRouteAuth(auth.Opaque, "reports:list"))
 	world.Start()
 
 	url := world.PathServerURL("http", "reports")
@@ -121,8 +121,8 @@ func TestOpaqueTokenAuthentication(t *testing.T) {
 	handler := http.HandlerFunc(func(res http.ResponseWriter, req *http.Request) {
 		_, _ = res.Write([]byte(meta.UserID(req.Context()).Value()))
 	})
-	world.HandleRoute("GET /reports", handler, http.WithRouteAuth(auth.Opaque))
-	world.HandleRoute("GET /reports/{id}", handler, http.WithRouteAuth(auth.Opaque))
+	world.HandleRoute("GET /reports", handler, http.WithRouteAuth(auth.Opaque, "reports:list"))
+	world.HandleRoute("GET /reports/{id}", handler, http.WithRouteAuth(auth.Opaque, "reports:read"))
 	world.HandleRoute("GET /public", handler)
 	world.HandleRoute("GET /ops", handler, http.WithRouteOperation())
 	world.Start()
@@ -139,6 +139,7 @@ func TestOpaqueTokenAuthentication(t *testing.T) {
 		{"invalid", "reports", "test_reports_B" + strings.Repeat("A", 42), http.StatusUnauthorized, "http: unauthorized"},
 		{"expired", "reports", test.OpaqueToken("expired"), http.StatusUnauthorized, "http: unauthorized"},
 		{"denied", "reports", test.OpaqueToken("other"), http.StatusForbidden, "http: forbidden"},
+		{"different permission", "reports/42", test.OpaqueToken("reports"), http.StatusForbidden, "http: forbidden"},
 		{"protected wildcard", "reports/42", strings.Empty, http.StatusUnauthorized, "http: unauthorized"},
 		{"unknown route with invalid token", "missing", test.OpaqueToken("invalid"), http.StatusNotFound, "http: not found"},
 		{"unknown route", "missing", test.OpaqueToken("reports"), http.StatusNotFound, "http: not found"},
@@ -186,8 +187,8 @@ func TestOpaqueTokenRoutes(t *testing.T) {
 		{"authorized", "reports/42", http.Header{http.AuthorizationKey: {bearer}}, http.StatusOK, `"reporting"`},
 		{"missing", "reports/42", nil, http.StatusUnauthorized, "http: unauthorized"},
 		{"cookie only", "reports/42", http.Header{"Cookie": {"session=test"}}, http.StatusUnauthorized, "http: unauthorized"},
-		{"signed only", "reports/42", http.Header{http.AuthorizationKey: {"Bearer " + string(signed)}}, http.StatusUnauthorized, "http: unauthorized"},
-		{"ambiguous", "reports/42", http.Header{http.AuthorizationKey: {bearer, "Bearer " + string(signed)}}, http.StatusUnauthorized, "http: unauthorized"},
+		{"signed only", "reports/42", http.Header{http.AuthorizationKey: {"Bearer " + bytes.String(signed)}}, http.StatusUnauthorized, "http: unauthorized"},
+		{"ambiguous", "reports/42", http.Header{http.AuthorizationKey: {bearer, "Bearer " + bytes.String(signed)}}, http.StatusUnauthorized, "http: unauthorized"},
 		{"malformed", "reports/42", http.Header{http.AuthorizationKey: {"Basic test"}}, http.StatusBadRequest, "http: bad request"},
 		{"expired", "reports/42", http.Header{http.AuthorizationKey: {"Bearer " + test.OpaqueToken("expired")}}, http.StatusUnauthorized, "http: unauthorized"},
 		{"incorrect", "reports/42", http.Header{http.AuthorizationKey: {bearer + "x"}}, http.StatusUnauthorized, "http: unauthorized"},
@@ -196,7 +197,7 @@ func TestOpaqueTokenRoutes(t *testing.T) {
 		{"operation overlap without grant", "reports/ops", denied, http.StatusForbidden, "http: forbidden"},
 		{"both options without token", "private", nil, http.StatusUnauthorized, "http: unauthorized"},
 		{"both options without grant", "private", http.Header{http.AuthorizationKey: {bearer}}, http.StatusForbidden, "http: forbidden"},
-		{"ordinary JWT", "signed", http.Header{http.AuthorizationKey: {"Bearer " + string(ordinary)}}, http.StatusOK, `"reporting"`},
+		{"ordinary JWT", "signed", http.Header{http.AuthorizationKey: {"Bearer " + bytes.String(ordinary)}}, http.StatusOK, `"reporting"`},
 		{"opaque on JWT route", "signed", http.Header{http.AuthorizationKey: {bearer}}, http.StatusUnauthorized, "http: unauthorized"},
 		{"authorized static file", "assets/robots.txt", http.Header{http.AuthorizationKey: {bearer}}, http.StatusOK, "User-agent: *\nAllow: /"},
 		{"missing static token", "assets/robots.txt", nil, http.StatusUnauthorized, "http: unauthorized"},
@@ -277,14 +278,14 @@ func TestRouteAuthRejectsMiddlewareRewrites(t *testing.T) {
 	handler := http.HandlerFunc(func(res http.ResponseWriter, _ *http.Request) {
 		res.Header().Set("X-Dispatched", "true")
 	})
-	world.HandleRoute("GET /reports/{id}", handler, http.WithRouteAuth(auth.Opaque))
-	world.HandleRoute("CONNECT /reports/{id}", handler, http.WithRouteAuth(auth.Opaque))
-	world.HandleRoute("POST /reports/{id}", handler, http.WithRouteAuth(auth.JWT))
-	world.HandleRoute("GET private.example/reports/{id}", handler, http.WithRouteAuth(auth.JWT))
-	world.HandleRoute("GET /{id}", handler, http.WithRouteAuth(auth.JWT))
+	world.HandleRoute("GET /reports/{id}", handler, http.WithRouteAuth(auth.Opaque, "reports:read"))
+	world.HandleRoute("CONNECT /reports/{id}", handler, http.WithRouteAuth(auth.Opaque, "reports:connect"))
+	world.HandleRoute("POST /reports/{id}", handler, http.WithRouteAuth(auth.JWT, "reports:write"))
+	world.HandleRoute("GET private.example/reports/{id}", handler, http.WithRouteAuth(auth.JWT, "reports:private"))
+	world.HandleRoute("GET /{id}", handler, http.WithRouteAuth(auth.JWT, "resources:read"))
 	world.HandleRoute("GET /public", handler)
-	world.HandleRoute("GET /signed", handler, http.WithRouteAuth(auth.JWT))
-	world.HandleRoute("GET /signed/{id}", handler, http.WithRouteAuth(auth.JWT))
+	world.HandleRoute("GET /signed", handler, http.WithRouteAuth(auth.JWT, "signed:list"))
+	world.HandleRoute("GET /signed/{id}", handler, http.WithRouteAuth(auth.JWT, "signed:read"))
 	world.Start()
 
 	signed, err := jwt.Generate("GET /signed/42", "reporting")
@@ -304,7 +305,7 @@ func TestRouteAuthRejectsMiddlewareRewrites(t *testing.T) {
 		{http.MethodConnect, "reports/query", opaque, http.StatusOK},
 		{http.MethodGet, "reports/escaped", opaque, http.StatusForbidden},
 		{http.MethodGet, "public", nil, http.StatusForbidden},
-		{http.MethodGet, "signed/42", http.Header{http.AuthorizationKey: {"Bearer " + string(signed)}}, http.StatusForbidden},
+		{http.MethodGet, "signed/42", http.Header{http.AuthorizationKey: {"Bearer " + bytes.String(signed)}}, http.StatusForbidden},
 		{http.MethodGet, "reports/query", opaque, http.StatusOK},
 	} {
 		t.Run(tt.method+" "+tt.path, func(t *testing.T) {
@@ -325,18 +326,19 @@ func TestMiddlewareRewritesWithoutConfiguredVerifiers(t *testing.T) {
 		kind             auth.Kind
 		status           int
 		destinationCache string
+		permission       string
 	}{
-		{"no authentication", auth.None, http.StatusNoContent, ""},
-		{"destination cache policy", auth.None, http.StatusNoContent, "private, no-cache"},
-		{"explicit token route", auth.Opaque, http.StatusForbidden, ""},
-		{"explicit session route", auth.Session, http.StatusForbidden, ""},
+		{"no authentication", auth.None, http.StatusNoContent, "", ""},
+		{"destination cache policy", auth.None, http.StatusNoContent, "private, no-cache", ""},
+		{"explicit token route", auth.Opaque, http.StatusForbidden, "", "hello:read"},
+		{"explicit session route", auth.Session, http.StatusForbidden, "", "hello:read"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			world := test.NewWorld(t, test.WithWorldHTTP(rewrite))
 			world.RestServer.Get("/public", test.RestContent, http.WithRouteAuth(auth.None), http.WithRouteCacheControl("public, max-age=300"))
 			world.HandleRoute("GET /hello", http.HandlerFunc(func(res http.ResponseWriter, _ *http.Request) {
 				res.WriteHeader(http.StatusNoContent)
-			}), http.WithRouteAuth(tt.kind), http.WithRouteCacheControl(tt.destinationCache))
+			}), http.WithRouteAuth(tt.kind, tt.permission), http.WithRouteCacheControl(tt.destinationCache))
 			world.Start()
 
 			res, err := world.GetNoBody(t.Context(), world.PathServerURL("http", "public"), nil)
@@ -374,8 +376,8 @@ func TestRouteTokenRequiresConfiguration(t *testing.T) {
 			transport.HTTP.Token = tt.config
 			world := test.NewWorld(t, test.WithWorldHTTP(&test.HeaderHandler{}), test.WithWorldTransportConfig(transport))
 			const cacheControl = "private, no-store"
-			world.RestServer.Get("/reports", test.RestContent, http.WithRouteAuth(tt.kind), http.WithRouteCacheControl(cacheControl))
-			world.MVCServer.StaticFile("/robots.txt", "static/robots.txt", mvc.WithStaticAuth(tt.kind), mvc.WithStaticCacheControl(cacheControl))
+			world.RestServer.Get("/reports", test.RestContent, http.WithRouteAuth(tt.kind, "reports:list"), http.WithRouteCacheControl(cacheControl))
+			world.MVCServer.StaticFile("/robots.txt", "static/robots.txt", mvc.WithStaticAuth(tt.kind, "assets:read"), mvc.WithStaticCacheControl(cacheControl))
 			world.Start()
 
 			header := http.Header{http.AuthorizationKey: {"Bearer " + test.OpaqueToken("reports")}}
@@ -410,7 +412,7 @@ func TestSignedRouteTokenRequiresGrant(t *testing.T) {
 			issuer := token.NewToken(cfg.HTTP.Token, tc.kind, test.FS, uuid.NewGenerator(), test.Name)
 			world := test.NewWorld(t, test.WithWorldHTTP(), test.WithWorldTransportConfig(cfg),
 				test.WithWorldAccessPolicy(t, "http-report-by-id.csv"))
-			world.RestServer.Get("/reports/{id}", test.RestContent, http.WithRouteAuth(tc.kind))
+			world.RestServer.Get("/reports/{id}", test.RestContent, http.WithRouteAuth(tc.kind, "reports:read"))
 			world.Start()
 
 			url := world.PathServerURL("http", "reports/42")
@@ -425,7 +427,7 @@ func TestSignedRouteTokenRequiresGrant(t *testing.T) {
 			} {
 				raw, err := issuer.Generate(tt.audience, tt.subject)
 				require.NoError(t, err)
-				header := http.Header{http.AuthorizationKey: {"Bearer " + string(raw)}}
+				header := http.Header{http.AuthorizationKey: {"Bearer " + bytes.String(raw)}}
 				res, err := world.GetNoBody(t.Context(), url, header)
 				require.NoError(t, err)
 				require.Equal(t, tt.status, res.StatusCode, "%s %s", tt.subject, tt.audience)
@@ -444,11 +446,11 @@ func TestProtectedRouteRequiresAccessPolicy(t *testing.T) {
 			if kind != auth.Opaque {
 				raw, err := tkn.Generate("GET /reports", "reporting")
 				require.NoError(t, err)
-				bearer = string(raw)
+				bearer = bytes.String(raw)
 			}
 
 			world := test.NewWorld(t, test.WithWorldHTTP(&test.HeaderHandler{}), test.WithWorldToken(kind, nil, tkn))
-			world.RestServer.Get("/reports", test.RestContent, http.WithRouteAuth(kind))
+			world.RestServer.Get("/reports", test.RestContent, http.WithRouteAuth(kind, "reports:list"))
 			world.Start()
 
 			header := http.Header{http.AuthorizationKey: {"Bearer " + bearer}}
@@ -471,7 +473,7 @@ func TestUnaryHandlerRejectsUnknownTokenKind(t *testing.T) {
 		test.WithWorldHTTP(),
 	)
 
-	world.RPCServer.Route("/hello", test.SuccessSayHello, http.WithRouteAuth(255))
+	world.RPCServer.Route("/hello", test.SuccessSayHello, http.WithRouteAuth(255, "hello:send"))
 
 	header := http.Header{}
 	header.Set(http.ContentTypeKey, media.JSON)
@@ -493,7 +495,7 @@ func TestUnaryHandlerAcceptsValidAuthentication(t *testing.T) {
 		test.WithWorldAccessPolicy(t, "http-post-hello.csv"),
 	)
 
-	world.RPCServer.Route("/hello", test.SuccessSayHello, http.WithRouteAuth(auth.JWT))
+	world.RPCServer.Route("/hello", test.SuccessSayHello, http.WithRouteAuth(auth.JWT, "hello:send"))
 
 	header := http.Header{}
 	header.Set(http.ContentTypeKey, media.JSON)
@@ -516,7 +518,7 @@ func TestUnaryHandlerRejectsDeniedAccess(t *testing.T) {
 		test.WithWorldHTTP(),
 	)
 
-	world.RPCServer.Route("/hello", test.SuccessSayHello, http.WithRouteAuth(auth.JWT))
+	world.RPCServer.Route("/hello", test.SuccessSayHello, http.WithRouteAuth(auth.JWT, "hello:send"))
 
 	header := http.Header{}
 	header.Set(http.ContentTypeKey, media.JSON)
@@ -534,7 +536,7 @@ func TestAuthDoesNotBypassApplicationMetricsPath(t *testing.T) {
 
 	world.HandleRoute("GET /admin/metrics", http.HandlerFunc(func(res http.ResponseWriter, _ *http.Request) {
 		_, _ = res.Write([]byte("secret"))
-	}), http.WithRouteAuth(auth.JWT))
+	}), http.WithRouteAuth(auth.JWT, "metrics:read"))
 	world.Start()
 
 	res, body, err := world.ResponseWithBody(t.Context(), world.PathServerURL("http", "admin/metrics"), http.MethodGet, http.Header{}, http.NoBody)
@@ -549,7 +551,7 @@ func TestRejectsInvalidAuthUnary(t *testing.T) {
 	generator := test.NewGenerator("secret-header.secret-claims.signature", nil)
 	world := test.NewStartedWorld(t, test.WithWorldLogger(log), test.WithWorldToken(auth.Paseto, generator, verifier), test.WithWorldHTTP())
 
-	world.RPCServer.Route("/hello", test.SuccessSayHello, http.WithRouteAuth(auth.Paseto))
+	world.RPCServer.Route("/hello", test.SuccessSayHello, http.WithRouteAuth(auth.Paseto, "hello:send"))
 
 	header := http.Header{}
 	header.Set(http.ContentTypeKey, media.JSON)
@@ -591,7 +593,7 @@ func TestUnaryHandlerAcceptsLowercaseBearerScheme(t *testing.T) {
 	world := test.NewStartedWorld(t, test.WithWorldTelemetry("otlp"), test.WithWorldToken(auth.JWT, nil, test.NewVerifier("test")), test.WithWorldHTTP(),
 		test.WithWorldAccessPolicy(t, "http-post-hello.csv"))
 
-	world.RPCServer.Route("/hello", test.SuccessSayHello, http.WithRouteAuth(auth.JWT))
+	world.RPCServer.Route("/hello", test.SuccessSayHello, http.WithRouteAuth(auth.JWT, "hello:send"))
 
 	header := http.Header{}
 	header.Set(http.ContentTypeKey, media.JSON)
@@ -609,7 +611,7 @@ func TestUnaryHandlerAcceptsLowercaseBearerScheme(t *testing.T) {
 func TestUnaryHandlerRejectsMissingAuthentication(t *testing.T) {
 	world := test.NewStartedWorld(t, test.WithWorldTelemetry("otlp"), test.WithWorldToken(auth.JWT, nil, test.NewVerifier("test")), test.WithWorldHTTP())
 
-	world.RPCServer.Route("/hello", test.SuccessSayHello, http.WithRouteAuth(auth.JWT))
+	world.RPCServer.Route("/hello", test.SuccessSayHello, http.WithRouteAuth(auth.JWT, "hello:send"))
 
 	header := http.Header{}
 	header.Set(http.ContentTypeKey, media.JSON)
@@ -630,7 +632,7 @@ func TestUnaryHandlerRejectsEmptyAuthentication(t *testing.T) {
 		test.WithWorldHTTP(),
 	)
 
-	world.RPCServer.Route("/hello", test.SuccessSayHello, http.WithRouteAuth(auth.JWT))
+	world.RPCServer.Route("/hello", test.SuccessSayHello, http.WithRouteAuth(auth.JWT, "hello:send"))
 
 	header := http.Header{}
 	header.Set(http.ContentTypeKey, media.JSON)
@@ -646,7 +648,7 @@ func TestUnaryHandlerRejectsEmptyAuthentication(t *testing.T) {
 func TestUnaryHandlerRejectsMissingClientAuthentication(t *testing.T) {
 	world := test.NewStartedWorld(t, test.WithWorldTelemetry("otlp"), test.WithWorldToken(auth.JWT, nil, test.NewVerifier("test")), test.WithWorldHTTP())
 
-	world.RPCServer.Route("/hello", test.SuccessSayHello, http.WithRouteAuth(auth.JWT))
+	world.RPCServer.Route("/hello", test.SuccessSayHello, http.WithRouteAuth(auth.JWT, "hello:send"))
 
 	header := http.Header{}
 	header.Set(http.ContentTypeKey, media.JSON)
@@ -666,7 +668,7 @@ func TestUnaryHandlerPropagatesTokenError(t *testing.T) {
 		test.WithWorldToken(auth.JWT, test.NewGenerator(strings.Empty, test.ErrGenerate), test.NewVerifier("test")),
 		test.WithWorldHTTP())
 
-	world.RPCServer.Route("/hello", test.SuccessSayHello, http.WithRouteAuth(auth.JWT))
+	world.RPCServer.Route("/hello", test.SuccessSayHello, http.WithRouteAuth(auth.JWT, "hello:send"))
 
 	header := http.Header{}
 	header.Set(http.ContentTypeKey, media.JSON)
@@ -710,9 +712,9 @@ func TestSessionRoutes(t *testing.T) {
 		_, _ = res.Write([]byte(meta.UserID(req.Context()).Value()))
 	})
 	world.HandleRoute("POST /account/home", handler, http.WithRouteOperation())
-	world.HandleRoute("GET /account/{page}", handler, http.WithRouteOperation(), http.WithRouteAuth(auth.Session))
-	world.HandleRoute("GET /private", handler, http.WithRouteAuth(auth.Session), http.WithRouteOperation())
-	world.HandleRoute("GET /api", handler, http.WithRouteAuth(auth.Session), http.WithRouteAuth(auth.Opaque))
+	world.HandleRoute("GET /account/{page}", handler, http.WithRouteOperation(), http.WithRouteAuth(auth.Session, "account:view"))
+	world.HandleRoute("GET /private", handler, http.WithRouteAuth(auth.Session, "private:view"), http.WithRouteOperation())
+	world.HandleRoute("GET /api", handler, http.WithRouteAuth(auth.Session, "private:view"), http.WithRouteAuth(auth.Opaque, "api:read"))
 	world.HandleRoute("GET /public", handler, http.WithRouteAuth(auth.Session), http.WithRouteAuth(auth.None))
 
 	cookie := world.Login()
@@ -778,7 +780,7 @@ func TestSessionRouteRequiresConfigurationAndAccess(t *testing.T) {
 		world := test.NewSessionWorld(t, cfg, test.WithWorldOpaqueTokens(t, nil))
 		require.Nil(t, world.Sessions)
 		world.HandleRoute("GET /public", handler)
-		world.HandleRoute("GET /account", handler, http.WithRouteAuth(auth.Session))
+		world.HandleRoute("GET /account", handler, http.WithRouteAuth(auth.Session, "account:view"))
 
 		bearer := http.Header{http.AuthorizationKey: {"Bearer " + test.OpaqueToken("reports")}}
 		res, err := world.GetNoBody(t.Context(), world.PathServerURL("https", "public"), bearer)
@@ -792,7 +794,7 @@ func TestSessionRouteRequiresConfigurationAndAccess(t *testing.T) {
 
 	t.Run("access disabled", func(t *testing.T) {
 		world := test.NewSessionWorld(t, test.NewSessionConfig(t, "ttlcache"), test.WithWorldAccessController(nil))
-		world.HandleRoute("GET /account", handler, http.WithRouteAuth(auth.Session))
+		world.HandleRoute("GET /account", handler, http.WithRouteAuth(auth.Session, "account:view"))
 		cookie := world.Login()
 		res, err := world.GetNoBody(t.Context(), world.PathServerURL("https", "account"), cookie)
 		require.NoError(t, err)
@@ -815,19 +817,19 @@ func newTokenRouteWorld(t *testing.T) (*test.World, *httptoken.Token) {
 		user := meta.UserID(ctx).Value()
 		return &user, nil
 	}
-	world.RestServer.Get("/reports/{id}", identity, http.WithRouteAuth(auth.Opaque))
-	world.RestServer.Get("/private", identity, http.WithRouteAuth(auth.Opaque), http.WithRouteOperation())
-	world.RestServer.Get("/signed", identity, http.WithRouteAuth(auth.None), http.WithRouteAuth(auth.JWT))
+	world.RestServer.Get("/reports/{id}", identity, http.WithRouteAuth(auth.Opaque, "reports:read"))
+	world.RestServer.Get("/private", identity, http.WithRouteAuth(auth.Opaque, "private:view"), http.WithRouteOperation())
+	world.RestServer.Get("/signed", identity, http.WithRouteAuth(auth.None), http.WithRouteAuth(auth.JWT, "signed:list"))
 	world.RestServer.Get("/events", identity, http.WithRouteAuth(auth.Opaque), http.WithRouteAuth(auth.None))
 	world.RestServer.Post("/reports/ops", test.NoContent, http.WithRouteOperation())
-	world.RPCServer.Route("/greet.v1.GreeterService/SayHello", test.SuccessSayHello, http.WithRouteAuth(auth.Opaque))
-	world.MVCServer.StaticPathValue("/assets/{file}", "file", "static", mvc.WithStaticAuth(auth.None), mvc.WithStaticAuth(auth.Opaque))
+	world.RPCServer.Route("/greet.v1.GreeterService/SayHello", test.SuccessSayHello, http.WithRouteAuth(auth.Opaque, "greetings:send"))
+	world.MVCServer.StaticPathValue("/assets/{file}", "file", "static", mvc.WithStaticAuth(auth.None), mvc.WithStaticAuth(auth.Opaque, "assets:read"))
 	page := world.MVCServer.NewFullView("views/hello.tmpl")
 	world.MVCServer.Get("/dashboard", mvc.Action[test.Page]{
 		Handle: func(context.Context) (*mvc.View, *test.Page, error) {
 			return page, &test.Model, nil
 		},
-	}, mvc.WithRouteAuth(auth.None), mvc.WithRouteAuth(auth.Opaque))
+	}, mvc.WithRouteAuth(auth.None), mvc.WithRouteAuth(auth.Opaque, "dashboard:view"))
 	world.RegisterEvents(t.Context())
 	return world.Start(), jwt
 }
@@ -846,7 +848,7 @@ func newMixedAuthWorld(t *testing.T, kind auth.Kind) *test.World {
 	world := test.NewWorld(t, test.WithWorldHTTP(test.RequestMiddleware(clearPattern), &test.HeaderHandler{}), option,
 		test.WithWorldServerLimiter(test.NewLimiterConfig("user-agent", "1s", 100)),
 	)
-	world.RPCServer.Route("/hello", test.SuccessSayHello, http.WithRouteAuth(kind))
+	world.RPCServer.Route("/hello", test.SuccessSayHello, http.WithRouteAuth(kind, "hello:send"))
 
 	page := world.MVCServer.NewFullView("views/hello.tmpl")
 	world.MVCServer.Get("/public", mvc.Action[test.Page]{

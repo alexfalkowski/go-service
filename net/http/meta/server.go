@@ -26,7 +26,7 @@ func NewHandler(userAgent env.UserAgent, version env.Version, generator id.Gener
 
 // Handler extracts request metadata and stores it in the request context.
 //
-// Extracted metadata includes transport, user agent, request id, ignored service-method, client IP address
+// Extracted metadata includes user agent, request id, ignored service-method, client IP address
 // (and its source kind), ignored geolocation, and ignored Authorization token value (when present and
 // parseable).
 type Handler struct {
@@ -46,7 +46,6 @@ type Handler struct {
 // Context population:
 //
 // The handler populates the request context with:
-//   - transport ("http", stored as ignored)
 //   - user agent (from context, request header, or default userAgent parameter)
 //   - request id (from context, request header, or generated via generator)
 //   - service-method (from the matched request pattern, or URL path before routing; stored as ignored)
@@ -76,7 +75,6 @@ func (h *Handler) ServeHTTP(res http.ResponseWriter, req *http.Request, next htt
 
 	method := serverServiceMethod(h.mux, req)
 	ctx = meta.WithAttributes(ctx,
-		meta.WithTransport(meta.Ignored("http")),
 		meta.WithUserAgent(userAgent),
 		meta.WithRequestID(requestID),
 		meta.WithServiceMethod(method),

@@ -123,14 +123,14 @@ func TestGenerateReadsProvisionedOpaqueBearer(t *testing.T) {
 	for _, audience := range []string{"GET /reports", "/greet.v1.GreeterService/SayHello"} {
 		issued, err := tkn.Generate(audience, "user")
 		require.NoError(t, err)
-		require.Equal(t, bearer, string(issued))
+		require.Equal(t, bearer, bytes.String(issued))
 	}
 
 	rotated := test.OpaqueToken("other")
 	require.NoError(t, test.FS.WriteFile(path, []byte(rotated), 0o600))
 	issued, err = tkn.Generate("GET /reports", "user")
 	require.NoError(t, err)
-	require.Equal(t, rotated, string(issued))
+	require.Equal(t, rotated, bytes.String(issued))
 }
 
 func TestGenerateRejectsUnavailableOpaqueBearer(t *testing.T) {

@@ -1,9 +1,6 @@
 package meta
 
-import (
-	"github.com/alexfalkowski/go-service/v4/context"
-	"github.com/alexfalkowski/go-service/v4/strings"
-)
+import "github.com/alexfalkowski/go-service/v4/context"
 
 // RequestIDKey is the attribute key used for request IDs.
 //
@@ -24,11 +21,6 @@ const ServiceKey = "service"
 //
 // For example: an HTTP method name, an RPC method name, or a logical operation name.
 const MethodKey = "method"
-
-// TransportKey is the attribute key used for transport names.
-//
-// For example: "http" or "grpc".
-const TransportKey = "transport"
 
 // ServiceMethodKey is the attribute key used for transport service-method names.
 //
@@ -88,41 +80,6 @@ func RequestID(ctx context.Context) Value {
 	return Attribute(ctx, RequestIDKey)
 }
 
-// WithSystem creates a system pair for [WithAttributes].
-//
-// The pair stores value under [SystemKey].
-func WithSystem(value Value) Pair {
-	return NewPair(SystemKey, value)
-}
-
-// WithService creates a service pair for [WithAttributes].
-//
-// The pair stores value under [ServiceKey].
-func WithService(value Value) Pair {
-	return NewPair(ServiceKey, value)
-}
-
-// WithMethod creates a method pair for [WithAttributes].
-//
-// The pair stores value under [MethodKey].
-func WithMethod(value Value) Pair {
-	return NewPair(MethodKey, value)
-}
-
-// WithTransport creates a transport pair for [WithAttributes].
-//
-// The pair stores value under [TransportKey].
-func WithTransport(value Value) Pair {
-	return NewPair(TransportKey, value)
-}
-
-// Transport returns the stored transport attribute from ctx.
-//
-// If no value is present, this returns the zero-value [Value].
-func Transport(ctx context.Context) Value {
-	return Attribute(ctx, TransportKey)
-}
-
 // WithServiceMethod creates a service-method pair for [WithAttributes].
 //
 // The pair stores value under [ServiceMethodKey].
@@ -135,30 +92,6 @@ func WithServiceMethod(value Value) Pair {
 // If no value is present, this returns the zero-value [Value].
 func ServiceMethod(ctx context.Context) Value {
 	return Attribute(ctx, ServiceMethodKey)
-}
-
-// TransportServiceMethod returns the transport and service-method attributes as one value.
-//
-// It combines the underlying [Value.Value] strings, so ignored transport/service-method values still
-// contribute to the combined value. The returned value is [Ignored] and formatted as
-// "<transport>:<service-method>", which keeps it available for in-process lookups such as limiter keys
-// while preventing it from being exported by [Strings].
-func TransportServiceMethod(ctx context.Context) Value {
-	return Ignored(strings.Concat(Transport(ctx).Value(), ":", ServiceMethod(ctx).Value()))
-}
-
-// WithCode creates a status code pair for [WithAttributes].
-//
-// The pair stores value under [CodeKey].
-func WithCode(value Value) Pair {
-	return NewPair(CodeKey, value)
-}
-
-// WithDuration creates a duration pair for [WithAttributes].
-//
-// The pair stores value under [DurationKey].
-func WithDuration(value Value) Pair {
-	return NewPair(DurationKey, value)
 }
 
 // WithUserAgent creates a user agent pair for [WithAttributes].

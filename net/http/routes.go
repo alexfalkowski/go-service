@@ -27,7 +27,7 @@ type RouteOption interface {
 type routeOptions struct {
 	sessionRedirect string
 	cacheControl    CacheControl
-	auth            auth.Kind
+	auth            auth.Policy
 	flags           routeFlags
 }
 
@@ -74,9 +74,12 @@ func WithRouteOperation() RouteOption {
 // and access control. A configured verifier alone does not protect the route.
 // A required credential takes precedence over [WithRouteOperation] in either order.
 // The standard HTTP transport rejects unsupported kinds with HTTP 401.
-func WithRouteAuth(kind auth.Kind) RouteOption {
+// Only the first permission is used. Omit it for [auth.None].
+// Without a nonblank permission, the HTTP transport denies access to a protected route.
+func WithRouteAuth(kind auth.Kind, permissions ...string) RouteOption {
+	policy := auth.NewPolicy(kind, permissions...)
 	return routeOptionFunc(func(options *routeOptions) {
-		options.auth = kind
+		options.auth = policy
 	})
 }
 
@@ -122,7 +125,7 @@ func options(opts ...RouteOption) *routeOptions {
 		opt.apply(options)
 	}
 
-	if options.auth == auth.Session && options.cacheControl.IsEmpty() {
+	if options.auth.Kind == auth.Session && options.cacheControl.IsEmpty() {
 		options.cacheControl = CacheControlNoStore
 	}
 	return options
@@ -162,7 +165,7 @@ func (r *RoutePolicy) IsRPC(req *Request) bool {
 func (r *RoutePolicy) IsOperation(req *Request) bool {
 	if !r.IsRouteMiss(req) {
 		// An operation on another method can overlap a protected route.
-		if r.routes[req.Pattern].auth != auth.None {
+		if !r.IsUnauthenticated(req) {
 			return false
 		}
 		if _, ok := r.operations[routePatternPath(req.Pattern)]; ok {
@@ -187,14 +190,19 @@ func (r *RoutePolicy) HasTokenRoutes() bool {
 // AuthKind returns the authentication policy for the matched route.
 // An empty req.Pattern or a route without an explicit policy returns [auth.None].
 func (r *RoutePolicy) AuthKind(req *Request) auth.Kind {
-	return r.routes[req.Pattern].auth
+	return r.routes[req.Pattern].auth.Kind
+}
+
+// Permission returns the named permission for the matched route, or an empty string for public routes.
+func (r *RoutePolicy) Permission(req *Request) string {
+	return r.routes[req.Pattern].auth.Permission
 }
 
 // SessionRedirect returns the matched session route's destination if a GET on
 // the same host would reach a registered public route. Otherwise it returns an empty string.
 func (r *RoutePolicy) SessionRedirect(req *Request, mux *ServeMux) string {
 	route := r.routes[req.Pattern]
-	if route.auth != auth.Session || strings.IsEmpty(route.sessionRedirect) {
+	if route.auth.Kind != auth.Session || strings.IsEmpty(route.sessionRedirect) {
 		return strings.Empty
 	}
 
@@ -229,7 +237,7 @@ func (r *RoutePolicy) IsResponseStreaming(req *Request) bool {
 func (r *RoutePolicy) hasPublicGET(mux *ServeMux, host, path string) bool {
 	_, pattern := mux.Handler(&Request{Method: MethodGet, Host: host, URL: &url.URL{Path: path}})
 	route, ok := r.routes[pattern]
-	return ok && route.auth == auth.None
+	return ok && route.auth.Kind == auth.None
 }
 
 // NewRouter constructs a Router backed by mux and routePolicy.
@@ -249,7 +257,7 @@ func (r *Router) HandleRoute(pattern string, handler Handler, opts ...RouteOptio
 	options := options(opts...)
 
 	r.mux.Handle(pattern, options.cacheControl.handler(handler))
-	if options.auth != auth.None {
+	if options.auth.Kind != auth.None {
 		r.routePolicy.hasTokenRoutes = true
 	} else if options.flags.has(routeOperation) {
 		r.routePolicy.operations[routePatternPath(pattern)] = struct{}{}

@@ -193,7 +193,7 @@ func TestRPCRejectsDisallowedMediaType(t *testing.T) {
 				test.WithWorldToken(auth.JWT, nil, test.NewVerifier("test")), test.WithWorldHTTP(),
 			)
 
-			world.RPCServer.Route("/hello", test.SuccessSayHello, http.WithRouteAuth(auth.JWT))
+			world.RPCServer.Route("/hello", test.SuccessSayHello, http.WithRouteAuth(auth.JWT, "hello:send"))
 			httpClient, err := world.NewHTTP()
 			require.NoError(t, err)
 

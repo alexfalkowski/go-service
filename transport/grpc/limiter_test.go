@@ -227,7 +227,7 @@ func TestExplicitMethodLimitsVerifiedSubjectsBeforeAccess(t *testing.T) {
 	world := test.NewWorld(t, test.WithWorldGRPC(), test.WithWorldTransportConfig(test.NewOpaqueConfig(t).Transport),
 		test.WithWorldServerLimiter(test.NewLimiterConfig("user-id", "1m", 1)),
 		test.WithWorldAccessPolicy(t, "grpc-reporting-unary.csv"))
-	world.GRPCMethodPolicy.SetServiceAuth(&v1.GreeterService_ServiceDesc, auth.Opaque)
+	world.GRPCMethodPolicy.SetServiceAuth(&v1.GreeterService_ServiceDesc, auth.Opaque, "greetings:send")
 	conn := test.RequireGRPCConn(t, world.Start())
 	t.Cleanup(func() {
 		require.NoError(t, conn.Close())
@@ -256,7 +256,7 @@ func TestServerLimiterUsesVerifiedUserIDUnary(t *testing.T) {
 		test.WithWorldToken(auth.JWT, &test.SequenceGenerator{}, test.AcceptingVerifier{}),
 		test.WithWorldAccessPolicy(t, "grpc-unary.csv"), test.WithWorldGRPC(),
 	)
-	world.GRPCMethodPolicy.SetServiceAuth(&v1.GreeterService_ServiceDesc, auth.JWT)
+	world.GRPCMethodPolicy.SetServiceAuth(&v1.GreeterService_ServiceDesc, auth.JWT, "greetings:send")
 	world.Start()
 
 	conn := test.RequireGRPCConn(t, world)
@@ -282,7 +282,7 @@ func TestServerLimiterUsesVerifiedUserIDStream(t *testing.T) {
 		test.WithWorldToken(auth.JWT, &test.SequenceGenerator{}, test.AcceptingVerifier{}),
 		test.WithWorldAccessPolicy(t, "grpc-stream.csv"), test.WithWorldGRPC(),
 	)
-	world.GRPCMethodPolicy.SetServiceAuth(&v1.GreeterService_ServiceDesc, auth.JWT)
+	world.GRPCMethodPolicy.SetServiceAuth(&v1.GreeterService_ServiceDesc, auth.JWT, "greetings:stream")
 	world.Start()
 
 	conn := test.RequireGRPCConn(t, world)
@@ -326,7 +326,7 @@ func TestLimiterUsesAuthenticatedPrincipal(t *testing.T) {
 		test.WithWorldToken(auth.JWT, test.NewGenerator("bob", nil), test.NewVerifier("bob")),
 		test.WithWorldAccessPolicy(t, "grpc-unary.csv"), test.WithWorldGRPC(),
 	)
-	world.GRPCMethodPolicy.SetServiceAuth(&v1.GreeterService_ServiceDesc, auth.JWT)
+	world.GRPCMethodPolicy.SetServiceAuth(&v1.GreeterService_ServiceDesc, auth.JWT, "greetings:send")
 	world.Start()
 
 	conn := test.RequireGRPCConn(t, world)

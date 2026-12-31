@@ -14,8 +14,8 @@ const DefaultMaxKeys uint64 = 4096
 // The limiter is typically constructed by [NewLimiter], which interprets these fields as:
 //
 //   - Kind: selects how request keys are derived from context metadata (see NewKeyMap for default kinds).
-//     Prefer "user-id" when authenticated identity is available, or "transport-service-method" for
-//     per-operation quotas. Other examples include "service-method", "ip", and "user-agent".
+//     Prefer "user-id" when authenticated identity is available, or "service-method" for
+//     per-operation quotas. Other built-in keys are "ip" and "user-agent".
 //
 //   - Interval: a typed duration encoded as a Go duration string (e.g. "1s", "1m")
 //     defining the refill/measurement window used by the underlying token bucket store.

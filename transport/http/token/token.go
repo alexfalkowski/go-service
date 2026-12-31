@@ -111,10 +111,11 @@ func (h *AccessHandler) ServeHTTP(res http.ResponseWriter, req *http.Request, ne
 		return
 	}
 
+	permission := h.routePolicy.Permission(req)
 	var ok bool
-	if h.controller != nil {
+	if h.controller != nil && !strings.IsEmpty(permission) {
 		var err error
-		ok, err = h.controller.HasAccess(ctx)
+		ok, err = h.controller.HasAccess(ctx, permission)
 		if err != nil {
 			_ = status.WriteError(req.Context(), res, status.InternalServerError(err))
 			return

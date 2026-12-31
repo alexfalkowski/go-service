@@ -22,21 +22,22 @@ func TestServerMethodAuthentication(t *testing.T) {
 	const receive = "/events.v1.EventsService/Receive"
 	const subscribe = "/events.v1.EventsService/Subscribe"
 	for _, tt := range []struct {
-		name string
-		kind auth.Kind
-		user string
-		code codes.Code
+		name       string
+		kind       auth.Kind
+		permission string
+		user       string
+		code       codes.Code
 	}{
-		{"public", auth.None, strings.Empty, codes.OK},
-		{"verified", auth.Opaque, test.UserID.String(), codes.OK},
-		{"invalid", auth.JWT, strings.Empty, codes.Unauthenticated},
-		{"unavailable", auth.Paseto, strings.Empty, codes.Unauthenticated},
-		{"unknown", 255, strings.Empty, codes.Unauthenticated},
+		{"public", auth.None, strings.Empty, strings.Empty, codes.OK},
+		{"verified", auth.Opaque, "events:read", test.UserID.String(), codes.OK},
+		{"invalid", auth.JWT, "events:read", strings.Empty, codes.Unauthenticated},
+		{"unavailable", auth.Paseto, "events:read", strings.Empty, codes.Unauthenticated},
+		{"unknown", 255, "events:read", strings.Empty, codes.Unauthenticated},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			policy := method.NewPolicy()
-			policy.SetAuth(receive, tt.kind)
-			policy.SetAuth(subscribe, tt.kind)
+			policy.SetAuth(receive, tt.kind, tt.permission)
+			policy.SetAuth(subscribe, tt.kind, tt.permission)
 			verifiers := grpctoken.VerifierMap{
 				auth.Opaque: test.NewVerifier("opaque"),
 				auth.JWT:    test.NewVerifier("jwt"),
@@ -77,7 +78,7 @@ func TestServerUnaryAccessInterceptor(t *testing.T) {
 			if tt.operation {
 				policy.Operation(tt.method)
 			}
-			policy.SetAuth(tt.method, tt.kind)
+			policy.SetAuth(tt.method, tt.kind, tt.permission)
 			interceptor := grpctoken.NewServer(policy, nil, tt.controller).UnaryAccessInterceptor()
 			called := false
 
@@ -103,7 +104,7 @@ func TestServerStreamAccessInterceptor(t *testing.T) {
 			if tt.operation {
 				policy.Operation(tt.method)
 			}
-			policy.SetAuth(tt.method, tt.kind)
+			policy.SetAuth(tt.method, tt.kind, tt.permission)
 			interceptor := grpctoken.NewServer(policy, nil, tt.controller).StreamAccessInterceptor()
 			stream := &test.MetaServerStream{Ctx: ctx}
 			called := false
@@ -120,6 +121,7 @@ func TestServerStreamAccessInterceptor(t *testing.T) {
 }
 
 type accessServerTest struct {
+	permission string
 	controller access.Controller
 	method     string
 	name       string
@@ -150,20 +152,32 @@ var accessServerTests = []accessServerTest{
 	{
 		name:       "missing user id is unauthenticated",
 		kind:       auth.JWT,
+		permission: "greetings:send",
 		method:     "/greet.v1.GreeterService/SayHello",
 		code:       codes.Unauthenticated,
 		controller: accessControllerFunc(func(context.Context) (bool, error) { return true, nil }),
 	},
 	{
-		name:   "explicit token requires policy",
-		method: "/greet.v1.GreeterService/SayHello",
-		code:   codes.PermissionDenied,
-		user:   "frontend",
-		kind:   auth.Opaque,
+		name:       "explicit token requires policy",
+		method:     "/greet.v1.GreeterService/SayHello",
+		code:       codes.PermissionDenied,
+		user:       "frontend",
+		kind:       auth.Opaque,
+		permission: "greetings:send",
+	},
+	{
+		name:       "blank permission is denied",
+		kind:       auth.JWT,
+		permission: " ",
+		method:     "/greet.v1.GreeterService/SayHello",
+		code:       codes.PermissionDenied,
+		user:       "frontend",
+		controller: accessControllerFunc(func(context.Context) (bool, error) { return true, nil }),
 	},
 	{
 		name:       "controller error is internal",
 		kind:       auth.JWT,
+		permission: "greetings:send",
 		method:     "/greet.v1.GreeterService/SayHello",
 		code:       codes.Internal,
 		user:       "frontend",
@@ -172,6 +186,7 @@ var accessServerTests = []accessServerTest{
 	{
 		name:       "access denial is permission denied",
 		kind:       auth.JWT,
+		permission: "greetings:send",
 		method:     "/greet.v1.GreeterService/SayHello",
 		code:       codes.PermissionDenied,
 		user:       "frontend",
@@ -180,6 +195,7 @@ var accessServerTests = []accessServerTest{
 	{
 		name:       "access grant calls handler",
 		kind:       auth.JWT,
+		permission: "greetings:send",
 		method:     "/greet.v1.GreeterService/SayHello",
 		code:       codes.OK,
 		user:       "frontend",
@@ -190,6 +206,6 @@ var accessServerTests = []accessServerTest{
 
 type accessControllerFunc func(context.Context) (bool, error)
 
-func (f accessControllerFunc) HasAccess(ctx context.Context) (bool, error) {
+func (f accessControllerFunc) HasAccess(ctx context.Context, _ string) (bool, error) {
 	return f(ctx)
 }

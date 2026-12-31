@@ -1,3 +1,2 @@
-p, user:alice, http:GET /logs, invoke
-p, user:alice, http:PUT /logs, invoke
-p, user:alice, http:GET /logs/activity, invoke
+p, user:alice, logs:view
+p, user:alice, logs:query
