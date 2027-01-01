@@ -23,7 +23,7 @@ const keyPrefix = "session:"
 type ManagerParams struct {
 	signal.In
 
-	// Config supplies session deadlines and resolved account hashes.
+	// Config supplies session deadlines.
 	Config *Config
 
 	// Driver stores and renews browser sessions.
@@ -31,6 +31,9 @@ type ManagerParams struct {
 
 	// Generator creates session identifiers and CSRF tokens.
 	Generator *rand.Generator
+
+	// Users supplies the same account hashes used by the verifier for session revocation.
+	Users user.Provider
 
 	// Verifier checks local account credentials.
 	Verifier *user.Verifier
@@ -46,6 +49,7 @@ func NewManager(params ManagerParams) *Manager {
 		driver:    params.Driver,
 		config:    params.Config,
 		generator: params.Generator,
+		users:     params.Users,
 		verifier:  params.Verifier,
 	}
 }
@@ -56,6 +60,7 @@ type Manager struct {
 	driver    driver.Driver
 	config    *Config
 	generator *rand.Generator
+	users     user.Provider
 	verifier  *user.Verifier
 }
 
@@ -154,7 +159,7 @@ func (m *Manager) issue(ctx context.Context, res http.ResponseWriter, subject st
 		return strings.Empty, status.InternalServerError(err)
 	}
 
-	s := state.NewSession(subject, proof, m.config.Lifetime, m.config.Users)
+	s := state.NewSession(subject, proof, m.config.Lifetime, m.users)
 
 	data, err := s.Encode()
 	if err != nil {
@@ -214,7 +219,7 @@ func (m *Manager) load(req *http.Request) (*state.Session, error) {
 		return nil, mapStoreError(err)
 	}
 
-	s := state.Decode(key, data, m.config.Users)
+	s := state.Decode(key, data, m.users)
 	if s == nil {
 		return nil, status.UnauthorizedError(nil)
 	}

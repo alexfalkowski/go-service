@@ -17,7 +17,8 @@ import (
 // NewToken constructs a generator and verifier for the selected token kind.
 //
 // Pass [auth.JWT], [auth.Opaque] or [auth.Paseto] to select the settings in cfg.
-// The service name scopes opaque token verification.
+// The service name scopes opaque token verification. Constructing an opaque
+// token loads any configured registry and panics on unreadable or invalid hashes.
 //
 // NewToken returns nil for a nil config, [auth.None] or an unknown kind.
 // For a known kind with missing nested settings, [Token.Generate] and [Token.Verify]
@@ -32,7 +33,7 @@ func NewToken(cfg *Config, kind auth.Kind, fs *os.FS, gen id.Generator, name env
 	case auth.JWT:
 		t.jwt = jwt.NewToken(cfg.JWT, fs, gen)
 	case auth.Opaque:
-		t.opaque = opaque.NewToken(cfg.Opaque, name)
+		t.opaque = opaque.NewToken(cfg.Opaque, fs, name)
 		t.fs = fs
 	case auth.Paseto:
 		t.paseto = paseto.NewToken(cfg.Paseto, fs, gen)

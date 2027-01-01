@@ -39,7 +39,7 @@ func WithWorldOpaqueTokens(tb testing.TB, generator token.Generator) WorldOption
 		}
 		o.generator = generator
 		o.verifierKind = auth.Opaque
-		o.verifier = token.NewToken(c, auth.Opaque, nil, nil, Name)
+		o.verifier = token.NewToken(c, auth.Opaque, FS, nil, Name)
 		policy.apply(o)
 	})
 }

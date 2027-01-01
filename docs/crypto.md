@@ -2,47 +2,43 @@
 
 [← Back to README](../README.md)
 
-The crypto root config is `crypto.Config` and supports multiple key types. Most fields are source strings.
+Configure the keys your service needs under `crypto`. Store them in files or environment variables and use [source strings](configuration.md#source-strings) in the configuration. With `module.Server` or `module.Client`, request the corresponding dependency in your component's constructor.
 
-Example:
+| Task | Request from the service bundle | Key material |
+| --- | --- | --- |
+| Encrypt and decrypt with AES-GCM | `*aes.Cipher` | 16, 24 or 32 bytes |
+| Sign or verify with a shared secret | `*hmac.Signer` | At least 32 bytes of high-entropy secret material |
+| Sign or verify with Ed25519 | `*ed25519.Signer` or `*ed25519.Verifier` | PKCS#8 `PRIVATE KEY` for signing or PKIX `PUBLIC KEY` for verification, in PEM format |
+| Encrypt or decrypt with RSA | `*rsa.Encryptor` or `*rsa.Decryptor` | PKCS#1 PEM `RSA PUBLIC KEY` for encryption or `RSA PRIVATE KEY` for decryption, at least 4096 bits |
+
+For example, mount the keys under `/run/secrets` and include only the entries you use.
 
 ```yaml
 crypto:
   aes:
-    key: file:test/secrets/aes
+    key: file:/run/secrets/aes
   ed25519:
-    public: file:test/secrets/ed25519_public
-    private: file:test/secrets/ed25519_private
+    public: file:/run/secrets/ed25519_public
+    private: file:/run/secrets/ed25519_private
   hmac:
-    key: file:test/secrets/hmac
+    key: file:/run/secrets/hmac
   rsa:
-    public: file:test/secrets/rsa_public
-    private: file:test/secrets/rsa_private
+    public: file:/run/secrets/rsa_public
+    private: file:/run/secrets/rsa_private
 ```
 
-> [!NOTE]
->
-> - AES keys must be 16/24/32 bytes after resolving the source string.
-> - HMAC keys must resolve to at least 32 bytes. Use a high-entropy secret and keep it private.
-> - RSA keys expect PKCS#1 PEM blocks (`RSA PUBLIC KEY` / `RSA PRIVATE KEY`) and must be at least 4096 bits.
-> - Ed25519 expects PKIX `PUBLIC KEY` and PKCS#8 `PRIVATE KEY` PEM blocks.
-
-AES and RSA encryption APIs accept `crypto.Message`. `Data` is encrypted or decrypted, while `Meta` is authenticated context that must match during decryption. AES-GCM uses `Meta` as associated data; RSA-OAEP uses it as the OAEP label.
+For AES and RSA, put the content you want to encrypt in `crypto.Message.Data`. Use `Meta` to bind the ciphertext to a context such as a tenant ID. You need the same `Meta` value to decrypt it.
 
 ## AES-GCM key rotation
 
-Rotate each key before it reaches [2³² encryptions](https://pkg.go.dev/crypto/cipher#NewGCMWithRandomNonce). Count all processes and restarts that use the same key. Each call generates a random 96-bit nonce and the library does not track the total. Keep the old key available for decryption until you have re-encrypted or retired its ciphertext.
+Rotate each key before it reaches [2³² encryptions](https://pkg.go.dev/crypto/cipher#NewGCMWithRandomNonce). Track usage across all processes and restarts that share the key. Keep the old key available for decryption until you have re-encrypted or retired its ciphertext.
 
 ## HMAC-SHA-512 keys
 
 Before upgrading, rotate any key shorter than 32 bytes on both signers and verifiers. Previously generated 32-character keys still work.
 
-`hmac.Generator.Generate` returns a random 64-character alphanumeric key. Store the key unchanged in the file or environment variable referenced by `crypto.hmac.key`. A `file:` source trims leading and trailing whitespace. An `env:` source or a literal preserves it, including any trailing newline. The signer checks the 32-byte minimum after resolving the source and uses those bytes verbatim.
+Make sure every signer and verifier reads the same bytes. A `file:` source trims leading and trailing whitespace. An `env:` source preserves it, including any trailing newline. Check for this difference if verification fails after moving a key between sources.
 
 ## Random text
 
-`rand.Generator.Text()` returns a 26-character string using `A–Z` and `2–7`, matching the alphabet of [Go's rand.Text](https://pkg.go.dev/crypto/rand#Text). It reads from the generator's configured source and returns an error if the read fails. Use `GenerateText(size)` for alphanumeric strings of a chosen length.
-
-## Dependencies
-
-![Dependencies](../assets/crypto.png)
+Request `*rand.Generator` from `crypto/rand` in your constructor. Use `Text()` for 26 characters from the alphabet `A–Z` and `2–7`, or `GenerateText(size)` for an alphanumeric string of a chosen length. Check the error before using the result.

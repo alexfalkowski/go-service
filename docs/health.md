@@ -2,19 +2,17 @@
 
 [← Back to README](../README.md)
 
-Health checks are based on [go-health](https://github.com/alexfalkowski/go-health).
+With `module.Server`, choose the checks that each [Kubernetes probe](https://kubernetes.io/docs/reference/using-api/health-checks/) should observe. Replace `<name>` with your service name.
 
-The framework provides Kubernetes-style endpoints:
+| HTTP path | Use it to decide |
+| --- | --- |
+| `/<name>/livez` | Whether to restart the process |
+| `/<name>/readyz` | Whether to send traffic to this replica |
+| `/<name>/healthz` | Whether the service passes your general health checks |
 
-- `/<name>/healthz` — general serving health status
-- `/<name>/livez` — liveness probe
-- `/<name>/readyz` — readiness probe
+## Register a readiness check
 
-Successful health responses return HTTP 200 with the plain-text body `SERVING`. Missing or failing observers return HTTP 503 with the standard go-service error response. During server shutdown, `/readyz` also returns HTTP 503 after the lifecycle starts draining so orchestrators can stop sending new traffic before the listener fully stops.
-
-Built-in checker helpers under `health/checker` include DB connectivity checks and cache connectivity checks for pingable cache drivers such as Redis and ttlcache. Checks started by the go-service health lifecycle skip routine operation telemetry from built-in client instrumentation. Pass the injected application clients to your checkers and use the context supplied to `Check` for dependency calls. Check results still feed the configured health observers.
-
-`module.Server` exposes the probes and manages the health server. Your service decides which checks each probe observes. For example, if your service depends on PostgreSQL, add `signal.Register(registerReadiness)` to your service module. This makes database connectivity a readiness check, so a temporary database outage can take a replica out of rotation without failing its liveness probe.
+If requests need PostgreSQL, add `signal.Register(registerReadiness)` to your service module. A database outage will take the replica out of rotation without failing its liveness probe.
 
 ```go
 func registerReadiness(name env.Name, srv *server.Server, dbs *sql.DBs) error {
@@ -24,14 +22,20 @@ func registerReadiness(name env.Name, srv *server.Server, dbs *sql.DBs) error {
 }
 ```
 
-Here `server` is `github.com/alexfalkowski/go-health/v2/server`. Import `env`, `database/sql`, `health/checker` and `time` from go-service. The example assumes `sql.pg` is configured. Choose the checks for `healthz`, `livez` and `grpc` separately. See the [service template's health module](https://github.com/alexfalkowski/go-service-template/tree/master/internal/health) for a complete example.
+Configure [`sql.pg`](sql.md) for this example. Import `server` from `github.com/alexfalkowski/go-health/v2/server` and `env`, `database/sql`, `health/checker` and `time` from go-service. Choose the checks for `healthz`, `livez` and `grpc` separately. See the [service template's health module](https://github.com/alexfalkowski/go-service-template/tree/master/internal/health) for a complete example.
 
-When gRPC transport is enabled, `transport/grpc/health` registers the standard `grpc.health.v1.Health` service on the gRPC server. Named checks use the service name as the request `service`; an empty service checks overall gRPC health:
+For a cache dependency, use a cache connectivity check from `health/checker` with a driver that supports ping, such as Redis or ttlcache. For custom checks, use the injected application clients and pass the context supplied to `Check`. This keeps routine probe traffic out of operation telemetry.
+
+## Check the result
+
+Request `/<name>/readyz` on your HTTP listener. Expect HTTP 200 with the body `SERVING`. For HTTP 503, check that you registered an observer for the probe and that its checks pass. Readiness also returns 503 during shutdown so traffic can drain.
+
+With gRPC enabled, pass the service name to check a specific service or use an empty name to check overall health.
 
 ```sh
 grpcurl -plaintext -d '{"service":"<name>"}' localhost:9000 grpc.health.v1.Health/Check
 ```
 
-`Check` returns `SERVING` or `NOT_SERVING` for known services and `NotFound` for unknown services. `List` returns the current statuses for registered services. `Watch` streams status changes until the client cancels; unknown services stream `SERVICE_UNKNOWN`. Health operation RPCs bypass token verification. Unary `Check` and `List` also bypass unary server-side limiting, while health `Watch` is a stream and still uses stream limiting.
+Expect `SERVING` or `NOT_SERVING`. If you get `NotFound`, use `List` to check the registered names and statuses. Use `Watch` to follow changes. An unknown service reports `SERVICE_UNKNOWN` on the stream.
 
-These are modeled after [Kubernetes API health endpoints](https://kubernetes.io/docs/reference/using-api/health-checks/).
+By default, gRPC health probes skip token verification. `Check` and `List` also skip rate limits. Budget for [stream limits](limiter.md) when using `Watch`.

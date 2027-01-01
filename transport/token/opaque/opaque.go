@@ -15,12 +15,17 @@ import (
 )
 
 // NewToken scopes opaque tokens to name. A nil cfg disables token support.
-// The framework checks [Tokens.Validate] during config validation and resolves
-// [Tokens.Secrets] during transport setup.
-func NewToken(cfg *Config, name env.Name) *Token {
+// It loads registry hashes using fs and panics if a hash is invalid or unreadable.
+//
+// To upgrade an offline provisioning command that used NewToken(cfg, name),
+// request *[os.FS] from module.Client and pass it as the second argument
+// in NewToken(cfg, fs, name).
+func NewToken(cfg *Config, fs *os.FS, name env.Name) *Token {
 	if !cfg.IsEnabled() {
 		return nil
 	}
+
+	cfg.Tokens.MustSecrets(fs)
 
 	return &Token{cfg: cfg, prefix: strings.Concat(name.String(), "_")}
 }

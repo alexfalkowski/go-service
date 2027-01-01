@@ -95,30 +95,42 @@ func TestServerRejectsInvalidListenerAddresses(t *testing.T) {
 }
 
 func TestServerChecksCredentialsBeforeBindingListeners(t *testing.T) {
-	tokenHash, err := test.FS.ReadFile(test.Path("secrets/reports-token-hash"))
-	require.NoError(t, err)
-	passwordHash, err := test.FS.ReadFile(test.Path("secrets/alice-password-hash"))
-	require.NoError(t, err)
-	t.Setenv("REPORTS_TOKEN_HASH", bytes.String(tokenHash))
-	t.Setenv("ALICE_PASSWORD_HASH", bytes.String(passwordHash))
+	for key, file := range map[string]string{
+		"REPORTS_TOKEN_HASH": "secrets/reports-token-hash",
+		"STREAM_TOKEN_HASH":  "secrets/stream-token-hash",
+		"SESSION_USERS":      "secrets/users.htpasswd",
+	} {
+		data, err := test.FS.ReadFile(test.Path(file))
+		require.NoError(t, err)
+		t.Setenv(key, bytes.String(data))
+	}
 
 	// With valid credentials, startup reaches the intentionally invalid listener ports.
 	cfg := serverConfig("invalid_credentials.config.yaml")
-	_, err = signal.NewApp(module.Server, cfg)
+	_, err := signal.NewApp(module.Server, cfg)
 	require.ErrorContains(t, err, "unknown port")
 
-	for _, tt := range []struct{ name, source, want string }{
-		{name: "opaque token", source: "REPORTS_TOKEN_HASH", want: "invalid opaque token hash"},
-		{name: "password", source: "ALICE_PASSWORD_HASH", want: "session.users[0].password_hash"},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv(tt.source, "invalid-private-hash")
-
+	for _, key := range []string{"REPORTS_TOKEN_HASH", "STREAM_TOKEN_HASH"} {
+		t.Run(key, func(t *testing.T) {
+			t.Setenv(key, "invalid-private-hash")
 			_, err := signal.NewApp(module.Server, cfg)
-			require.ErrorContains(t, err, tt.want)
+			require.ErrorContains(t, err, "invalid opaque token hash")
 			require.NotContains(t, err.Error(), "invalid-private-hash")
 		})
 	}
+
+	t.Run("missing account source", func(t *testing.T) {
+		require.NoError(t, os.Unsetenv("SESSION_USERS"))
+		_, err := signal.NewApp(module.Server, cfg)
+		require.ErrorContains(t, err, "session.users: cannot read source")
+
+		// A service can supply a different account source before the provider loads.
+		_, err = signal.NewApp(module.Server, cfg, signal.Decorate(func(users *user.Config) *user.Config {
+			users.Source = test.FilePath("secrets/users.htpasswd")
+			return users
+		}))
+		require.ErrorContains(t, err, "unknown port")
+	})
 }
 
 func TestServerUsesSeparateOpaqueRegistries(t *testing.T) {
@@ -157,16 +169,15 @@ func TestServerUsesSeparateOpaqueRegistries(t *testing.T) {
 }
 
 func TestServerVerifiesPasswordsWithoutSessionStore(t *testing.T) {
-	hash := test.PasswordHash(t, "password")
-
-	var verifier *user.Verifier
-	var manager *session.Manager
+	var (
+		verifier *user.Verifier
+		manager  *session.Manager
+	)
 	app, err := signal.NewApp(
 		module.Server,
 		serverConfig("session.config.yaml"),
 		signal.Decorate(func(cfg *session.Config) *session.Config {
 			cfg.Store = nil
-			cfg.Users = user.Users{{Name: "alice", PasswordHash: hash}}
 			return cfg
 		}),
 		signal.Register(func(v *user.Verifier, m *session.Manager) {

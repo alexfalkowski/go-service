@@ -4,10 +4,9 @@
 
 ## Memory limits
 
-Server commands created with `cli.Application.AddServer` include `runtime.Module`. It uses [automemlimit](https://github.com/KimMachineGun/automemlimit) to set the Go memory limit. If it cannot apply a limit, startup continues. To enable the same behavior for a client command, include `runtime.Module` when registering it.
+Server commands automatically use [automemlimit](https://github.com/KimMachineGun/automemlimit) to set the Go memory limit from the container's cgroup. To opt in for a batch job, add `runtime.Module` alongside `module.Client` when registering the command.
 
-> [!NOTE]
-> If the cgroup has no memory limit and `GOMEMLIMIT` is unset, automemlimit sets the Go memory limit to `math.MaxInt64`. This replaces any programmatic limit set before startup.
+Set `GOMEMLIMIT` if you need a specific limit. With no cgroup limit and no `GOMEMLIMIT`, startup can clear a limit set earlier in your code. If automatic configuration fails, the command still starts.
 
 ## ID generation
 
@@ -25,9 +24,7 @@ When you supply an `id` block, set `kind` to `uuid`, `ksuid`, `nanoid`, `ulid` o
 
 ## Network time
 
-Request `time.Network` from `github.com/alexfalkowski/go-service/v4/time` in your constructor. If you omit the `time` block, the provider is nil. Otherwise, call `Now()` on the provider and handle any network error.
-
-Choose Network Time Protocol (`ntp`) or Network Time Security (`nts`).
+Use Network Time Protocol (`ntp`) or Network Time Security (`nts`) to read the time from a remote server. Choose an endpoint reachable from your deployment and set a timeout for network operations.
 
 ```yaml
 time:
@@ -36,6 +33,6 @@ time:
   timeout: 2s
 ```
 
-- The framework checks `kind` only when a component requests `time.Network`. An empty or unknown kind then prevents startup.
-- `endpoint` identifies the server or pool contacted when the provider requests the time.
-- `timeout` bounds network operations. A zero value uses the upstream client's default timeout. Negative values are invalid.
+Request `time.Network` from `github.com/alexfalkowski/go-service/v4/time` in your constructor and handle network errors from `Now()`. If you omit the `time` block, the injected provider is nil. Decide whether your component can run without network time.
+
+If startup fails when you enable network time, check the spelling of `kind` and the timeout. Services that request the provider need a supported kind. Negative timeouts are invalid and zero selects the client's default.

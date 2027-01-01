@@ -15,11 +15,11 @@ import (
 // Module composes HTTP routing, content codecs, MVC, REST, RPC, authentication,
 // rate limiting, metrics and health endpoints for [NewServer].
 //
-// [Register] runs before other registrations so constructors can resolve TLS
-// sources from the configured filesystem. REST and RPC share the streaming
+// [signal.BeforeRegister] registers the TLS filesystem and builds the HTTP
+// verifiers before any server binds a listener. REST and RPC share the streaming
 // limits from [Config] and the server's shutdown signal.
 var Module = signal.Module(
-	signal.BeforeRegister(Register),
+	signal.BeforeRegister(Register, registerVerifierMap),
 	http.Module,
 	content.Module,
 	mvc.Module,

@@ -7,7 +7,9 @@ transport:
   http:
     address: tcp://localhost:0
     session:
-      users: []
+      users:
+        kind: htpasswd
+        source: file:../test/secrets/users.htpasswd
       store:
         kind: ttlcache
       idle_timeout: 30m

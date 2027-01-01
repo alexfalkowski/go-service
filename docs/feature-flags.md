@@ -2,20 +2,13 @@
 
 [← Back to README](../README.md)
 
-Choose an OpenFeature provider for your service. Register its constructor in your application module with `signal.Constructor`. The constructor receives `*feature.Config` and returns an `openfeature.FeatureProvider`. The framework registers the provider with OpenFeature and manages its lifecycle. Request `*openfeature.Client` in the components that evaluate flags.
+To evaluate flags, request `*openfeature.Client` in your component's constructor. Choose a fallback value for each flag that lets the service run if the provider is unavailable.
 
-Configure your provider under `feature`. The available client settings are listed below.
+## Connect a provider
 
-- `endpoint`
-- `timeout`
-- `retry`
-- `breaker`
-- `limiter`
-- `tls`
-- `token`
-- `options`
-
-Example:
+1. Choose an OpenFeature provider. Register your provider constructor with `signal.Constructor` alongside `module.Server` or `module.Client`.
+2. Request `*feature.Config` in that constructor and use the settings your provider supports to configure its client. Return the provider as `openfeature.FeatureProvider`. Go Service handles startup and shutdown.
+3. Configure the provider under `feature`. This example connects to a local provider with mutual TLS and sets [retries and a circuit breaker](transport.md#client-retries).
 
 ```yaml
 feature:
@@ -31,11 +24,10 @@ feature:
     timeout: 1s
     attempts: 3
   tls:
-    cert: file:test/certs/client-cert.pem
-    key: file:test/certs/client-key.pem
-    ca: file:test/certs/rootCA.pem
+    cert: file:/run/secrets/client-cert.pem
+    key: file:/run/secrets/client-key.pem
+    ca: file:/run/secrets/rootCA.pem
     server_name: localhost
 ```
 
-> [!NOTE]
-> An empty `feature:` block leaves feature configuration disabled. The settings apply to the provider your application supplies.
+If flags always use their defaults, check that your application registered a provider and supplied its settings. Adding a `feature` block alone does not select a provider. An empty `feature:` leaves the settings disabled.

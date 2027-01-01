@@ -24,11 +24,6 @@ import (
 // config pointer is nil), the projection returns nil so downstream modules treat that subsystem as disabled.
 //
 // Telemetry projections resolve header sources with [github.com/alexfalkowski/go-service/v4/telemetry/header.Map.MustSecrets].
-// The debug, gRPC and HTTP servers share a projection that calls
-// [github.com/alexfalkowski/go-service/v4/transport/token/opaque.Tokens.MustSecrets] and
-// [github.com/alexfalkowski/go-service/v4/transport/http/session/user.Users.MustSecrets]
-// before any server binds its listener.
-// Missing environment variables and unreadable files fail startup during projection.
 var Module = signal.Module(
 	validate.Module,
 	signal.Constructor(NewDecoder, NewConfig[Config]),
@@ -36,6 +31,6 @@ var Module = signal.Module(
 	signal.Constructor(environmentConfig, cacheConfig, idConfig, timeConfig, pgConfig, featureConfig),
 	signal.Constructor(attributeMap, metadataLimit),
 	signal.Constructor(loggerConfig, tracerConfig, metricsConfig, propagationConfig),
-	signal.Constructor(accessConfig, hooksConfig, transportConfigs),
-	signal.Constructor(sessionConfig, sessionUsers, sessionStore),
+	signal.Constructor(accessConfig, hooksConfig, debugConfig, grpcConfig, httpConfig),
+	signal.Constructor(sessionConfig, userConfig, sessionStore),
 )

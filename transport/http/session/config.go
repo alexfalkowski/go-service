@@ -11,9 +11,8 @@ type Config struct {
 	// Store enables browser sessions. Omit it for password verification alone.
 	Store *driver.Config `yaml:"store,omitempty" json:"store,omitempty" toml:"store,omitempty"`
 
-	// Users lists local accounts with unique names. An empty list accepts no credentials.
-	// Each entry must be a non-nil account.
-	Users user.Users `yaml:"users" json:"users" toml:"users" validate:"required,unique=Name,dive,required"`
+	// Users selects the local account source. An empty source file denies all logins.
+	Users user.Config `yaml:"users" json:"users" toml:"users" validate:"required"`
 
 	// IdleTimeout limits inactivity between verified requests.
 	IdleTimeout time.Duration `yaml:"idle_timeout,omitempty" json:"idle_timeout,omitempty" toml:"idle_timeout,omitempty" validate:"required_with=Store,omitempty,gt=0"`

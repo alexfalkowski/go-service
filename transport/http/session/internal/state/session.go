@@ -11,7 +11,7 @@ import (
 )
 
 // NewSession fixes the lifetime and binds an authenticated session to its current account.
-func NewSession(subject, proof string, lifetime time.Duration, users user.Users) *Session {
+func NewSession(subject, proof string, lifetime time.Duration, users user.Provider) *Session {
 	s := &Session{Subject: subject, CSRF: proof, ExpiresAt: time.Now().Add(lifetime.Duration())}
 	if !strings.IsEmpty(subject) {
 		s.Credential = sha256.Sum256(strings.Bytes(s.passwordHash(users)))
@@ -20,7 +20,7 @@ func NewSession(subject, proof string, lifetime time.Duration, users user.Users)
 }
 
 // Decode returns nil for malformed, expired or revoked sessions.
-func Decode(key, data string, users user.Users) *Session {
+func Decode(key, data string, users user.Provider) *Session {
 	s := &Session{Key: key}
 	if err := json.Unmarshal(strings.Bytes(data), s); err != nil || strings.IsEmpty(s.CSRF) || !time.Now().Before(s.ExpiresAt) {
 		return nil
@@ -64,6 +64,6 @@ func (s *Session) Deadline(idleTimeout time.Duration) time.Time {
 	return deadline
 }
 
-func (s *Session) passwordHash(users user.Users) string {
+func (s *Session) passwordHash(users user.Provider) string {
 	return users.Get(strings.TrimPrefix(s.Subject, "user:"))
 }

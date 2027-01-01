@@ -7,6 +7,7 @@ import (
 	"github.com/alexfalkowski/go-service/v4/config/options"
 	"github.com/alexfalkowski/go-service/v4/config/server"
 	"github.com/alexfalkowski/go-service/v4/internal/test"
+	"github.com/alexfalkowski/go-service/v4/strings"
 	"github.com/alexfalkowski/go-service/v4/time"
 	"github.com/alexfalkowski/go-service/v4/transport/http"
 	"github.com/alexfalkowski/go-service/v4/transport/http/session"
@@ -77,20 +78,26 @@ func TestConfigRequiresRegistryForOpaqueRoutes(t *testing.T) {
 	require.NoError(t, test.Validator.Struct(cfg))
 }
 
-func TestConfigRequiresNonblankUniqueSessionUserNames(t *testing.T) {
-	cfg := test.NewHTTPTransportConfig()
-	cfg.Session = &session.Config{Users: user.Users{
-		{Name: "alice", PasswordHash: test.FilePath("secrets/alice")},
-		{Name: "bob", PasswordHash: test.FilePath("secrets/bob")},
-	}}
-	require.NoError(t, test.Validator.Struct(cfg))
-
-	cfg.Session.Users[1].Name = "alice"
-	require.ErrorContains(t, test.Validator.Struct(cfg), "unique")
-
-	for _, name := range []string{"", " \t "} {
-		cfg.Session.Users[1].Name = name
-		require.ErrorContains(t, test.Validator.Struct(cfg), "notblank")
+func TestConfigValidatesSessionUsers(t *testing.T) {
+	for _, tt := range []struct{ name, kind, source, invalid string }{
+		{"file", "htpasswd", "file:/secrets/users.htpasswd", ""},
+		{"environment", "htpasswd", "env:SESSION_USERS", ""},
+		{"missing users", "", "", "Users"},
+		{"missing kind", "", "env:SESSION_USERS", "Kind"},
+		{"unknown kind", "inline", "env:SESSION_USERS", "Kind"},
+		{"missing source", "htpasswd", "", "Source"},
+		{"literal", "htpasswd", "alice:hash", "Source"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := test.NewHTTPTransportConfig()
+			cfg.Session = &session.Config{Users: user.Config{Kind: tt.kind, Source: tt.source}}
+			err := test.Validator.Struct(cfg)
+			if strings.IsEmpty(tt.invalid) {
+				require.NoError(t, err)
+			} else {
+				require.ErrorContains(t, err, tt.invalid)
+			}
+		})
 	}
 }
 
@@ -115,9 +122,12 @@ func TestConfigValidatesSessionStore(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := test.NewHTTPTransportConfig()
-			cfg.Session = &session.Config{Users: user.Users{}, Store: tt.store, IdleTimeout: tt.idle, Lifetime: tt.lifetime}
+			cfg.Session = &session.Config{
+				Users: user.Config{Kind: "htpasswd", Source: "env:SESSION_USERS"},
+				Store: tt.store, IdleTimeout: tt.idle, Lifetime: tt.lifetime,
+			}
 			err := test.Validator.Struct(cfg)
-			if tt.invalid == "" {
+			if strings.IsEmpty(tt.invalid) {
 				require.NoError(t, err)
 			} else {
 				require.ErrorContains(t, err, tt.invalid)

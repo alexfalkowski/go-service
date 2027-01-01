@@ -67,6 +67,12 @@ Find go-service's decisions and support boundaries in the [accepted-design index
 - Every exported identifier, including under `internal/test/**`, needs a GoDoc comment.
 - GoDoc comments should start with the identifier name or `Deprecated:`.
 
+## Writing User Guides
+
+- Write the README and user guides in `docs/` for people building and operating services. Start with a task, show the configuration or registration they own, and explain how to check the result.
+- Use the supported go-signal setup with `module.Server` or `module.Client`. Show which dependencies to request and what the application must supply. Avoid examples that manually construct framework components or assume direct callers.
+- Keep API details in GoDoc. Avoid paraphrasing implementations or listing fields and methods without a use case. Explain defaults, failure modes and migration steps when they affect a user's decisions.
+
 ## CI
 
 - CI initializes submodules, prepares certs/services, then runs dependency, lint, security, spec, benchmark, and coverage targets.

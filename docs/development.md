@@ -14,16 +14,17 @@
 
 This repo generally follows the [Uber Go Style Guide](https://github.com/uber-go/guide/blob/master/style.md).
 
-Exported Go identifiers should have GoDoc comments, and each comment should start with the identifier name or `Deprecated:`.
+Write a GoDoc comment for every exported identifier. Start the comment with the identifier name or `Deprecated:`.
+
+In user guides, show what a service author configures or registers with `module.Server` or `module.Client` and how to verify the result. See the [documentation guidelines](../AGENTS.md#writing-user-guides).
 
 ## Development Dependencies
 
-Common repository targets expect these tools on `PATH`:
+Install the tools for the targets you plan to run and put them on `PATH`.
 
 - `make`
 - `gotestsum` for `make specs`
-- `fieldalignment` for `make lint`
-- `golangci-lint` for full `make lint` coverage (the wrapper no-ops when it is missing)
+- `betteralign` and `golangci-lint` for `make lint`
 - `govulncheck` and `trivy` for `make sec`
 - `mkcert` for local TLS fixtures and `make create-certs`
 - `buf` for `make generate`
@@ -31,7 +32,7 @@ Common repository targets expect these tools on `PATH`:
 
 ## Setup (repo)
 
-This repo uses a `bin/` git submodule for `make` targets.
+Initialize the shared `bin/` submodule before running Make targets. Install the local certificate authority and create the TLS fixtures for integration tests.
 
 ```sh
 git submodule sync
@@ -53,46 +54,23 @@ make help
 
 ## Dependencies (`vendor/` workflow)
 
-```sh
-make dep
-```
-
-`make dep` runs:
-
-- `go mod download`
-- `go mod tidy`
-- `go mod vendor`
-
-Tests are run with `-mod vendor`, so after dependency changes run `make dep` before `make specs`.
+After changing Go dependencies, run `make dep` to refresh `vendor/` before running `make specs`. The tests use vendored packages.
 
 ## Local integration dependencies
 
 `make start` uses the shared Docker-based environment from the sibling `../docker` repo. It requires Docker and may require GitHub SSH access if that sibling repo must be fetched.
 
-Start required services:
-
-```sh
-make start
-```
-
-Stop them:
-
-```sh
-make stop
-```
+Run `make start` before integration tests and `make stop` when you finish.
 
 ## Tests
 
-Run unit tests with race + coverage:
+Run the tests with race detection and coverage enabled.
 
 ```sh
 make specs
 ```
 
-Artifacts:
-
-- JUnit XML: `test/reports/specs.xml`
-- Coverage profile: `test/reports/profile.cov`
+Find the JUnit report in `test/reports/specs.xml` and the coverage profile in `test/reports/profile.cov`.
 
 ## Lint and format
 
@@ -146,7 +124,7 @@ make func-coverage
 
 ## Code generation (Buf)
 
-Root generation targets are for the `internal/test` protobuf fixtures. After changing those fixtures, regenerate them. To match the CI stale-output check, run `make generate-stale` from a clean worktree, or after staging the intended fixture and generated-file changes:
+After changing protobuf fixtures in `internal/test`, regenerate them. To reproduce the CI check for stale output, run `make generate-stale` from a clean worktree or after staging your fixture and generated-file changes.
 
 ```sh
 make generate
@@ -154,6 +132,8 @@ make generate-stale
 ```
 
 ## Architecture diagrams
+
+Explore the package dependencies for [cryptography](../assets/crypto.png), [database access](../assets/database.png), [telemetry](../assets/telemetry.png) and [transport](../assets/transport.png). Run `make diagrams` to refresh all four diagrams or choose an individual target.
 
 ```sh
 make diagrams

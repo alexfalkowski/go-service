@@ -124,8 +124,8 @@ transport:
       max_header_bytes: 32KB
     session:
       users:
-        - name: alice
-          password_hash: file:../test/secrets/alice-password-hash
+        kind: htpasswd
+        source: file:../test/secrets/users.htpasswd
     timeout: 10s
     token:
       opaque:

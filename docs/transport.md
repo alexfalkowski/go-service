@@ -2,17 +2,19 @@
 
 [← Back to README](../README.md)
 
-Enable HTTP or gRPC in your [server configuration](#transport-configuration-servers). With `module.Server`, go-signal supplies the servers to your registration functions and manages startup and shutdown. Choose the API your service needs.
+Enable HTTP or gRPC in your [server configuration](#transport-configuration-servers). Add `signal.Register(registerRoutes)` to your service module alongside `module.Server`. Declare the dependencies you need as parameters of `registerRoutes`.
 
-- gRPC (<https://grpc.io/>)
-- HTTP REST abstraction (`net/http/rest`) using content negotiation
-- HTTP RPC abstraction (`net/http/rpc`) using content negotiation
-- HTTP MVC helpers (`net/http/mvc`)
-- CloudEvents (<https://github.com/cloudevents/sdk-go>)
+| To serve | Request |
+| --- | --- |
+| HTTP resources with content negotiation | `*rest.Server` from `net/http/rest` |
+| RPC methods over HTTP | `*rpc.Server` from `net/http/rpc` |
+| HTML pages and [HTMX fragments](#http-mvc-with-htmx) | `*mvc.Server` from `net/http/mvc`. Your application must provide `io.FS` and `*mvc.Layout` with full and partial templates. |
+| Other HTTP handlers | `*http.Router` from `net/http` |
+| Native gRPC methods | `grpc.ServiceRegistrar` from `net/grpc` for your generated service and [`*grpc.MethodPolicy`](#grpc-method-policy) for access rules |
 
 To receive CloudEvents, inject `*events.Receiver` from `transport/http/events` into your registration function. Call `receiver.Register(ctx, "/events", handleEvent)` and return any error. The POST route requires [webhook configuration](webhooks.md) and accepts signed events in structured HTTP encoding. If webhook verification is unavailable, registration fails and the route stays unregistered. The webhook signature authenticates the request, so the route skips transport token and access checks.
 
-To send an event, set the destination with `net/http/events.ContextWithTarget` and pass the resulting context to `sender.Send(ctx, event)`. The sender uses structured HTTP encoding by default. Choose `WithSenderEncoding(SenderEncodingBinary)` for destinations that require binary mode.
+To send events, register a sender for the destination in your application module. Use the injected `*hooks.Webhook` from `transport/http/hooks` for signed deliveries. Set the destination with `net/http/events.ContextWithTarget` and pass that context to `sender.Send(ctx, event)`. Use the default structured HTTP encoding unless the destination requires `WithSenderEncoding(SenderEncodingBinary)`.
 
 For signed events, configure retries with `net/http/events.ContextWithRetriesConstantBackoff`. Each SDK attempt keeps the same `Webhook-Id` and signs the payload again. HTTP retries reuse the original signature, which can expire during backoff. Leave HTTP retries disabled or use `http.WithClientRetry(cfg, retry.SafeMethods)` from `transport/http` and `transport/http/retry` to exclude POST requests.
 
@@ -25,31 +27,27 @@ Update these Go import paths relative to `github.com/alexfalkowski/go-service/v4
 | Previous path | Current path |
 | --- | --- |
 | `token/access` | `transport/access` |
-| `token` authentication policies | [`transport/auth`](tokens.md#upgrading-go-token-constructors) |
+| `token` authentication policies | [`transport/auth`](tokens.md#selecting-a-token-kind-per-http-route) |
 | `token` and its remaining subpackages | `transport/token` and the corresponding subpackages |
 | `hooks` | `transport/hooks` |
 | `retry` | `transport/retry` |
 | `debug` and `debug/http` | `transport/debug` and `transport/debug/http` |
 
-If you imported both retry packages, use a single `github.com/alexfalkowski/go-service/v4/transport/retry` import for `retry.Config`, `retry.NewBackoff`, `retry.Do` and `retry.DoValue`.
-
-Keep existing imports under `transport/http` and `transport/grpc`. Those packages still provide the protocol adapters.
+Use `transport/retry` for shared retry settings. Keep your HTTP and gRPC client imports under `transport/http` and `transport/grpc`.
 
 ### Migrating request metadata
 
-Use `meta.ServiceMethod(ctx)` for the HTTP route or gRPC method and [`service-method` for per-operation quotas](limiter.md). The transports no longer store a separate protocol attribute. The `TransportKey`, `WithTransport`, `Transport` and `TransportServiceMethod` APIs have been removed.
+Use `meta.ServiceMethod(ctx)` to identify the HTTP route or gRPC method in your handler. Update any [per-operation quotas](limiter.md) to use `service-method`.
 
-Use the root `meta` package for `Pair`, `NewPair`, `WithAttributes` and `Error` in place of the `net/http/meta` wrappers. Replace `WithSystem`, `WithService`, `WithMethod`, `WithCode` and `WithDuration` with `meta.NewPair` and the corresponding key, such as `meta.NewPair(meta.MethodKey, value)`.
-
-Replace `storage.Clone()` with `storage.AddPairs()` for a writable shallow copy of a `meta.Storage` map, even when `storage` is nil. Use `maps.Clone(storage)` if you want a nil input to stay nil.
+To include application metadata in [operation logs](telemetry.md#operation-logs), use the root `meta` package. Keep field names stable and put request-specific data in the values.
 
 ## Sharing an HTTP client
 
 Share one `*http.Client` across REST, RPC, CloudEvents and SDK calls to the same destination when they use the same credentials, middleware and redirect policy. Rewrapping an instrumented transport can record each request twice.
 
-Your application provides the client for each downstream service. Both `module.Server` and `module.Client` supply `*content.Content` from `net/http/content` for REST and RPC. To set a different response limit for one client, use `codecs.WithMaxResponseSize(size)` on the injected codecs.
+Register a client for each downstream service with `signal.Constructor`. Request `*content.Content` from `net/http/content` for REST and RPC. Both `module.Server` and `module.Client` supply it. To change the response limit for one destination, use `codecs.WithMaxResponseSize(size)` on the injected codecs.
 
-When migrating from `NewClientFromConfig`, handle an absent client configuration in your service and validate the endpoint with go-service's `net/url.ParseSecureURL` before sending credentials. Apply the destination's TLS, timeout, [breaker](#circuit-breakers-client-side), [retry](#client-retries) and [token](tokens.md#sending-a-provisioned-bearer) settings in your client constructor.
+Check that the destination is configured and validate it with `net/url.ParseSecureURL` from go-service before sending credentials. Apply its TLS, timeout, [breaker](#circuit-breakers-client-side), [retry](#client-retries) and [authentication](tokens.md#authenticate-outbound-requests) settings in your client constructor.
 
 Pass the incoming request context to downstream calls so they contribute to the same [operation summary](telemetry.md#operation-logs). For example, given your inventory service's `*rest.Client` and a complete item URL, fetch an item with the following call.
 
@@ -66,54 +64,41 @@ if err != nil {
 
 REST methods take complete URLs. RPC appends a method path such as `/inventory.v1.Inventory/GetItem` to the base URL. For a sequence of values, see [HTTP streaming](#http-streaming-ndjson).
 
-The HTTP transport follows same-origin redirects by default. Use `http.WithClientRedirect` with go-service's `net/http.IgnoreRedirect` to return all redirects to the caller. Clients without token injection can use the standard Go redirect policy by passing nil. CloudEvents always limits redirects to the same origin.
+By default, HTTP clients follow redirects only within the same origin. To inspect redirects yourself, use `http.WithClientRedirect` with `net/http.IgnoreRedirect` from go-service. For a client without token injection, pass nil to use Go's standard redirect policy. CloudEvents always restricts redirects to the same origin.
 
 ## HTTP content types
 
-The HTTP REST and RPC helpers decode request bodies from the request `Content-Type`, falling back to JSON when `Content-Type` is absent. An unparseable, unregistered, or intentionally undecodable `Content-Type` is rejected with HTTP 415 rather than falling back to JSON. Response encoding uses the first `Accept` media type when present, falling back to the request `Content-Type` when `Accept` is absent. Client helpers can set `ContentType` for the request body and `Accept` for an independent response format.
+For a single REST or RPC request, set `Content-Type` to the body format and `Accept` to the response format. For example, to send JSON and receive YAML, use `Content-Type: application/json` and `Accept: application/yaml`.
 
-Built-in text/object payload media types include:
+- For REST, set `ContentType: media.JSON` and `Accept: media.YAML` in the request's `rest.Options`.
+- For HTTP RPC, apply `rpc.WithClientContentType(media.JSON)` and `rpc.WithClientAccept(media.YAML)` in your application's RPC client constructor. These defaults apply to all unary calls through that client.
 
-- `application/json`
-- `application/hjson`
-- `application/yaml`
-- `application/toml`
-- `application/octet-stream`, `text/plain`
+| Format | Media types | Use for |
+| --- | --- | --- |
+| Structured text | `application/json`, `application/hjson`, `application/yaml` | Requests and responses |
+| Plain text and bytes | `text/plain`, `application/octet-stream` | Requests and responses |
+| Binary protobuf | `application/proto`, `application/pb`, `application/protobuf`, `application/protobin`, `application/pbbin` | Requests and responses |
+| Protobuf JSON | `application/protojson`, `application/pbjson` | Requests and responses |
+| Protobuf text | `application/prototext`, `application/prototxt`, `application/pbtxt` | Requests and responses |
+| TOML, MessagePack and gob | `application/toml`, `application/vnd.msgpack`, `application/gob` | Responses only |
 
-Internal binary payload media types include:
+Without `Content-Type`, send JSON. An invalid, unknown or response-only request format gives HTTP 415. Reserve `text/error` for error responses.
 
-- `application/vnd.msgpack`
-- `application/gob`
-
-Built-in protobuf-oriented media type aliases include:
-
-- `application/proto`, `application/pb`, `application/protobuf`, `application/protobin`, `application/pbbin`
-- `application/protojson`, `application/pbjson`
-- `application/prototext`, `application/prototxt`, `application/pbtxt`
-
-> [!NOTE]
->
-> - `application/hjson` maps to the built-in `hjson` encoder kind.
-> - Unknown or invalid media types fall back to JSON selection only for outbound (`Accept`-driven) negotiation. An absent request `Content-Type` still defaults to JSON, but an unknown or invalid one is rejected with HTTP 415 rather than decoded as a different format than the caller declared.
-> - `text/error` is reserved for error responses and should not be sent by clients as a request content type.
->
-> `application/toml`, `application/vnd.msgpack`, and `application/gob` can be resolved as media types and remain valid response codecs, but REST/RPC request-body decoding — for both single-value and streaming (NDJSON) requests — rejects them with HTTP 415. This follows the decoder-bounds rule documented in `net/http/content/unary`'s package documentation: a codec is admissible for decoding untrusted input only when it is both ratio-bounded and depth-bounded, which TOML, msgpack, and gob are not.
+Put the preferred response type first in `Accept`. An invalid or unknown type falls back to JSON. If you omit `Accept`, the response uses the request format. For streams, use [NDJSON](#http-streaming-ndjson).
 
 ## HTTP streaming (NDJSON)
 
-REST and RPC support streaming routes alongside the single-value helpers above, for responses (and, over HTTP/2, requests) that arrive as a sequence of values instead of one buffered payload:
+Use a streaming route to send a sequence of values. To stream requests as well as responses, use HTTP/2.
 
-| single-value                                                                        | streaming                                                                                                   | direction     | HTTP/2 required |
-| ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ------------- | --------------- |
-| `rest.Server.Get`/`rest.Server.Route`                                               | `rest.Server.StreamGet`/`rest.Server.StreamRoute`                                                           | send-only     | no              |
-| `rest.Server.Post`/`rest.Server.Put`/`rest.Server.Patch`/`rest.Server.RouteRequest` | `rest.Server.StreamPost`/`rest.Server.StreamPut`/`rest.Server.StreamPatch`/`rest.Server.StreamRouteRequest` | bidirectional | yes             |
-| `rpc.Server.Route`                                                                  | `rpc.Server.StreamRoute`                                                                                    | bidirectional | yes             |
+| To stream | Register on the injected server | Protocol |
+| --- | --- | --- |
+| REST responses only | `StreamGet` or `StreamRoute` | HTTP/1.1 or HTTP/2 |
+| REST requests and responses | `StreamPost`, `StreamPut`, `StreamPatch` or `StreamRouteRequest` | HTTP/2 |
+| RPC requests and responses | `StreamRoute` on `*rpc.Server` | HTTP/2 |
 
-On the server, a send-only REST handler calls `Send` on a `*rest.Stream[Res]`. Bidirectional handlers use `*rest.RequestStream[Req, Res]` or `*rpc.RequestStream[Req, Res]` to receive requests with `Recv` and send responses with `Send`.
+In a response-only REST handler, call `Send` for each result. In a bidirectional REST or RPC handler, use `Recv` to read the next request and `Send` to reply.
 
-On the REST client, a `rest.StreamHandler` receives a `*rest.ResponseStream` for reading responses. A `rest.RequestStreamHandler` receives a `*rest.RequestResponseStream` for sending requests and reading responses. These types alias the shared client types used by `content.Content.Stream` and `content.Content.RequestStream`.
-
-For a bidirectional POST, given a configured `*rest.Client` named `c`, an HTTP/2 endpoint `url`, and application-defined `request` and `response` models:
+For example, use your service's `*rest.Client` to send a request and receive a response on the same HTTP/2 stream.
 
 ```go
 err := c.StreamPost(ctx, url,
@@ -129,19 +114,17 @@ err := c.StreamPost(ctx, url,
 
 Import `context` from go-service, and `rest` and `media` from its `net/http` packages. Handle the returned error before using the response. The configured client transport must negotiate HTTP/2, including h2c where applicable.
 
-Use `application/x-ndjson` for newline-delimited JSON values. Streaming requests reject unknown or malformed media types.
+Set both media types to `application/x-ndjson`. An unknown or malformed request type is rejected. Streaming responses are uncompressed.
 
-> [!NOTE]
->
-> - Bidirectional streaming routes require HTTP/2 (including h2c); a request over HTTP/1.x is rejected with `505 HTTP Version Not Supported` before the handler runs. Send-only streaming routes have no such requirement and stay fully supported on HTTP/1.1 chunked responses.
-> - A `HEAD` request to a send-only streaming route (matched by the same mux pattern as `GET`) gets the negotiated response headers with an implicit 200; the stream handler itself is never invoked.
-> - Streaming responses are not gzip-compressed, regardless of the client's `Accept-Encoding`.
-> - `max_receive_size` applies per decoded value on a streaming request body, not as a cumulative total across the whole stream; overall stream volume is controlled by the configured rate limiter instead, which charges one token per streamed message in addition to the token charged when the stream opens.
-> - A successful `Send` extends the HTTP server's configured write timeout, and on a bidirectional stream a successful `Recv` extends both the read and write timeouts (and `Send` extends both too), so a slow-but-active stream is not severed by a whole-stream deadline in either direction; bound a client-side streaming call with the request context instead of the client's overall request timeout.
-> - The per-message read/write timeouts follow the same `options.read_timeout`/`options.write_timeout` precedence as the server's own timeouts (see [Transport configuration (servers)](#transport-configuration-servers)), falling back to `30s` when the corresponding option is unset.
-> - Streaming requests are never retried by the client's retry middleware.
-> - A stream failure after the response has committed is recorded as a trace error and in the access log, then aborts the response so clients do not receive a clean but truncated stream. The upstream HTTP server RED metrics do not record aborted streams; use the access log to investigate that failure class.
-> - During standard server shutdown, stream handler contexts are canceled. Handlers must return after `ctx.Done()` when waiting on an upstream source; an active `Recv` ends with the drain signal. A blocked `Send` remains subject to the configured write timeout. If the lifecycle shutdown deadline expires, the server force-closes remaining HTTP connections, so clients observe a transport error. A bidirectional HTTP/2 client may observe the forced request-body close as a stream reset and should reconnect to a non-draining server.
+With [HTTP retries](#client-retries) enabled, the initial request for a response-only stream such as `StreamGet` can be retried before your response handler starts. Bidirectional requests send a body that cannot be replayed. Once your handler starts reading a response, a failure ends the stream. Your application decides whether to reconnect.
+
+### Plan for long-running streams
+
+- Use HTTP/2 for bidirectional streams. HTTP/1.x returns 505. Response-only routes also support HTTP/1.1 chunked responses. A `HEAD` request matching a streaming `GET` returns headers without starting the stream.
+- Set `max_receive_size` for the largest individual value you accept. It does not cap the total stream size. A configured [limiter](limiter.md) charges for opening the stream and for each message.
+- Set [read and write timeouts](#transport-configuration-servers) for inactivity. Both default to 30 seconds. Sending a result renews the write deadline. On bidirectional streams, sending or receiving a message renews both deadlines. Use the client request context to limit the total duration.
+- Treat a broken connection as an incomplete response. Once headers have gone out, a server error aborts the stream. Check the access log and trace for the cause. Aborted streams can be missing from HTTP server metrics.
+- During shutdown, stop waiting on upstream work when `ctx.Done()` fires. An active read ends when draining starts. A blocked write can last until the write deadline. If shutdown times out, clients can see a connection error or an HTTP/2 reset. Reconnect to a serving instance.
 
 ## gRPC method policy
 
@@ -179,17 +162,13 @@ router.HandleRoute("GET /dashboard", dashboard, http.WithRouteAuth(auth.Session,
 
 REST and RPC route helpers accept HTTP route options. Select [a credential and a permission](tokens.md#selecting-a-token-kind-per-http-route) for each protected route. If the permission is missing or blank, the route still registers and authenticated requests receive HTTP 403.
 
-Authentication, RPC logging and streaming use only the route matched by the mux. The standard server populates `req.Pattern` before these checks. If you wire middleware directly, run `net/http/meta.NewHandler` with the same mux first. An empty pattern selects no authentication, RPC or streaming options.
-
-For raw handlers, pass `http.WithRouteStream(direction)` to declare which bodies stream. The `http.StreamDirection` bitmask defaults to zero. Passing `http.StreamRequest` and `http.StreamResponse` in separate options has the same effect as `http.StreamBoth`, in either order.
-
-The [REST and RPC streaming helpers](#http-streaming-ndjson) add their directions automatically. Response-only streaming keeps the usual cumulative request-body limit. Select `http.StreamRequest` only when the handler reads the request incrementally.
+For a raw handler that reads or writes a stream, use `http.WithRouteStream` with `http.StreamRequest`, `http.StreamResponse` or `http.StreamBoth`. Choose request streaming only if the handler reads incrementally. Response-only routes keep the usual cumulative request body limit. [REST and RPC streaming routes](#http-streaming-ndjson) select the direction for you.
 
 MVC views and redirects use `mvc.WithRouteAuth(kind, permission)`. Files and asset bundles use `mvc.WithStaticAuth(kind, permission)`. Each call uses only the first permission argument. The last authentication option replaces both the credential and the permission.
 
 ### HTTP route cache control
 
-Use the same Cache-Control value across route types. Each registration passes the policy to the shared HTTP router.
+Set `Cache-Control` when registering a route. Choose the option for the type of content you serve.
 
 | Route | Option |
 | --- | --- |
@@ -197,13 +176,11 @@ Use the same Cache-Control value across route types. Each registration passes th
 | MVC pages and fragments | `mvc.WithRouteCacheControl(value)` |
 | Static files, path values and asset bundles | `mvc.WithStaticCacheControl(value)` |
 
-The last option wins. An empty value restores the default. Session routes default to `no-store` and other routes leave the header alone. Use `private, no-store` for sensitive responses. The router applies the selected policy when it dispatches the handler, including when serving the mux directly. Handlers can override it. A permitted route rewrite uses the destination's policy.
+Session routes default to `no-store`. Other routes leave the header unset unless you choose a policy. Use `private, no-store` for sensitive pages. The last option wins and an empty value restores the default. A handler can override the policy. After a permitted rewrite, the destination's policy applies.
 
-For routes with a cache policy, the HTTP transport keeps any policy containing `no-store` and otherwise uses `no-store` until dispatch. This prevents caches from reusing sign-in redirects, authentication failures, rate limit responses and body size errors. Static file errors also use `no-store`.
+For routes with a cache policy, sign-in redirects, authentication failures, rate limits and body size errors use `no-store` unless the policy already includes it. Static file errors also use `no-store`.
 
 MVC supplies the verified session proof in [`.CSRFToken`](tokens.md#implement-the-site-actions) only when the response includes `no-store` at render time. For example, `private, no-store` exposes the proof and `private, no-cache` leaves the field empty. Rendering keeps the selected cache policy.
-
-Use `policy.CacheControl(req).IsNoStore()` to check the matched route's policy. In a handler, use `http.GetCacheControl(res.Header()).String()` to read the combined response value from the response writer. The `IsNoStore`, `IsNoCache`, `IsPrivate` and `IsPublic` methods recognize individual directives regardless of case or order.
 
 ### Migrating HTTP route options
 
@@ -215,9 +192,7 @@ Remove `transport.http.token.kind` and review every registration that relied on 
 | MVC views and redirects | `mvc.WithRouteAuth(kind, permission)` | `mvc.WithRouteAuth(auth.None)` |
 | Static files and asset bundles | `mvc.WithStaticAuth(kind, permission)` | `mvc.WithStaticAuth(auth.None)` |
 
-For raw HTTP streams, use `http.WithRouteStream` from `net/http` with `http.StreamRequest`, `http.StreamResponse` or `http.StreamBoth`.
-
-Replace `transport/http/token.TokenMap` with `transport/http/token.VerifierMap` for incoming requests. Use `verifiers[auth.JWT]` to select a verifier. For outbound calls, [construct a generator for each destination](tokens.md#upgrading-go-token-constructors).
+For outbound calls, [choose credentials for each destination](tokens.md#authenticate-outbound-requests).
 
 > [!IMPORTANT]
 > When migrating raw handlers, register them on the injected `*http.Router` with `HandleRoute` and the appropriate `WithRoute*` options. REST, RPC and MVC register the route policy for you.
@@ -226,11 +201,11 @@ Replace `transport/http/token.TokenMap` with `transport/http/token.VerifierMap` 
 
 Register [MVC status views](#http-status-views) to customize 404 and 405 responses. Matched routes keep control of their responses.
 
-The mux sets `req.Pattern` before authentication and access control. Use `policy.IsRouteMiss(req)` after routing in place of `httpmeta.IsRouteMiss(ctx)`. It reads the current pattern. If you need the original result, save it before rewriting the request or calling `next` in middleware that permits rewrites. The server no longer stores a separate flag with `httpmeta.WithRouteMiss`.
+In application middleware, use `policy.IsRouteMiss(req)` to check whether the request matched a route. Save the result before a permitted rewrite if you need to log the original match.
 
 An unknown path returns 404. For a protected RPC registered as `POST /hello`, a `GET /hello` returns 405 with `Allow: POST`, while a `POST /hello` without a valid token returns 401. A matching wildcard or catch-all route follows its registered policy.
 
-When the server has bearer verifiers, access control or any route requiring authentication, route misses skip authentication, access control and application middleware. On a match, the server returns 403 if application middleware changes the HTTP method, `Request.Host` or escaped path before calling the next handler. For `CONNECT` requests, middleware must also preserve `Request.URL.Host` because the mux uses it to decide whether to redirect. These checks also apply to public routes and to changes within a wildcard route. Middleware can still edit the query or clear `Request.Pattern` without skipping later handlers.
+When you enable authentication or access control, unmatched requests skip application middleware. On matched routes, keep the HTTP method, host and escaped path unchanged when forwarding the request. For `CONNECT`, preserve the URL host too. Changing these values returns 403, even on public routes or within the same wildcard pattern. You can still edit the query.
 
 Misses use the unary timeout and request body limit, even when the decoded path resembles a streaming route. Metadata parsing and [rate limits](limiter.md#per-path-quotas) can also reject the request before the mux responds.
 
@@ -241,11 +216,15 @@ Misses use the unary timeout and request body limit, even when the decoded path 
 
 Server requests and standalone client calls produce their own [operation summaries](telemetry.md#operation-logs). Client calls inside a request or job contribute `http.calls` and `http.duration` to the parent summary. Transport errors and responses with status 400 or above also increment `http.errors`.
 
-Server and standalone client records include the lowercase HTTP verb in `http.request.method` and the path in `url.path`. Ordinary HTTP request messages also use the lowercase verb. On the server, the outcome message uses the matched `http.route` when available, for example `http: get /repos/{owner}/{repo}`. For a standalone client call, the message includes the destination and request path, for example `http: get api.github.com/repos/alexfalkowski/abgleich`. The `server.address` field holds the destination hostname. Use `net/http/meta.WithURLTemplate(ctx, "/repos/{owner}/{repo}")` with the context of a single outbound call to add `url.template` and use it in the client message. The `url.path` field still carries the request path. Redirects use their own destination and path.
+Search server summaries by `http.route` to group requests such as `GET /repos/{owner}/{repo}`. Use `http.request.method` for the lowercase verb and `url.path` for the actual path.
+
+For standalone client calls, look for the destination hostname in `server.address`. To group calls to different repositories, pass `net/http/meta.WithURLTemplate(ctx, "/repos/{owner}/{repo}")` to the outbound call. The summary uses the template in its message and in `url.template`. The actual path remains visible in `url.path`. Redirects use their own destination and path.
 
 The HTTP RPC helpers identify calls with service-prefixed RPC paths automatically. For example, `POST /greet.v1.Greeter/SayHello` logs as `http: greet.v1.Greeter/SayHello` with `service=greet.v1.Greeter` and `method=SayHello`. Custom registrations and clients can use `net/http.WithRouteRPC()` and `net/http/meta.WithRPCMethod(ctx, "/greet.v1.Greeter/SayHello")`. On outbound RPC calls, an explicit RPC method takes precedence over a URL template. The client infers the method from the path only when neither hint is supplied. For REST and MVC log filters that previously used `service` and `method`, use `http.request.method` with `http.route` on the server or with `server.address` and `url.template` or `url.path` on the client.
 
 ## HTTP MVC with HTMX
+
+Before registering views on the injected `*mvc.Server`, check that your application's `io.FS` contains both templates named by `*mvc.Layout`. A missing template can prevent startup.
 
 Serve a full page at a URL that works for direct navigation and ordinary form submissions. For a read-only fragment, register a GET route and target it with `hx-get`. With HTMX loaded in the full layout, this form swaps the results in place. A regular submission loads the full page.
 
@@ -327,7 +306,7 @@ Keep each method’s policy independent. For example, protecting `GET /events` a
 
 ## HTTP MVC errors
 
-Pass an `mvc.Action` to `Route`, `Get`, `Post`, `Put`, `Patch`, or `Delete`. Put the controller function in `Handle`. It can return a view and model alongside an error so `OnFailure` can reuse them. For an `mvc.Action[M]`, the failure handler receives `mvc.Failure[M]` and returns a view and a client-safe `*mvc.Error[M]`. MVC sends `Error.Code` as the HTTP status and lets the template display `.Error.Code` and `.Error.Message` alongside its page model. `.Error` is nil on success.
+Use `OnFailure` to keep a visitor's input on screen after an error. Return the view and page model with the error from your action's `Handle` function. Choose a safe message and HTTP status for the visitor. Keep diagnostic details in the service logs.
 
 ```go
 server.Get("/search", mvc.Action[SearchPage]{
@@ -350,15 +329,15 @@ Here `search` binds the query to `SearchPage` before fetching results and return
 
 For a standard error view, leave `Error.Model` nil. MVC then passes the `*mvc.Error[M]` itself as `.Model`, so the template can read `.Model.Code` and `.Model.Message`.
 
-`OnFailure` can select different views for different errors and set response headers through `net/http/meta`. If the handler is omitted or returns a nil view or error response, MVC tries the [registered status view](#http-status-views) for the mapped code. Without a matching view, it sends that status with an empty body. MVC clears the controller's `Content-Length` before invoking `OnFailure` and clears any pending length when sending an empty error response.
+For a shared error page, [register a status view](#http-status-views). MVC uses it when an action has no `OnFailure` response. Without a matching view, the visitor receives the error status with an empty body.
 
-MVC checks the request context at render entry. A request deadline takes precedence over a successful result or an unrelated controller error. An error handler can render its selected view with the original request metadata and language preferences. A canceled request receives an empty 499. If you set `options.write_timeout`, allow enough time for the controller to finish and the page to reach the client.
+If the request deadline expires before rendering, the timeout takes precedence over the action result. Cancellation produces an empty 499. Allow enough time in `options.write_timeout` to render the page and send it.
 
-To migrate from `OnError`, use `OnFailure` and replace the `err` parameter with `mvc.Failure[M]`. Read the error from `failure.Err`. Replace references to `mvc.ErrorHandler[M]` with `mvc.FailureHandler[M]`. Templates that used `mvcModelError` for action failures should display `.Error.Message`. MVC records raw errors in request diagnostics.
+When migrating from `OnError`, use `OnFailure` and read `failure.Err`. Display `.Error.Message` in templates that used `mvcModelError`.
 
 ### HTTP status views
 
-Register a controller on the application's `*mvc.Server` during route setup. The standard HTTP transport installs the hook before middleware runs. For example, the limiter can send a localized 429 even when the route controller never runs. The application owns the templates, translations and choice of layout. Provide a [catalog](#http-mvc-localization) with a `slow_down` key, such as `slow_down: Please wait` in `active.en.yaml` and `slow_down: Bitte warten` in `active.de.yaml`.
+Register an error page on the injected `*mvc.Server` during route setup. For example, show a localized 429 when the rate limiter rejects a request. Add a `slow_down` key to your [catalog](#http-mvc-localization), such as `slow_down: Please wait` in `active.en.yaml` and `slow_down: Bitte warten` in `active.de.yaml`.
 
 ```go
 // RateLimitPage is empty because the template uses only the status and localizer.
@@ -383,13 +362,16 @@ Here `http`, `meta` and `mvc` refer to the framework's `net/http`, `net/http/met
 {{ end }}
 ```
 
-For sites that use PUT for in-page updates, select the fragment with `mvc.IsPut(ctx)`. Add fields to `RateLimitPage` if the layout needs site metadata. The controller can set headers and should leave all writes to MVC. Middleware rejections use the context available at the point of rejection. For example, a language override installed after the limiter cannot affect a 429. The request's `Accept-Language` still applies. If middleware rejects a request before body validation, the error controller can read the URL and headers through `meta.Request(ctx)`. Its body is empty.
+For sites that use PUT for in-page updates, select the fragment with `mvc.IsPut(ctx)`. Add fields to `RateLimitPage` if your layout needs site metadata. You can set headers in the controller. Leave the response body to MVC.
 
-- `Server.Error` accepts codes 400 through 599. The last registration for a code wins. An action's `OnFailure` has priority. Canceled actions retain their empty 499 response.
-- Requests must list `text/html` as a media type in an `Accept` header or send `HX-Request: true`. Responses for registered codes vary on both headers. Other clients and unregistered codes keep the usual response from the mux, `status.WriteError` or the action.
-- MVC preserves the status and headers such as `Retry-After`, `RateLimit` and `RateLimit-Policy`. The template sees the status, a safe default `.Error.Message` and the application model. The original cause stays in request diagnostics. A missing view or template failure leaves the original fallback available without sending a partial page. A failed localized view keeps `Vary: Accept-Language` on the fallback.
-- MVC handles [mux-generated errors](#http-route-misses) and calls to `status.WriteError` before the response is committed. If the request ends before MVC commits a mux error view, cancellation produces an empty 499 and an expired deadline produces an empty 504.
-- Successful responses and direct `WriteHeader` calls pass through unchanged.
+To test the error view, request HTML with `Accept: text/html` or send `HX-Request: true`. Confirm that a rate-limited request still returns 429 and carries the rate limit headers. Show `.Error.Message` in the template and look for the original cause in request diagnostics.
+
+If you see the standard error response, check the following.
+
+- Register a controller for the exact status (400–599). The last registration wins. An action's `OnFailure` takes priority.
+- In a raw handler, call `status.WriteError` before sending headers or body. A missing view or failed template falls back to the original error response.
+- Use only data available when the error occurred. For example, a 429 can precede your language middleware or body validation. Use `Accept-Language` and avoid depending on the request body.
+- If a request ends before the [route error](#http-route-misses) page is ready, expect an empty 499 for cancellation or an empty 504 for a deadline.
 
 #### Migrating a 404 controller
 
@@ -412,9 +394,7 @@ func NewAssets(fsys io.FS) (*mvc.Assets, error) {
 }
 ```
 
-Use `assets/scripts/site.js` as the conventional main JavaScript entry point. Declare the filesystem path explicitly. MVC uses that path independently of `env.Name`, `SERVICE_NAME`, and the executable name. Use `//go:embed` to include the entry point and its modules. Load the resulting in-memory IIFE bundle with a regular `<script>` tag. Each input is an ES module, and the classic script runs in strict mode. Static imports and literal dynamic imports such as `import("./labels.js")` resolve relative to the importing file within the supplied filesystem. Module paths that require a runtime lookup, import attributes, and legacy import assertions fail startup. Using `import.meta` also fails startup because classic scripts have no module URL. For additional bundles, add one asset per entry point with a distinct `Name`. CSS-only apps can declare just their stylesheets.
-
-If your app uses positional `mvc.Asset` literals, switch to keyed fields when upgrading. For example, replace `mvc.Asset{"logs.css", "static/logs.css", ""}` with `mvc.Asset{Name: "logs.css", File: "static/logs.css"}`.
+Embed your entry point and its modules with `//go:embed`. Load the result with a regular `<script>` tag. Use relative module paths and literal dynamic imports such as `import("./labels.js")`. Runtime paths, import attributes, legacy import assertions and `import.meta` prevent startup. For multiple bundles, give each entry point a distinct name. A CSS-only site can omit JavaScript.
 
 In the app's go-signal module, add `signal.Constructor(NewAssets)`. MVC mounts the asset routes at startup when a filesystem and a valid layout are configured. Asset routes are public unless you set `mvc.WithStaticAuth` to a required kind. The same options apply to `mvc.NewAssets`, `server.StaticFile` and `server.StaticPathValue`. For example, this route requires a JWT and a Casbin grant for `reports:read`.
 
@@ -443,9 +423,9 @@ The layout can reference the assets by name.
 <script defer src="{{assetURL "site.js"}}"></script>
 ```
 
-Each URL has the form `/assets/site.js?v=<sha256>`. MVC hashes the final bytes during construction and serves those bytes from memory. Requests without `v` serve the current asset. If supplied, `v` must appear once and match the served bytes. A malformed query or version mismatch returns `404` with `Cache-Control: no-store`. Pass `mvc.WithStaticCacheControl` to `mvc.NewAssets` to set the [route policy](#http-route-cache-control). Invalid versions always override that policy with `no-store`.
+Use the URL from `assetURL` so browsers fetch the new version when the file changes. A versioned URL looks like `/assets/site.js?v=<sha256>`. Omitting `v` serves the current version. A duplicate, malformed or mismatched version returns 404 with `Cache-Control: no-store`, regardless of the [static cache policy](#http-route-cache-control).
 
-A missing file, manifest error, or JavaScript build error fails construction with the asset name. An unknown name passed to `assetURL` fails view rendering.
+If startup fails, check the named asset's file, manifest or JavaScript imports. If a page fails to render, check that each name in `assetURL` matches a registered asset.
 
 ### Inline CSS for error pages
 
@@ -464,7 +444,7 @@ If the layout uses `{{block "site-assets" .}}…{{end}}` for its usual styleshee
 {{end}}
 ```
 
-`inlineCSS` returns the same CSS bytes that MVC prepares and fingerprints at startup. Rendering looks up the registered name in memory. The asset URL, cache headers, and rate limits stay the same. Avoid `@import` and external `url(...)` references if the page must work without additional requests.
+Use `inlineCSS` for the registered error stylesheet. Avoid `@import` and external `url(...)` references if the page must work without additional requests.
 
 Use only trusted, application-owned CSS. MVC inserts the content as `html/template.CSS` without sanitizing it. The name must identify a registered `.css` asset declared with `File` or `Manifest`. Unknown names, other asset types, JavaScript entry points, and content containing `</style` in any letter case fail view rendering.
 
@@ -474,7 +454,7 @@ See [Localization (i18n)](i18n.md) for message files and how to share a catalog 
 
 Provide a `*i18n.Catalog` in your service module alongside your `io.FS` and `*mvc.Layout` providers. MVC uses the injected catalog automatically. No top-level configuration block is required.
 
-Templates receive `.Localizer` alongside `.Model` and `.Meta`:
+Use `.Localizer` in your template to render the title, greeting and task count from the [example catalog](i18n.md#message-files).
 
 ```gotemplate
 <html lang="{{ .Localizer.Tag }}">
@@ -483,13 +463,13 @@ Templates receive `.Localizer` alongside `.Model` and `.Meta`:
 <p>{{ .Localizer.Plural "tasks" .Model.Count nil }}</p>
 ```
 
-`Message` receives the model for named variables. `Plural` selects the language's CLDR plural form; with nil data its count is available as `.PluralCount`. Pass a model instead of nil when a pluralized message needs additional variables. Translations are plain text and retain `html/template` escaping; keep HTML markup in the view. Missing translations use the default-language message. Missing keys, missing map variables, invalid plural counts, and execution errors fail rendering without committing a partial response body.
+Give the model a `Name` and a `Count` for this page. If a plural message needs variables besides `.PluralCount`, pass a model with all the variables in place of `nil`. Keep HTML in the view so translations and values are escaped as text.
 
-Each render selects a supported language from an explicit `mvc.WithLanguage(ctx, preference)`, then the request's `Accept-Language`, then the catalog default. Install the derived context in middleware before the MVC handler runs, or pass it directly to `View.Render`. The application owns URL, cookie, and user-profile preferences; MVC does not read them automatically. Invalid preferences are ignored. Full, partial, controller-error, and not-found views all receive the localizer.
+A missing translation falls back to the default language. If rendering fails, check that the default catalog contains the key, all variables are present and the count is valid. The visitor receives no partial page.
 
-Localized renders add `Vary: Accept-Language` and set `Content-Language` to the selected catalog language; individual missing translations may still use the default language. Add an appropriate cache policy, such as `Cache-Control: private`, when selection depends on user-specific preferences. Applications without a catalog retain existing behavior and have a nil `.Localizer`.
+By default, MVC uses the visitor's `Accept-Language` header and falls back to the catalog default. To prefer a language from a URL, cookie or profile, apply `mvc.WithLanguage(ctx, preference)` in middleware before the MVC handler runs. An invalid preference is ignored.
 
-Load catalogs once during startup; there is no runtime mutation or hot reload. Applications maintain the source catalog for keys used in templates: `goi18n extract` scans Go message definitions and does not extract HTML template keys. Localization does not choose timezones, currencies, or date formats.
+Localized pages and fragments include `Content-Language` and `Vary: Accept-Language`. Use a private cache policy when the language depends on the signed-in user. Rebuild and restart the service to publish translation changes. Keep template keys in the catalog because `goi18n extract` scans Go definitions only.
 
 ## Transport configuration (servers)
 
@@ -505,22 +485,20 @@ transport:
     timeout: 10s
 ```
 
-> [!NOTE]
->
-> - Address may use `<network>://<address>` (for example `tcp://:8000`) or a raw listen address such as `:8000`, which defaults to the `tcp` network.
-> - If address is omitted, defaults are `tcp://:8080` (HTTP) and `tcp://:9090` (gRPC).
-> - A `transport.http` or `transport.grpc` block enables that transport even when only `timeout` is set; omit the block entirely to disable it.
-> - `transport.http.timeout` bounds non-streaming handler contexts and `transport.grpc.timeout` bounds unary RPC handlers. Both default to `30s` and do not cap stream lifetime; long-lived HTTP and gRPC streams remain governed by client cancellation and their stream-specific controls.
-> - During gRPC shutdown, `GracefulStop` waits for active handlers but does not cancel a stream handler context or interrupt an in-progress `Recv`. Stream handlers that must finish within the lifecycle stop deadline need a bounded or application-owned cancellation workflow; otherwise the lifecycle force-stops the server at that deadline and clients observe a transport error.
-> - HTTP socket deadlines and streaming read/write inactivity budgets are controlled by `transport.http.options.read_timeout`, `write_timeout`, `idle_timeout`, and `read_header_timeout`. The initial socket timeouts and streaming inactivity budgets each default to `30s`. For non-streaming requests with no explicit `write_timeout`, the transport sets the socket write deadline to `30s` after the request context deadline. An explicit `write_timeout` sets the whole-response socket limit, and `0s` disables it. gRPC connection and keepalive lifetimes are controlled by `transport.grpc.options` and retain their documented lower-level defaults when unset.
-> - For gRPC keepalives, `keepalive_ping_time` is the interval between heartbeats and `keepalive_ping_timeout` is the maximum wait for a heartbeat acknowledgement.
-> - gRPC limits each client connection to 64 concurrent streams by default. Set `transport.grpc.options.max_concurrent_streams` to a positive base-10 integer to override it, or to `"0"` to explicitly retain upstream's unbounded behavior.
-> - HTTP/2 tuning is opt-in through `transport.http.options`: `http2_max_concurrent_streams` is a base-10 `uint32` count (with `"0"` retaining the Go default), while `http2_max_receive_buffer_per_connection` and `http2_max_receive_buffer_per_stream` are size strings. The connection buffer must be at least `65535B`; the stream buffer must be at least `1B`. Both are capped at `math.MaxInt32` (`2147483647B`). Zero or out-of-range buffer values fall back to Go's HTTP/2 default of `1048576B` (1MB).
-> - `max_receive_size` limits inbound payload size. A zero value uses the default `4MB`.
-> - For HTTP, `max_receive_size` applies per request body, except for bidirectional streaming routes (see [HTTP streaming (NDJSON)](#http-streaming-ndjson)), where it applies per decoded value instead, with no cumulative total. For gRPC, it applies per inbound unary request and per inbound stream message.
-> - MVC does not enforce its own body-size caps; supported HTTP server wiring applies `max_receive_size` before MVC handlers run, and go-service HTTP clients apply their configured response-size cap when reading responses.
+Omit a transport's block to disable it. Setting only a timeout enables a listener on the default address, `tcp://:8080` for HTTP or `tcp://:9090` for gRPC. Use `<network>://<address>` or a TCP address such as `:8000`.
 
-Receive-limit example:
+### Set timeouts for requests and streams
+
+Set `timeout` to bound the time available to a non-streaming HTTP handler or unary gRPC method. Both default to `30s`. For streams, use client cancellation and [stream inactivity timeouts](#plan-for-long-running-streams).
+
+- **HTTP** uses `read_timeout`, `write_timeout`, `idle_timeout` and `read_header_timeout` under `transport.http.options`. Initial socket timeouts and streaming inactivity limits default to `30s`. For ordinary responses, the default write deadline is 30 seconds after the request context deadline. Set `write_timeout` to limit the whole response or `0s` to disable it.
+- **gRPC** can keep a stream open during shutdown, including while a handler waits to receive a message. Arrange for streams to finish within the [shutdown deadline](cli.md#choose-a-command). After that deadline the server closes remaining connections and clients see a transport error.
+
+### Limit incoming data
+
+Set `max_receive_size` for each server. The default is `4MB`, including when set to zero. The limit applies to an HTTP request body (including MVC forms), a unary gRPC request or one inbound message on a gRPC or bidirectional HTTP stream. Set [outbound response limits](#sharing-an-http-client) separately.
+
+This example accepts HTTP bodies up to 2 MB and gRPC messages up to 3 MB.
 
 ```yaml
 transport:
@@ -530,7 +508,13 @@ transport:
     max_receive_size: 3MB
 ```
 
-With low-level server options:
+### Tune connections
+
+Use `transport.grpc.options.max_concurrent_streams` to change the default of 64 concurrent streams per client connection. Set it to `"0"` for no limit. To adjust heartbeats, set `keepalive_ping_time` for the interval between pings and `keepalive_ping_timeout` for the wait for an acknowledgement.
+
+For HTTP/2, set `http2_max_concurrent_streams` to a decimal count or `"0"` to keep Go's default. Allow at least `65535B` per connection and `1B` per stream for receive buffers. Both sizes have a maximum of `2147483647B`. Zero or out-of-range sizes select the default of `1048576B`.
+
+This example allows up to 128 concurrent HTTP/2 streams per connection and sends gRPC keepalive pings every ten seconds.
 
 ```yaml
 transport:
@@ -565,25 +549,21 @@ Use [source strings](configuration.md#source-strings) for the certificate, priva
 transport:
   http:
     tls:
-      cert: file:test/certs/cert.pem
-      key: file:test/certs/key.pem
-      ca: file:test/certs/rootCA.pem
+      cert: file:/run/secrets/cert.pem
+      key: file:/run/secrets/key.pem
+      ca: file:/run/secrets/rootCA.pem
   grpc:
     tls:
-      cert: file:test/certs/cert.pem
-      key: file:test/certs/key.pem
-      ca: file:test/certs/rootCA.pem
+      cert: file:/run/secrets/cert.pem
+      key: file:/run/secrets/key.pem
+      ca: file:/run/secrets/rootCA.pem
 ```
 
-Set `ca` on server TLS config to require and verify client certificates for mTLS. Set `ca` on client TLS config to verify server certificates issued by the same local or private CA. `server_name` is only needed on clients when the dial address differs from the certificate DNS name.
+On each server, configure both `cert` and `key`. Add `ca` to require and verify client certificates for mutual TLS. A CA alone fails startup. Clients connecting to these listeners need TLS 1.3 or newer.
 
-Server-side TLS requires a complete `cert` and `key` pair whenever TLS material is configured. `ca` enables client-certificate verification for mTLS, but a CA-only server TLS config fails startup.
+On outbound clients, use `ca` to trust a private certificate authority. Set `server_name` when the dial address differs from the certificate's DNS name. Outbound clients support TLS 1.2 and newer.
 
-Runtime servers require TLS 1.3 or newer on inbound handshakes; clients keep a TLS 1.2 floor so outbound calls stay interoperable with TLS-1.2-only endpoints.
-
-gRPC clients use insecure transport credentials when TLS is not configured. That default is intended for local or platform-secured traffic; configure client TLS for calls outside that trusted boundary.
-
-`module.Server` loads the certificates for enabled servers. Both `module.Server` and `module.Client` support `file:` sources for outbound HTTP client TLS.
+Without client TLS, gRPC connections are unencrypted. Restrict that setup to local traffic or connections secured by your platform.
 
 ## Forwarded IPs and reflection
 
@@ -593,25 +573,16 @@ gRPC clients use insecure transport credentials when TLS is not configured. That
 > [!WARNING]
 > gRPC server reflection is always enabled. Restrict access with bind addresses, TLS client authentication, ingress policy, firewall rules or service-mesh authorization if the service should only be discoverable internally.
 
-## Dependencies
-
-![Dependencies](../assets/transport.png)
-
 ## Circuit breakers (client-side)
 
-The transport client wrappers include optional circuit breakers:
+Use a breaker to stop sending traffic to a failing dependency while it recovers.
 
-- HTTP breaker (`transport/http/breaker`):
-  - Scope is per `"<METHOD> <HOST>"`.
-  - Default failure statuses are `>=500` and `429`.
-  - Requests with an already deadline-exceeded context bypass breaker accounting.
-  - Transport errors are counted as failures.
-  - Failure status responses are still returned to callers (while breaker accounting records a failure).
+| Client | Calls that share a breaker | Failures counted by default |
+| --- | --- | --- |
+| HTTP | Same method and host | Transport errors, HTTP 429 and 5xx responses |
+| gRPC | Same fully qualified method | `Unavailable`, `DeadlineExceeded`, `ResourceExhausted` and `Internal` |
 
-- gRPC breaker (`transport/grpc/breaker`):
-  - Scope is per `fullMethod`.
-  - Default failure codes are `Unavailable`, `DeadlineExceeded`, `ResourceExhausted`, and `Internal`.
-  - Errors with other gRPC codes are treated as successful for breaker accounting.
+Handle failed HTTP responses as usual. Requests whose deadline has already expired do not count toward opening the HTTP breaker.
 
 Set `breaker` on the downstream client you want to protect. For example, a feature provider that uses the configured breaker can stop sending calls after four consecutive failures.
 
@@ -625,11 +596,11 @@ feature:
     consecutive_failures: 4
 ```
 
-Your provider must apply these settings to its downstream client. The HTTP and gRPC `WithClientBreaker` options each take a transport-specific breaker configuration. Omit the `breaker` block to disable the breaker.
+Apply the provider's breaker settings to its downstream HTTP or gRPC client with `WithClientBreaker`. Omit the `breaker` block to disable it.
 
-`max_requests` controls half-open probe concurrency. `interval` controls the closed-state count reset window. `timeout` controls how long the breaker stays open before allowing half-open probes. `consecutive_failures` controls when the breaker opens. Zero values keep the package defaults.
+In this example, four consecutive failures open the breaker. Counts reset every 15 seconds while the breaker is closed. After five seconds open, the client allows up to two concurrent probes to check for recovery. Zero values keep the defaults.
 
-Instead of (or alongside) `consecutive_failures`, `failure_ratio` and `min_requests` open the breaker on a sustained error rate rather than an unbroken run of failures:
+To open the breaker based on the proportion of failed requests, set `failure_ratio` and `min_requests`. Choose a ratio greater than zero and at most one. It takes precedence over `consecutive_failures`.
 
 ```yaml
 feature:
@@ -639,9 +610,9 @@ feature:
     min_requests: 10
 ```
 
-`failure_ratio` is the fraction of failed requests (0 < r <= 1) within the current `interval` that opens the breaker, evaluated only once `min_requests` requests have been observed. When `failure_ratio` is set, it takes precedence over `consecutive_failures`.
+The breaker counts every request it admits in the current interval, including requests still in flight. Here, if it admits ten requests at once, five failures can open the breaker while the other five requests are still running.
 
-HTTP `StatusCodes` and gRPC `Codes` are optional replacement lists for failure classification. When omitted, the default lists above apply. When set, only the configured values count as breaker failures, so include the defaults as well when extending rather than replacing default behavior.
+If your client uses a transport-specific breaker policy, supply the complete list of HTTP `status_codes` or gRPC `codes` to count as failures. Include any defaults you want to keep.
 
 ## Client retries
 
@@ -657,13 +628,13 @@ feature:
     strategy: exponential
 ```
 
-Your provider must apply these settings to its downstream client. The HTTP and gRPC `WithClientRetry` options each take a transport-specific retry configuration. Omit the `retry` block to disable retries.
+Apply the provider's retry settings to its downstream HTTP or gRPC client with `WithClientRetry`. Omit the `retry` block to disable retries.
 
-`attempts` is the total number of attempts, including the initial call. A value of `0` or `1` means no retry beyond the first attempt; values above `10` are rejected during config validation. `backoff` is the base delay between retry attempts.
+Count the initial call in `attempts`. Zero or one allows only that call. More than ten attempts fails validation.
 
-The `constant` strategy reuses the base delay for every wait. The `exponential` strategy starts at the base delay and doubles it on each retry. The `fibonacci` strategy uses base multiples of 1, 1, 2, 3, 5, and so on. An unset `strategy` uses `constant`. All strategies apply jitter, and config validation rejects unsupported values.
+Choose a delay strategy. The default, `constant`, uses the same base `backoff` for every wait. With `exponential`, the delay doubles on each retry. With `fibonacci`, the multiples are 1, 1, 2, 3, 5 and so on. All strategies add jitter.
 
-`timeout` is transport-specific. gRPC unary retries apply it per attempt, so total elapsed time can include multiple attempt timeouts plus backoff unless the caller context ends first. HTTP retries do not create a retry-owned per-attempt timeout; bound outbound HTTP calls with the request context or `http.Client.Timeout`.
+Set a request context deadline to limit the whole operation, including backoff. For unary gRPC, `retry.timeout` limits each attempt. For HTTP, set a request deadline or `http.Client.Timeout`. HTTP ignores `retry.timeout`.
 
 `max_backoff` caps the per-attempt backoff duration before jitter. With `exponential` or `fibonacci`, the cap limits how far the delay can grow across attempts. A zero value (the default) leaves backoff uncapped.
 
@@ -677,15 +648,15 @@ feature:
     max_backoff: 30s
 ```
 
-HTTP `StatusCodes` and gRPC `Codes` are optional replacement lists for failure classification. When omitted, the default lists below apply. When set, only the configured values are retryable, so include the defaults as well when extending rather than replacing default behavior. HTTP values must be 4xx or 5xx status codes. gRPC values must be non-OK `codes.Code` values.
+Check which calls can be repeated safely before enabling retries.
 
-Default retry policy is intentionally conservative:
+| Client | Eligible calls | Default retry conditions |
+| --- | --- | --- |
+| HTTP | `GET`, `HEAD`, `OPTIONS` or a request with `Request-Id` | HTTP 429, HTTP 503 or selected transport errors |
+| gRPC | Methods named `Get*` or `List*`, or a call with `Request-Id` | `Unavailable` |
 
-- HTTP retries side-effect-safe methods (`GET`, `HEAD`, `OPTIONS`) or requests with a `Request-Id`.
-- HTTP retries response/status failures only for `429 Too Many Requests` and `503 Service Unavailable`, plus selected transport errors classified by `retryablehttp.DefaultRetryPolicy`.
-- gRPC retries AIP-style read methods named `Get*` or `List*`, or calls with a `Request-Id`.
-- gRPC retries only `Unavailable` by default.
+To customize a transport-specific retry policy, supply the complete list of HTTP `status_codes` (4xx or 5xx) or gRPC `codes` (non-OK), including any defaults you want to keep.
 
-HTTP retryable responses with a valid `Retry-After` delay greater than the minimum jittered backoff suppress another attempt and return the current response. gRPC retryable status errors with `google.rpc RetryInfo.retry_delay` use the same suppression policy.
+If the server requests a longer wait than the minimum jittered backoff, the client returns the current response or error. Check `Retry-After` on HTTP responses or `google.rpc.RetryInfo.retry_delay` on gRPC errors.
 
-`Request-Id` identifies the logical request, not an individual wire attempt. Services that allow retried writes should treat it as the idempotency key and deduplicate repeated attempts when duplicate processing would be unsafe.
+Reuse the same `Request-Id` for every attempt at a logical operation. For writes, deduplicate by that ID whenever repeating the operation would be unsafe.

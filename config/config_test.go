@@ -68,7 +68,7 @@ func TestConfigRejectsInvalidFileSources(t *testing.T) {
 		{name: "rejects HTTP opaque auth without a registry", file: test.FilePath("configs/invalid_opaque_http.config.yaml")},
 		{name: "rejects gRPC opaque auth without a registry", file: test.FilePath("configs/invalid_opaque_grpc.config.yaml")},
 		{name: "rejects duplicate opaque token IDs", file: test.FilePath("configs/invalid_opaque_duplicate_id.config.yaml")},
-		{name: "rejects a null session user", file: test.FilePath("configs/invalid_session_user.config.yaml")},
+		{name: "rejects inline session users", file: test.FilePath("configs/invalid_session_user.config.yaml")},
 		{name: "rejects invalid logger kind", file: test.FilePath("configs/invalid_logger_kind.yaml")},
 		{name: "rejects invalid metrics kind", file: test.FilePath("configs/invalid_metrics_kind.yaml")},
 		{name: "rejects invalid telemetry configuration", file: test.FilePath("configs/invalid_telemetry.config.yaml")},
@@ -103,7 +103,6 @@ func TestConfigAcceptsValidSettings(t *testing.T) {
 	}{
 		{name: "accepts batch configuration", file: test.FilePath("configs/valid_telemetry_batch.yaml")},
 		{name: "accepts ignored telemetry tuning", file: test.FilePath("configs/valid_ignored_telemetry_tuning.yaml")},
-		{name: "accepts an empty session user list", file: test.FilePath("configs/valid_empty_session_users.yaml")},
 	}
 
 	for _, tt := range tests {
@@ -530,7 +529,8 @@ func verifyHTTPConfig(t *testing.T, cfg *config.Config) {
 	t.Helper()
 
 	require.True(t, cfg.Transport.HTTP.Session.IsEnabled())
-	require.Equal(t, "file:../test/secrets/alice-password-hash", cfg.Transport.HTTP.Session.Users.Get("alice"))
+	require.Equal(t, "htpasswd", cfg.Transport.HTTP.Session.Users.Kind)
+	require.Equal(t, "file:../test/secrets/users.htpasswd", cfg.Transport.HTTP.Session.Users.Source)
 	require.True(t, cfg.Transport.HTTP.Token.IsEnabled())
 	require.Equal(t, time.Hour, cfg.Transport.HTTP.Token.JWT.Expiration)
 	require.Equal(t, "iss", cfg.Transport.HTTP.Token.JWT.Issuer)

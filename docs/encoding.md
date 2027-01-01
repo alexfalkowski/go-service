@@ -4,7 +4,7 @@
 
 ## Encoders
 
-Request `*encoding.Map` for single values. Use the canonical name for each encoder when calling `Get(kind)`.
+For a single value, request `*encoding.Map` in your constructor. Choose a format that both the producer and consumer support and use its name with `Get(kind)`.
 
 | Payload | Encoder names |
 | --- | --- |
@@ -17,21 +17,19 @@ For sequences of values, request `*stream.Map` from `encoding/stream`. It suppor
 
 ### HTTP content types
 
-[HTTP streaming](transport.md#http-streaming-ndjson) supports only `application/x-ndjson` for requests and responses.
+For HTTP clients, choose a [media type](transport.md#http-content-types) for the request body and set `Accept` separately for the response.
 
-Unary REST and RPC handlers resolve aliases such as `pb`, `proto`, `protobin`, `pbbin`, `pbtxt`, `prototxt`, `pbjson`, `octet-stream` and `plain` before looking up the encoder. Use canonical names when accessing the registry directly.
-
-For unary YAML request bodies, use `Content-Type: application/yaml`. The default handlers reject `application/yml` with HTTP 415.
-
-Unary handlers can send TOML, MessagePack and gob responses. They reject those formats in request bodies with HTTP 415. See [HTTP content types](transport.md#http-content-types) for the accepted media types and negotiation rules.
+- Use `application/x-ndjson` for both sides of an [HTTP stream](transport.md#http-streaming-ndjson).
+- For a unary YAML request, use `Content-Type: application/yaml`. Sending `application/yml` results in HTTP 415.
+- To receive TOML, MessagePack or gob, request that format in `Accept`. Sending any of those formats as a unary request body results in HTTP 415.
 
 ## Compression
 
 Choose `none`, `zstd` or `snappy` for subsystems that support compression.
 
-For files or other byte streams, request a `*stream.Map` from `compress/stream` in your constructor. Call `Get(kind)` on the injected registry to select a codec. It returns `nil` for an unavailable kind. For byte slices, request a `*compress.Map`.
+For files or other byte streams, request `*stream.Map` from `compress/stream` in your constructor. For byte slices, request `*compress.Map`. If the format comes from configuration, check that `Get(kind)` found a codec before using it.
 
-Call `Compress(ctx, dst, src)` or `Decompress(ctx, dst, src)` on the streaming codec to copy with bounded memory. Both calls leave `src` and `dst` open. Cancellation is checked during copying, and interrupting blocked I/O depends on the reader or writer. An error can leave partial output in `dst`.
+For large files, use `Compress(ctx, dst, src)` or `Decompress(ctx, dst, src)` on the streaming codec to bound memory use. Close both streams yourself and discard partial output on error. If cancellation must interrupt blocked I/O, use a reader or writer that supports deadlines or cancellation.
 
 Both APIs use standard Zstandard frames. The streaming decoder reads self-contained `.zst` frames with windows up to 256 MB (256,000,000 bytes). See the [Zstandard frame specification](https://www.rfc-editor.org/rfc/rfc8878.html).
 
