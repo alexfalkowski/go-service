@@ -9,7 +9,7 @@ import (
 //
 // It provides the core configuration components:
 //   - [validate.Validator] ([validate.Module]) used to validate decoded config structs. The
-//     `config_size`, `duration_second_precision`, `otlp_cadence`, `otlp_batch_config`, and `opaque_tokens` validation
+//     `config_size`, `duration_second_precision`, `otlp_cadence`, `otlp_batch_config`, and `opaque_registry` validation
 //     tags are contributed by the `bytes`, `time`, `telemetry/otlp`, and `token` modules, composed via
 //     [github.com/alexfalkowski/go-service/v4/module.Library] rather than here, so this package does
 //     not need to know about their rules by name.

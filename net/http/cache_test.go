@@ -19,11 +19,11 @@ func TestGetCacheControl(t *testing.T) {
 
 func TestCacheControl(t *testing.T) {
 	for _, tt := range []struct {
-		name                              string
-		value                             http.CacheControl
-		noStore, noCache, private, public bool
+		name                                     string
+		value                                    http.CacheControl
+		empty, noStore, noCache, private, public bool
 	}{
-		{name: "empty"},
+		{name: "empty", empty: true},
 		{name: "combined", value: "Private,  NO-STORE", private: true, noStore: true},
 		{name: "public", value: "public, max-age=300", public: true},
 		{name: "unexpected arguments", value: "public=yes, no-store=false"},
@@ -38,7 +38,7 @@ func TestCacheControl(t *testing.T) {
 
 			header := http.Header{http.CacheControlKey: {"original"}}
 			tt.value.Set(header)
-			require.Equal(t, tt.value == "", tt.value.IsEmpty())
+			require.Equal(t, tt.empty, tt.value.IsEmpty())
 			require.Equal(t, cmp.Or(tt.value.String(), "original"), header.Get(http.CacheControlKey))
 		})
 	}

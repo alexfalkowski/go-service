@@ -14,7 +14,8 @@ import (
 )
 
 func TestNewVerifierMapWithoutSharedServerConfig(t *testing.T) {
-	verifiers := grpc.NewVerifierMap(grpc.TokenParams{Config: &grpc.Config{Timeout: time.Second}})
+	verifiers, err := grpc.NewVerifierMap(grpc.TokenParams{Config: &grpc.Config{Timeout: time.Second}})
+	require.NoError(t, err)
 	require.Nil(t, verifiers)
 }
 
@@ -28,7 +29,8 @@ func TestNewServerLimiterWithoutSharedServerConfig(t *testing.T) {
 func TestNewVerifierMapUsesConfiguredKinds(t *testing.T) {
 	cfg := test.NewGRPCTransportConfig()
 	cfg.Token = test.NewToken()
-	verifiers := grpc.NewVerifierMap(grpc.TokenParams{Config: cfg, FS: test.FS, ID: uuid.NewGenerator(), Name: test.Name})
+	verifiers, err := grpc.NewVerifierMap(grpc.TokenParams{Config: cfg, FS: test.FS, ID: uuid.NewGenerator(), Name: test.Name})
+	require.NoError(t, err)
 
 	require.Len(t, verifiers, 2)
 	require.NotNil(t, verifiers[auth.JWT])

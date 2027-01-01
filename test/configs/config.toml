@@ -151,11 +151,9 @@ max_header_bytes = "32KB"
 kind = "htpasswd"
 source = "file:../test/secrets/users.htpasswd"
 
-[[transport.http.token.opaque.tokens]]
-id = "reports"
-subject = "service:reporting"
-hash = "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
-expires_at = "2030-01-01T00:00:00Z"
+[transport.http.token.opaque.registry]
+kind = "csv"
+source = "file:../test/secrets/http-tokens.csv"
 
 [transport.http.token.jwt]
 iss = "iss"

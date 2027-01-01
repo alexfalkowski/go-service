@@ -12,7 +12,7 @@ import (
 	"github.com/alexfalkowski/go-service/v4/telemetry/tracer"
 	"github.com/alexfalkowski/go-service/v4/time"
 	"github.com/alexfalkowski/go-service/v4/transport/auth"
-	"github.com/alexfalkowski/go-service/v4/transport/token"
+	"github.com/alexfalkowski/go-service/v4/transport/token/jwt"
 	"github.com/stretchr/testify/require"
 )
 
@@ -71,10 +71,10 @@ func TestHTTPServerSkipsSpansAndMetrics(t *testing.T) {
 }
 
 func TestPrometheusEndpointExportsMetrics(t *testing.T) {
-	jwt := token.NewToken(test.NewToken(), auth.JWT, test.FS, uuid.NewGenerator(), test.Name)
+	tkn := jwt.NewToken(test.NewToken().JWT, test.FS, uuid.NewGenerator())
 	for name, auth := range map[string]test.WorldOption{
 		"without authentication": test.WithWorldToken(auth.JWT, nil, nil),
-		"with JWT":               test.WithWorldToken(auth.JWT, jwt, jwt),
+		"with JWT":               test.WithWorldToken(auth.JWT, tkn, tkn),
 	} {
 		t.Run(name, func(t *testing.T) {
 			world := test.NewStartedWorld(t, auth, test.WithWorldHTTP(), test.WithWorldPGConfig(nil),

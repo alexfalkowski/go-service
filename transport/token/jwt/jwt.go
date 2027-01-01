@@ -1,6 +1,7 @@
 package jwt
 
 import (
+	"github.com/alexfalkowski/go-service/v4/bytes"
 	"github.com/alexfalkowski/go-service/v4/crypto/pem"
 	"github.com/alexfalkowski/go-service/v4/id"
 	"github.com/alexfalkowski/go-service/v4/os"
@@ -71,17 +72,19 @@ type Token struct {
 // In addition, it sets the JWT header:
 //
 //   - kid: from cfg.Key
-func (t *Token) Generate(aud, sub string) (string, error) {
-	if t.generator == nil {
-		return strings.Empty, errors.ErrInvalidConfig
+//
+// Treat the returned bytes as read-only. Clone the slice before modifying it.
+func (t *Token) Generate(aud, sub string) ([]byte, error) {
+	if t == nil || t.generator == nil {
+		return nil, errors.ErrInvalidConfig
 	}
 	if strings.IsEmpty(t.cfg.Issuer) || strings.IsEmpty(t.cfg.Key) || t.cfg.Expiration <= 0 {
-		return strings.Empty, errors.ErrInvalidConfig
+		return nil, errors.ErrInvalidConfig
 	}
 
 	key, err := t.cfg.Keys.Get(t.cfg.Key).Signer(t.decoder)
 	if err != nil {
-		return strings.Empty, err
+		return nil, err
 	}
 
 	now := time.Now()
@@ -97,7 +100,8 @@ func (t *Token) Generate(aud, sub string) (string, error) {
 	token := NewWithClaims(SigningMethodEdDSA, claims)
 	token.Header["kid"] = t.cfg.Key
 
-	return token.SignedString(key.PrivateKey)
+	signed, err := token.SignedString(key.PrivateKey)
+	return strings.Bytes(signed), err
 }
 
 // Verify validates token and returns the subject (sub) if it is valid for the given audience.
@@ -113,19 +117,19 @@ func (t *Token) Generate(aud, sub string) (string, error) {
 //
 // This method returns sentinel errors from transport/token/errors for some common classes of
 // failures (issuer/audience mismatches and validate-time algorithm/kid mismatches).
-// Parse/validation errors produced by the upstream JWT library may be returned as-is.
+// Malformed tokens and invalid signatures also match [errors.ErrInvalidMatch].
 // Upstream parse and signature errors can be returned before the local issuer,
 // audience, required-claim, time-validity, and lifetime checks run.
-func (t *Token) Verify(token, aud string) (string, error) {
-	if strings.IsEmpty(t.cfg.Issuer) || t.cfg.Expiration <= 0 {
+func (t *Token) Verify(raw []byte, aud string) (string, error) {
+	if t == nil || strings.IsEmpty(t.cfg.Issuer) || t.cfg.Expiration <= 0 {
 		return strings.Empty, errors.ErrInvalidConfig
 	}
 
 	claims := &RegisteredClaims{}
 
-	_, err := jwt.ParseWithClaims(token, claims, t.validate, jwt.WithoutClaimsValidation())
+	_, err := jwt.ParseWithClaims(bytes.String(raw), claims, t.validate, jwt.WithoutClaimsValidation())
 	if err != nil {
-		return strings.Empty, err
+		return strings.Empty, invalidMatch(err)
 	}
 
 	if claims.Issuer != t.cfg.Issuer {

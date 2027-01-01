@@ -276,7 +276,7 @@ func TestRejectsInvalidMalformedToken(t *testing.T) {
 	cfg := test.NewToken()
 	token := paseto.NewToken(cfg.Paseto, test.FS, uuid.NewGenerator())
 
-	_, err := token.Verify("invalid", "aud")
+	_, err := token.Verify([]byte("invalid"), "aud")
 	require.Error(t, err)
 }
 
@@ -284,7 +284,7 @@ func TestRedactsMalformedToken(t *testing.T) {
 	cfg := test.NewToken()
 	token := paseto.NewToken(cfg.Paseto, test.FS, uuid.NewGenerator())
 
-	_, err := token.Verify("secret-header.secret-claims.signature", "aud")
+	_, err := token.Verify([]byte("secret-header.secret-claims.signature"), "aud")
 
 	require.ErrorIs(t, err, errors.ErrInvalidMatch)
 	require.NotContains(t, err.Error(), "secret-header")
@@ -310,7 +310,7 @@ func TestRejectsInvalidVerifyMalformedPublicKey(t *testing.T) {
 	cfg := test.NewToken()
 	token := paseto.NewToken(cfg.Paseto, test.FS, uuid.NewGenerator())
 
-	_, err := token.Verify(strings.Empty, "aud")
+	_, err := token.Verify(nil, "aud")
 	require.Error(t, err)
 }
 
@@ -409,7 +409,7 @@ func cloneConfig(cfg *paseto.Config) *paseto.Config {
 	}
 }
 
-func signedPaseto(t *testing.T, cfg *paseto.Config, issuedAt, notBefore, expiresAt time.Time) string {
+func signedPaseto(t *testing.T, cfg *paseto.Config, issuedAt, notBefore, expiresAt time.Time) []byte {
 	t.Helper()
 
 	key, err := cfg.Keys.Get(cfg.Key).Signer(test.PEM)
@@ -431,5 +431,5 @@ func signedPaseto(t *testing.T, cfg *paseto.Config, issuedAt, notBefore, expires
 	s, err := pasetotest.NewV4AsymmetricSecretKeyFromBytes(key.PrivateKey)
 	require.NoError(t, err)
 
-	return token.V4Sign(s, nil)
+	return strings.Bytes(token.V4Sign(s, nil))
 }

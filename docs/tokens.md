@@ -19,6 +19,8 @@ The server checks credentials and permissions before running your handler. Read 
 
 Choose credentials separately for each destination. Register your application's client with `signal.Constructor` alongside `module.Server` or `module.Client`. In that constructor, use `http.WithClientTokenGenerator` or `grpc.WithClientTokenGenerator` with the injected `env.UserID` and the token generator for the destination. Omit the option for a public destination.
 
+If your client constructor used the shared or transport-specific `token.NewToken`, use the generator from `jwt`, `paseto` or `opaque` directly. All three implement `token.Generator` and `token.Verifier`. Generation returns bytes and verification accepts bytes.
+
 For JWT and PASETO, the default subject for `SERVICE_NAME=reports` is `service:reports`. Set `SERVICE_USER_ID` to override the entire subject. Use `SERVICE_ID` to identify an instance in telemetry. For [opaque tokens](#sending-a-provisioned-bearer), the receiving service assigns the subject.
 
 > [!IMPORTANT]
@@ -26,7 +28,7 @@ For JWT and PASETO, the default subject for `SERVICE_NAME=reports` is `service:r
 
 ## Selecting a token kind per HTTP route
 
-To accept an opaque token from a reporting integration on one route and a JWT on another, add the integration's [opaque token record](#opaque-integration-tokens) alongside your [JWT settings](#jwt) under `transport.http.token`.
+To accept an opaque token from a reporting integration on one route and a JWT on another, configure the [opaque token registry](#opaque-integration-tokens) alongside your [JWT settings](#jwt) under `transport.http.token`.
 
 ```yaml
 transport:
@@ -42,10 +44,9 @@ transport:
           active:
             public: file:/keys/ed25519.pub
       opaque:
-        tokens:
-          - id: reports
-            subject: service:reports
-            hash: file:/etc/secrets/reports-token-hash
+        registry:
+          kind: csv
+          source: file:/secrets/http-tokens.csv
 ```
 
 Add the [grants](#access-control-casbin) below to `config/rbac.csv`. Pair one credential kind with a named permission. Omit both for public routes.
@@ -101,7 +102,7 @@ A signed CloudEvents `POST /events` continues to require its webhook signature. 
 
 ## Selecting a token kind per gRPC method
 
-To accept opaque credentials for `ListLogs` and require JWT for the rest of the service, configure both `jwt` and `opaque` under `transport.grpc.token`. Use the [HTTP example](#selecting-a-token-kind-per-http-route) with `grpc` in place of `http` and the hash issued for this service.
+To accept opaque credentials for `ListLogs` and require JWT for the rest of the service, configure both `jwt` and `opaque` under `transport.grpc.token`. Use the [HTTP example](#selecting-a-token-kind-per-http-route) with `grpc` in place of `http` and a registry for the integrations that need gRPC access.
 
 With `module.Server`, add `signal.Register(registerMethodAuth)` to your service module. Use the descriptor and full method name from your generated package, shown here as `v1`.
 
@@ -142,49 +143,79 @@ Send `authorization: Bearer <token>` in the RPC metadata. For a stream, supply a
 
 ## Opaque integration tokens
 
-Select `auth.Opaque` on the HTTP routes or gRPC services and methods that accept opaque credentials. Each transport verifies protected requests against its own `token.opaque.tokens` list. Include a record in both lists only if it should grant access to both transports.
+Select `auth.Opaque` on the HTTP routes or gRPC services and methods that accept opaque credentials. Configure a separate CSV registry under each transport's `token.opaque.registry`. Include a record in both registries only if that integration needs both transports.
 
 ### Provision a credential
 
-If you're upgrading an offline provisioning command from the earlier example, request the filesystem from `module.Client`. See the [migration note for `NewToken`](../transport/token/opaque/opaque.go).
+Provision the credential offline for the target service and give each integration a unique public ID. The target must match the server's `SERVICE_NAME` or, when unset, its executable name.
 
-Issue the credential offline for the target service and give each integration a unique public ID. The target must match the server's `SERVICE_NAME` or, when unset, its executable name. Use [bearer-compatible characters](https://datatracker.ietf.org/doc/html/rfc6750#section-2.1) and keep underscores out of the ID.
+If you use InfraOps, run `make build-secrets` from the InfraOps repository root. Choose a new file outside the repository. The CLI refuses to overwrite an existing file.
 
-For example, a credential for the service `example` and ID `reports` has the form `example_reports_<secret>`. For the secret, encode 32 fresh random bytes as unpadded URL-safe Base64. Keep the two provisioning outputs separate.
+```sh
+mkdir -p -m 700 "$HOME/keys"
+./secrets generate opaque -service example -id reports -out "$HOME/keys/reports.json"
+```
+
+The CLI writes JSON with `bearer` and `hash` fields. It accepts letters, digits, dots and hyphens in the service name and ID. Each must start with a letter or digit.
+
+If you use another provisioning tool, use [bearer-compatible characters](https://datatracker.ietf.org/doc/html/rfc6750#section-2.1) and keep underscores out of the ID. The bearer for this example has the form `example_reports_<secret>`. Encode 32 fresh random bytes as unpadded URL-safe Base64 for the secret.
+
+Store the two outputs separately.
 
 | Value | Where it goes |
 | --- | --- |
 | Complete bearer token | Deliver it securely to the [outbound client](#sending-a-provisioned-bearer). Keep it out of service configuration and Git. |
-| SHA-256 digest of the complete bearer, in 64 hexadecimal characters | Set the server's `hash` to a `file:` or `env:` reference to the digest, or supply the digest itself. |
+| SHA-256 digest of the complete bearer, in 64 hexadecimal characters | Write the digest in the server registry's `hash` column. |
 
-Keep both values out of logs, traces and errors. Use TLS for every request. A file can end with a newline. Omit surrounding whitespace in environment variables and inline digests.
+Keep both values out of logs, traces and errors. Use TLS for every request. Restrict access to the registry and keep it out of Git and web-accessible directories.
 
 ### Register the integration
 
-Assign a subject to each ID and [grant it the permissions](#access-control-casbin) the integration needs. This example registers the reports credential for HTTP and the exporter credential for gRPC. Use a UTC timestamp ending in `Z` for an optional expiry so all instances agree on the deadline.
+Assign a subject to each ID and [grant it the permissions](#access-control-casbin) the integration needs. This example reads the HTTP registry from a file and the gRPC registry from an environment variable.
 
 ```yaml
 transport:
   http:
     token:
       opaque:
-        tokens:
-          - id: reports
-            subject: service:reports
-            hash: file:/etc/secrets/reports-token-hash
-            expires_at: "2027-12-31T23:59:59Z"
+        registry:
+          kind: csv
+          source: file:/secrets/http-tokens.csv
   grpc:
     token:
       opaque:
-        tokens:
-          - id: exporter
-            subject: service:exporter
-            hash: env:EXPORTER_TOKEN_HASH
+        registry:
+          kind: csv
+          source: env:GRPC_TOKENS
 ```
 
-Every server-side `opaque` block needs its own `tokens` list. Use `tokens: []` to deny all opaque credentials on that transport. Missing or duplicate IDs, IDs containing underscores, blank subjects, invalid expiries and unreadable or malformed hashes prevent startup. Restrict access to these files and keep the loaded configuration out of logs.
+Write the following CSV to `/secrets/http-tokens.csv`, replacing `<reports-digest>` with the 64 hexadecimal characters from provisioning. Use the exact header shown. Set an optional expiry as an RFC 3339 UTC timestamp ending in `Z`.
 
-Restart every instance after changing the registry or a hash source. Send the bearer in the HTTP `Authorization` header or gRPC `authorization` metadata. A missing, invalid or expired token results in HTTP 401 or gRPC `Unauthenticated`. The server checks the token when each RPC or stream starts. Opaque tokens have no per-request audience, so use separate permissions to restrict access within a service.
+```csv
+id,subject,hash,expires_at
+reports,service:reports,<reports-digest>,2027-12-31T23:59:59Z
+```
+
+Set `GRPC_TOKENS` to the complete CSV below with the exporter's digest. Keep the trailing comma when there is no expiry.
+
+```csv
+id,subject,hash,expires_at
+exporter,service:exporter,<exporter-digest>,
+```
+
+The last row for each ID wins. A missing or malformed digest leaves that ID unable to authenticate, even if an earlier row had a valid digest. An empty file, an explicitly empty variable or a header alone denies every opaque credential on that transport.
+
+An unreadable file, unset variable, malformed CSV, incorrect header, blank ID or subject, or invalid expiry prevents startup before either listener opens.
+
+**Restart every instance after changing a registry.** Send the bearer in the HTTP `Authorization` header or gRPC `authorization` metadata. Check that the intended endpoint accepts it and that an unregistered or expired credential returns HTTP 401 or gRPC `Unauthenticated`. The server checks the token when each RPC or stream starts. Opaque tokens have no per-request audience, so use separate permissions to restrict access within a service.
+
+### Migrate inline registries
+
+Deploy the CSV sources and updated configuration with the new binary. Inline `tokens` lists are no longer accepted.
+
+1. For each transport, copy each ID, subject and expiry into its own registry. Convert timestamps to UTC while preserving the expiry instant. Replace `tokens: []` with an empty registry.
+2. Resolve each old `hash` reference and copy the digest itself into the CSV. Keep the service name and digests unchanged so clients can keep their existing bearers.
+3. Replace each `tokens` list with a `registry` block containing `kind: csv` and a `file:` or `env:` source as shown above. Leave client `opaque.bearer` settings unchanged. Verify access on each transport after restarting.
 
 ### Sending a provisioned bearer
 

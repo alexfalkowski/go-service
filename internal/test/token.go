@@ -7,12 +7,31 @@ import (
 	"github.com/alexfalkowski/go-service/v4/bytes"
 	"github.com/alexfalkowski/go-service/v4/config"
 	"github.com/alexfalkowski/go-service/v4/flag"
+	"github.com/alexfalkowski/go-service/v4/id/uuid"
 	"github.com/alexfalkowski/go-service/v4/strings"
 	"github.com/alexfalkowski/go-service/v4/transport/access"
 	"github.com/alexfalkowski/go-service/v4/transport/auth"
 	"github.com/alexfalkowski/go-service/v4/transport/token"
+	"github.com/alexfalkowski/go-service/v4/transport/token/jwt"
+	"github.com/alexfalkowski/go-service/v4/transport/token/opaque"
+	"github.com/alexfalkowski/go-service/v4/transport/token/paseto"
 	"github.com/stretchr/testify/require"
 )
+
+// NewSignedTokens builds both signed token implementations for shared transport tests.
+func NewSignedTokens(cfg *token.Config) map[auth.Kind]SignedToken {
+	gen := uuid.NewGenerator()
+	return map[auth.Kind]SignedToken{
+		auth.JWT:    jwt.NewToken(cfg.JWT, FS, gen),
+		auth.Paseto: paseto.NewToken(cfg.Paseto, FS, gen),
+	}
+}
+
+// SignedToken generates and verifies signed credentials in transport tests.
+type SignedToken interface {
+	token.Generator
+	token.Verifier
+}
 
 // NewOpaqueConfig loads the HTTP and gRPC token registries from the shared fixture.
 func NewOpaqueConfig(tb testing.TB) *config.Config {
@@ -37,9 +56,11 @@ func WithWorldOpaqueTokens(tb testing.TB, generator token.Generator) WorldOption
 		if o.grpc {
 			c = cfg.Transport.GRPC.Token
 		}
+		provider, err := opaque.NewProvider(FS, c.Opaque.Registry)
+		require.NoError(tb, err)
 		o.generator = generator
 		o.verifierKind = auth.Opaque
-		o.verifier = token.NewToken(c, auth.Opaque, FS, nil, Name)
+		o.verifier = opaque.NewToken(c.Opaque, FS, provider, Name)
 		policy.apply(o)
 	})
 }

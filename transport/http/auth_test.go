@@ -15,9 +15,11 @@ import (
 	"github.com/alexfalkowski/go-service/v4/net/http/mvc"
 	"github.com/alexfalkowski/go-service/v4/strings"
 	"github.com/alexfalkowski/go-service/v4/transport/auth"
-	httptoken "github.com/alexfalkowski/go-service/v4/transport/http/token"
 	"github.com/alexfalkowski/go-service/v4/transport/token"
 	"github.com/alexfalkowski/go-service/v4/transport/token/errors"
+	"github.com/alexfalkowski/go-service/v4/transport/token/jwt"
+	"github.com/alexfalkowski/go-service/v4/transport/token/opaque"
+	"github.com/alexfalkowski/go-service/v4/transport/token/paseto"
 	"github.com/stretchr/testify/require"
 )
 
@@ -25,7 +27,7 @@ func TestUnaryHandlerAuthenticatesSupportedToken(t *testing.T) {
 	for name, kind := range map[string]auth.Kind{"jwt": auth.JWT, "paseto": auth.Paseto} {
 		t.Run(name, func(t *testing.T) {
 			cfg := test.NewToken()
-			tkn := httptoken.NewToken(cfg, kind, test.FS, uuid.NewGenerator(), test.Name)
+			tkn := test.NewSignedTokens(cfg)[kind]
 
 			world := test.NewStartedWorld(t, test.WithWorldTelemetry("otlp"), test.WithWorldHTTP(),
 				test.WithWorldToken(kind, tkn, tkn), test.WithWorldAccessPolicy(t, "http-post-hello.csv"))
@@ -92,7 +94,7 @@ func TestAuthenticationPreservesRouteMisses(t *testing.T) {
 func TestOpaqueClientUsesProvisionedBearer(t *testing.T) {
 	t.Setenv("REPORTS_TOKEN", test.OpaqueToken("reports"))
 	cfg := test.NewOpaqueClientToken("env:REPORTS_TOKEN")
-	tkn := httptoken.NewToken(cfg, auth.Opaque, test.FS, nil, "client")
+	tkn := opaque.NewToken(cfg.Opaque, test.FS, nil, "client")
 	world := test.NewWorld(t, test.WithWorldHTTP(), test.WithWorldOpaqueTokens(t, tkn))
 	world.HandleRoute("GET /reports", http.HandlerFunc(func(res http.ResponseWriter, req *http.Request) {
 		_, _ = res.Write([]byte(meta.UserID(req.Context()).Value()))
@@ -169,10 +171,10 @@ func TestOpaqueTokenAuthentication(t *testing.T) {
 }
 
 func TestOpaqueTokenRoutes(t *testing.T) {
-	world, jwt := newTokenRouteWorld(t)
-	signed, err := jwt.Generate("GET /reports/42", "reporting")
+	world, issuer := newTokenRouteWorld(t)
+	signed, err := issuer.Generate("GET /reports/42", "reporting")
 	require.NoError(t, err)
-	ordinary, err := jwt.Generate("GET /signed", "reporting")
+	ordinary, err := issuer.Generate("GET /signed", "reporting")
 	require.NoError(t, err)
 
 	bearer := "Bearer " + test.OpaqueToken("reports")
@@ -252,7 +254,7 @@ func TestRouteAuthRejectsMiddlewareRewrites(t *testing.T) {
 	cfg := test.NewInsecureTransportConfig()
 	cfg.HTTP.Token = test.NewToken()
 	cfg.HTTP.Token.Opaque = test.NewOpaqueConfig(t).Transport.HTTP.Token.Opaque
-	jwt := token.NewToken(cfg.HTTP.Token, auth.JWT, test.FS, uuid.NewGenerator(), test.Name)
+	issuer := jwt.NewToken(cfg.HTTP.Token.JWT, test.FS, uuid.NewGenerator())
 	rewrite := test.RequestMiddleware(func(req *http.Request) {
 		switch req.URL.Path {
 		case "/reports/path":
@@ -288,7 +290,7 @@ func TestRouteAuthRejectsMiddlewareRewrites(t *testing.T) {
 	world.HandleRoute("GET /signed/{id}", handler, http.WithRouteAuth(auth.JWT, "signed:read"))
 	world.Start()
 
-	signed, err := jwt.Generate("GET /signed/42", "reporting")
+	signed, err := issuer.Generate("GET /signed/42", "reporting")
 	require.NoError(t, err)
 	opaque := http.Header{http.AuthorizationKey: {"Bearer " + test.OpaqueToken("reports")}}
 	for _, tt := range []struct {
@@ -409,7 +411,7 @@ func TestSignedRouteTokenRequiresGrant(t *testing.T) {
 			cfg := test.NewInsecureTransportConfig()
 			cfg.HTTP.Token = test.NewToken()
 			cfg.HTTP.Token.Opaque = test.NewOpaqueConfig(t).Transport.HTTP.Token.Opaque
-			issuer := token.NewToken(cfg.HTTP.Token, tc.kind, test.FS, uuid.NewGenerator(), test.Name)
+			issuer := test.NewSignedTokens(cfg.HTTP.Token)[tc.kind]
 			world := test.NewWorld(t, test.WithWorldHTTP(), test.WithWorldTransportConfig(cfg),
 				test.WithWorldAccessPolicy(t, "http-report-by-id.csv"))
 			world.RestServer.Get("/reports/{id}", test.RestContent, http.WithRouteAuth(tc.kind, "reports:read"))
@@ -439,17 +441,18 @@ func TestSignedRouteTokenRequiresGrant(t *testing.T) {
 func TestProtectedRouteRequiresAccessPolicy(t *testing.T) {
 	for name, kind := range map[string]auth.Kind{"jwt": auth.JWT, "paseto": auth.Paseto, "opaque": auth.Opaque} {
 		t.Run(name, func(t *testing.T) {
-			cfg := test.NewToken()
-			cfg.Opaque = test.NewOpaqueConfig(t).Transport.HTTP.Token.Opaque
-			tkn := token.NewToken(cfg, kind, test.FS, uuid.NewGenerator(), test.Name)
+			cfg := test.NewInsecureTransportConfig()
+			cfg.HTTP.Token = test.NewToken()
+			cfg.HTTP.Token.Opaque = test.NewOpaqueConfig(t).Transport.HTTP.Token.Opaque
 			bearer := test.OpaqueToken("reports")
 			if kind != auth.Opaque {
-				raw, err := tkn.Generate("GET /reports", "reporting")
+				issuer := test.NewSignedTokens(cfg.HTTP.Token)[kind]
+				raw, err := issuer.Generate("GET /reports", "reporting")
 				require.NoError(t, err)
 				bearer = bytes.String(raw)
 			}
 
-			world := test.NewWorld(t, test.WithWorldHTTP(&test.HeaderHandler{}), test.WithWorldToken(kind, nil, tkn))
+			world := test.NewWorld(t, test.WithWorldHTTP(&test.HeaderHandler{}), test.WithWorldTransportConfig(cfg))
 			world.RestServer.Get("/reports", test.RestContent, http.WithRouteAuth(kind, "reports:list"))
 			world.Start()
 
@@ -464,9 +467,6 @@ func TestProtectedRouteRequiresAccessPolicy(t *testing.T) {
 }
 
 func TestUnaryHandlerRejectsUnknownTokenKind(t *testing.T) {
-	cfg := test.NewToken()
-	require.Nil(t, httptoken.NewToken(cfg, 255, test.FS, nil, test.Name))
-
 	world := test.NewStartedWorld(t,
 		test.WithWorldTelemetry("otlp"),
 		test.WithWorldToken(auth.JWT, test.NewGenerator("test", nil), test.NewVerifier("test")),
@@ -547,7 +547,7 @@ func TestAuthDoesNotBypassApplicationMetricsPath(t *testing.T) {
 
 func TestRejectsInvalidAuthUnary(t *testing.T) {
 	log, capture := test.NewCaptureLogger()
-	verifier := token.NewToken(test.NewToken(), auth.Paseto, test.FS, uuid.NewGenerator(), test.Name)
+	verifier := paseto.NewToken(test.NewToken().Paseto, test.FS, uuid.NewGenerator())
 	generator := test.NewGenerator("secret-header.secret-claims.signature", nil)
 	world := test.NewStartedWorld(t, test.WithWorldLogger(log), test.WithWorldToken(auth.Paseto, generator, verifier), test.WithWorldHTTP())
 
@@ -802,13 +802,13 @@ func TestSessionRouteRequiresConfigurationAndAccess(t *testing.T) {
 	})
 }
 
-func newTokenRouteWorld(t *testing.T) (*test.World, *httptoken.Token) {
+func newTokenRouteWorld(t *testing.T) (*test.World, token.Generator) {
 	t.Helper()
 
 	cfg := test.NewSecureTransportConfig()
 	cfg.HTTP.Token = test.NewToken()
 	cfg.HTTP.Token.Opaque = test.NewOpaqueConfig(t).Transport.HTTP.Token.Opaque
-	jwt := httptoken.NewToken(cfg.HTTP.Token, auth.JWT, test.FS, uuid.NewGenerator(), test.Name)
+	issuer := jwt.NewToken(cfg.HTTP.Token.JWT, test.FS, uuid.NewGenerator())
 
 	world := test.NewWorld(t, test.WithWorldHTTP(&test.HeaderHandler{}), test.WithWorldSecure(),
 		test.WithWorldTransportConfig(cfg), test.WithWorldAccessPolicy(t, "http-reader.csv"),
@@ -831,7 +831,7 @@ func newTokenRouteWorld(t *testing.T) (*test.World, *httptoken.Token) {
 		},
 	}, mvc.WithRouteAuth(auth.None), mvc.WithRouteAuth(auth.Opaque, "dashboard:view"))
 	world.RegisterEvents(t.Context())
-	return world.Start(), jwt
+	return world.Start(), issuer
 }
 
 func newMixedAuthWorld(t *testing.T, kind auth.Kind) *test.World {
@@ -842,7 +842,7 @@ func newMixedAuthWorld(t *testing.T, kind auth.Kind) *test.World {
 		option = test.WithWorldOpaqueTokens(t, nil)
 	} else {
 		cfg := test.NewToken()
-		option = test.WithWorldToken(kind, nil, token.NewToken(cfg, kind, test.FS, uuid.NewGenerator(), test.Name))
+		option = test.WithWorldToken(kind, nil, test.NewSignedTokens(cfg)[kind])
 	}
 
 	world := test.NewWorld(t, test.WithWorldHTTP(test.RequestMiddleware(clearPattern), &test.HeaderHandler{}), option,

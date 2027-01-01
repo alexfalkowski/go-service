@@ -4,7 +4,11 @@ import (
 	"github.com/alexfalkowski/go-service/v4/env"
 	"github.com/alexfalkowski/go-service/v4/id"
 	"github.com/alexfalkowski/go-service/v4/os"
+	"github.com/alexfalkowski/go-service/v4/transport/auth"
 	"github.com/alexfalkowski/go-service/v4/transport/grpc/token"
+	"github.com/alexfalkowski/go-service/v4/transport/token/jwt"
+	"github.com/alexfalkowski/go-service/v4/transport/token/opaque"
+	"github.com/alexfalkowski/go-service/v4/transport/token/paseto"
 	"github.com/alexfalkowski/go-signal/v2"
 )
 
@@ -26,19 +30,29 @@ type TokenParams struct {
 }
 
 // NewVerifierMap builds one verifier for each configured token kind.
-// It panics if the configured opaque token hashes cannot be loaded.
-// Only endpoints with an explicit authentication policy use these verifiers.
-func NewVerifierMap(params TokenParams) token.VerifierMap {
+// It returns a nil map when tokens are disabled. An unreadable or invalid
+// opaque registry fails startup before either transport binds a listener.
+func NewVerifierMap(params TokenParams) (token.VerifierMap, error) {
 	if !params.Config.IsEnabled() || !params.Config.Token.IsEnabled() {
-		return nil
+		return nil, nil
 	}
 
 	cfg := params.Config.Token
 	verifiers := make(token.VerifierMap)
-	for _, kind := range cfg.Kinds() {
-		verifiers[kind] = token.NewToken(cfg, kind, params.FS, params.ID, params.Name)
+	if cfg.JWT.IsEnabled() {
+		verifiers[auth.JWT] = jwt.NewToken(cfg.JWT, params.FS, params.ID)
 	}
-	return verifiers
+	if cfg.Opaque.IsEnabled() {
+		provider, err := opaque.NewProvider(params.FS, cfg.Opaque.Registry)
+		if err != nil {
+			return nil, err
+		}
+		verifiers[auth.Opaque] = opaque.NewToken(cfg.Opaque, params.FS, provider, params.Name)
+	}
+	if cfg.Paseto.IsEnabled() {
+		verifiers[auth.Paseto] = paseto.NewToken(cfg.Paseto, params.FS, params.ID)
+	}
+	return verifiers, nil
 }
 
 // registerVerifierMap forces [NewVerifierMap] to run before listeners bind.

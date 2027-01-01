@@ -2,6 +2,7 @@ package paseto
 
 import (
 	"aidanwoods.dev/go-paseto"
+	"github.com/alexfalkowski/go-service/v4/bytes"
 	"github.com/alexfalkowski/go-service/v4/crypto/pem"
 	"github.com/alexfalkowski/go-service/v4/errors"
 	"github.com/alexfalkowski/go-service/v4/id"
@@ -49,18 +50,20 @@ type Token struct {
 //   - aud: set to the provided aud
 //   - sub: set to the provided sub
 //   - footer kid: from cfg.Key
-func (t *Token) Generate(aud, sub string) (string, error) {
-	if t.generator == nil {
-		return strings.Empty, tokenerrors.ErrInvalidConfig
+//
+// Treat the returned bytes as read-only. Clone the slice before modifying it.
+func (t *Token) Generate(aud, sub string) ([]byte, error) {
+	if t == nil || t.generator == nil {
+		return nil, tokenerrors.ErrInvalidConfig
 	}
 
 	if strings.IsEmpty(t.cfg.Issuer) || strings.IsEmpty(t.cfg.Key) || t.cfg.Expiration <= 0 {
-		return strings.Empty, tokenerrors.ErrInvalidConfig
+		return nil, tokenerrors.ErrInvalidConfig
 	}
 
 	key, err := t.cfg.Keys.Get(t.cfg.Key).Signer(t.decoder)
 	if err != nil {
-		return strings.Empty, err
+		return nil, err
 	}
 
 	now := time.Now()
@@ -75,16 +78,16 @@ func (t *Token) Generate(aud, sub string) (string, error) {
 
 	rawFooter, err := encodeFooter(&footer{KeyID: t.cfg.Key})
 	if err != nil {
-		return strings.Empty, err
+		return nil, err
 	}
 	token.SetFooter(rawFooter)
 
 	s, err := paseto.NewV4AsymmetricSecretKeyFromBytes(key.PrivateKey)
 	if err != nil {
-		return strings.Empty, err
+		return nil, err
 	}
 
-	return token.V4Sign(s, nil), nil
+	return strings.Bytes(token.V4Sign(s, nil)), nil
 }
 
 // Verify validates token and returns the subject (sub) if it is valid for the given audience.
@@ -101,11 +104,12 @@ func (t *Token) Generate(aud, sub string) (string, error) {
 // On failure, PASETO parsing errors, including invalid signatures, return [github.com/alexfalkowski/go-service/v4/transport/token/errors.ErrInvalidMatch].
 // Rule and key-construction errors may come from the upstream PASETO library.
 // Local config, subject, and signed-lifetime checks return shared sentinel errors from transport/token/errors.
-func (t *Token) Verify(token, aud string) (string, error) {
-	if strings.IsEmpty(t.cfg.Issuer) || t.cfg.Expiration <= 0 {
+func (t *Token) Verify(raw []byte, aud string) (string, error) {
+	if t == nil || strings.IsEmpty(t.cfg.Issuer) || t.cfg.Expiration <= 0 {
 		return strings.Empty, tokenerrors.ErrInvalidConfig
 	}
 
+	token := bytes.String(raw)
 	parser := paseto.NewParserWithoutExpiryCheck()
 	parser.AddRule(paseto.IssuedBy(t.cfg.Issuer))
 	parser.AddRule(paseto.ForAudience(aud))
@@ -117,7 +121,7 @@ func (t *Token) Verify(token, aud string) (string, error) {
 
 	s, err := paseto.NewV4AsymmetricPublicKeyFromBytes(key)
 	if err != nil {
-		return strings.Empty, err
+		return strings.Empty, invalidMatch(err)
 	}
 
 	parsed, err := parser.ParseV4Public(s, token, nil)
@@ -150,7 +154,7 @@ func (t *Token) publicKey(token string, parser paseto.Parser) ([]byte, error) {
 
 	verifier, err := key.Verifier(t.decoder)
 	if err != nil {
-		return nil, err
+		return nil, invalidMatch(err)
 	}
 
 	return verifier.PublicKey, nil
@@ -161,13 +165,16 @@ func invalidMatch(err error) error {
 		return tokenerrors.ErrInvalidMatch
 	}
 
-	return err
+	if errors.Is(err, RuleError{}) || errors.Is(err, tokenerrors.ErrInvalidConfig) {
+		return err
+	}
+	return errors.Join(tokenerrors.ErrInvalidMatch, err)
 }
 
 func subject(token *paseto.Token) (string, error) {
 	sub, err := token.GetSubject()
 	if err != nil {
-		return strings.Empty, err
+		return strings.Empty, invalidMatch(err)
 	}
 
 	if strings.IsEmpty(sub) {

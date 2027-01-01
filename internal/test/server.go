@@ -6,6 +6,7 @@ import (
 	v1 "github.com/alexfalkowski/go-service/v4/internal/test/greet/v1"
 	"github.com/alexfalkowski/go-service/v4/net/http/mvc"
 	"github.com/alexfalkowski/go-service/v4/net/server"
+	"github.com/alexfalkowski/go-service/v4/runtime"
 	"github.com/alexfalkowski/go-service/v4/telemetry"
 	"github.com/alexfalkowski/go-service/v4/telemetry/logger"
 	"github.com/alexfalkowski/go-service/v4/telemetry/metrics"
@@ -167,7 +168,9 @@ func (s *Server) Register() error {
 }
 
 func (s *Server) httpVerifiers() httptoken.VerifierMap {
-	verifiers := http.NewVerifierMap(http.TokenParams{Config: s.TransportConfig.HTTP, FS: FS, ID: s.Generator, Name: Name})
+	verifiers, err := http.NewVerifierMap(http.TokenParams{Config: s.TransportConfig.HTTP, FS: FS, ID: s.Generator, Name: Name})
+	runtime.Must(err)
+
 	if s.Verifier != nil {
 		if verifiers == nil {
 			verifiers = make(httptoken.VerifierMap)
@@ -178,7 +181,9 @@ func (s *Server) httpVerifiers() httptoken.VerifierMap {
 }
 
 func (s *Server) grpcVerifiers() grpctoken.VerifierMap {
-	verifiers := grpc.NewVerifierMap(grpc.TokenParams{Config: s.TransportConfig.GRPC, FS: FS, ID: s.Generator, Name: Name})
+	verifiers, err := grpc.NewVerifierMap(grpc.TokenParams{Config: s.TransportConfig.GRPC, FS: FS, ID: s.Generator, Name: Name})
+	runtime.Must(err)
+
 	if s.Verifier != nil {
 		if verifiers == nil {
 			verifiers = make(grpctoken.VerifierMap)
