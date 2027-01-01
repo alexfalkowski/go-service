@@ -35,7 +35,7 @@ import (
 //   - [github.com/alexfalkowski/go-service/v4/encoding/stream.Module] (streaming encoding registry and default streaming encoders/decoders)
 //   - [crypto.Module] (crypto primitives and helpers)
 //   - [bytes.Module], [time.Module], [otlp.Module], [token.Module] (time providers/utilities, plus the `config_size`,
-//     `duration_second_precision`, `otlp_cadence`, `otlp_batch_config`, and `opaque_tokens` validation rules consumed
+//     `duration_second_precision`, `otlp_cadence`, `otlp_batch_config`, and `opaque_registry` validation rules consumed
 //     by [config.Module])
 //   - [sync.Module] (shared buffer pool wiring)
 //   - [id.Module] (ID generator implementations and selection)

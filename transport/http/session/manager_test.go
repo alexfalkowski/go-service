@@ -10,6 +10,7 @@ import (
 	"github.com/alexfalkowski/go-service/v4/internal/test"
 	"github.com/alexfalkowski/go-service/v4/net/http"
 	"github.com/alexfalkowski/go-service/v4/net/http/status"
+	"github.com/alexfalkowski/go-service/v4/strings"
 	"github.com/alexfalkowski/go-service/v4/time"
 	"github.com/alexfalkowski/go-service/v4/transport/http/session"
 	"github.com/alexfalkowski/go-service/v4/transport/http/session/driver"
@@ -276,7 +277,7 @@ func request(t *testing.T, method string, cookie *http.Cookie, proof string) *ht
 	if cookie != nil {
 		req.AddCookie(cookie)
 	}
-	if proof != "" {
+	if !strings.IsEmpty(proof) {
 		req.Header.Set("X-Csrf-Token", proof)
 	}
 	return req

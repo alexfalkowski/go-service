@@ -13,9 +13,10 @@ import (
 	"github.com/alexfalkowski/go-service/v4/net/http/meta"
 	"github.com/alexfalkowski/go-service/v4/net/http/mvc"
 	"github.com/alexfalkowski/go-service/v4/net/http/status"
+	"github.com/alexfalkowski/go-service/v4/strings"
 	"github.com/alexfalkowski/go-service/v4/transport/auth"
-	"github.com/alexfalkowski/go-service/v4/transport/http/token"
 	"github.com/alexfalkowski/go-service/v4/transport/limiter"
+	"github.com/alexfalkowski/go-service/v4/transport/token/jwt"
 	"github.com/stretchr/testify/require"
 )
 
@@ -370,14 +371,14 @@ func TestClientClosedLimiter(t *testing.T) {
 }
 
 func TestServerLimiterSharesQuotaBetweenSessionAndJWT(t *testing.T) {
-	jwt := token.NewToken(test.NewToken(), auth.JWT, test.FS, uuid.NewGenerator(), test.Name)
-	signed, err := jwt.Generate("GET /hello", "user:alice")
+	tkn := jwt.NewToken(test.NewToken().JWT, test.FS, uuid.NewGenerator())
+	signed, err := tkn.Generate("GET /hello", "user:alice")
 	require.NoError(t, err)
 	bearer := http.Header{http.AuthorizationKey: {"Bearer " + bytes.String(signed)}}
 
 	world := test.NewSessionWorld(t, test.NewSessionConfig(t, "ttlcache"),
 		test.WithWorldServerLimiter(test.NewLimiterConfig("user-id", "1m", 2)),
-		test.WithWorldToken(auth.JWT, nil, jwt),
+		test.WithWorldToken(auth.JWT, nil, tkn),
 		test.WithWorldAccessPolicy(t, "session-me-and-hello.csv"))
 	world.HandleHello(http.WithRouteAuth(auth.JWT, "hello:read"))
 
@@ -402,6 +403,6 @@ func TestServerLimiterSharesQuotaBetweenSessionAndJWT(t *testing.T) {
 		res, err := world.GetNoBody(t.Context(), world.PathServerURL("https", step.path), step.header)
 		require.NoError(t, err, step.name)
 		require.Equal(t, step.status, res.StatusCode, step.name)
-		require.Equal(t, step.rateLimit, res.Header.Get(http.RateLimitKey) != "", step.name)
+		require.Equal(t, step.rateLimit, !strings.IsEmpty(res.Header.Get(http.RateLimitKey)), step.name)
 	}
 }

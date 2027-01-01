@@ -27,7 +27,7 @@ func TestConfigRejectsNegativeTimeout(t *testing.T) {
 }
 
 func TestOpaqueClientRequiresBearerSource(t *testing.T) {
-	cfg := &client.Config{Token: &token.Config{Opaque: &opaque.Config{Tokens: opaque.Tokens{}}}}
+	cfg := &client.Config{Token: &token.Config{Opaque: &opaque.Config{Registry: &opaque.RegistryConfig{Kind: "csv", Source: "env:REPORTS_TOKENS"}}}}
 	require.Error(t, test.Validator.Struct(cfg))
 
 	cfg.Token.Opaque.Bearer = "env:REPORTS_TOKEN"

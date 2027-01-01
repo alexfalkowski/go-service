@@ -213,7 +213,7 @@ func TestBytesConvertsStringsToEqualBytes(t *testing.T) {
 			got := strings.Bytes(test.s)
 
 			require.Len(t, got, len(test.s))
-			if len(test.s) == 0 {
+			if strings.IsEmpty(test.s) {
 				require.Empty(t, got)
 			} else {
 				require.Equal(t, []byte(test.s), got)

@@ -72,10 +72,4 @@
 // Expiration is a typed duration. In config files it is encoded using the standard
 // Go duration string format (such as "15m" or "24h"), so invalid values fail during
 // decoding rather than during token issuance.
-//
-// # Relationship to the top-level token facade
-//
-// Services often use the top-level [github.com/alexfalkowski/go-service/v4/transport/token.Token] facade (package token) which
-// delegates to this implementation when [Config.Kind] == "paseto". This package
-// focuses only on the PASETO-specific format and validation rules.
 package paseto

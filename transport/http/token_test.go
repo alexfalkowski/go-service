@@ -15,7 +15,9 @@ import (
 
 func TestNewVerifierMapDisabled(t *testing.T) {
 	for _, cfg := range []*transporthttp.Config{nil, test.NewHTTPTransportConfig(), {Timeout: time.Second}} {
-		require.Nil(t, transporthttp.NewVerifierMap(transporthttp.TokenParams{Config: cfg}))
+		verifiers, err := transporthttp.NewVerifierMap(transporthttp.TokenParams{Config: cfg})
+		require.NoError(t, err)
+		require.Nil(t, verifiers)
 	}
 }
 
@@ -46,7 +48,8 @@ func TestNewServerLimiterDisabled(t *testing.T) {
 func TestNewVerifierMapUsesConfiguredKinds(t *testing.T) {
 	cfg := test.NewHTTPTransportConfig()
 	cfg.Token = test.NewToken()
-	verifiers := transporthttp.NewVerifierMap(transporthttp.TokenParams{Config: cfg, FS: test.FS, ID: uuid.NewGenerator(), Name: test.Name})
+	verifiers, err := transporthttp.NewVerifierMap(transporthttp.TokenParams{Config: cfg, FS: test.FS, ID: uuid.NewGenerator(), Name: test.Name})
+	require.NoError(t, err)
 
 	require.Len(t, verifiers, 2)
 	require.NotNil(t, verifiers[auth.JWT])

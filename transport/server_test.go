@@ -95,14 +95,14 @@ func TestServerRejectsInvalidListenerAddresses(t *testing.T) {
 }
 
 func TestServerChecksCredentialsBeforeBindingListeners(t *testing.T) {
-	for key, file := range map[string]string{
-		"REPORTS_TOKEN_HASH": "secrets/reports-token-hash",
-		"STREAM_TOKEN_HASH":  "secrets/stream-token-hash",
-		"SESSION_USERS":      "secrets/users.htpasswd",
+	for _, fixture := range []struct{ key, file string }{
+		{"HTTP_TOKENS", "secrets/http-tokens.csv"},
+		{"GRPC_TOKENS", "secrets/grpc-tokens.csv"},
+		{"SESSION_USERS", "secrets/users.htpasswd"},
 	} {
-		data, err := test.FS.ReadFile(test.Path(file))
+		data, err := test.FS.ReadFile(test.Path(fixture.file))
 		require.NoError(t, err)
-		t.Setenv(key, bytes.String(data))
+		t.Setenv(fixture.key, bytes.String(data))
 	}
 
 	// With valid credentials, startup reaches the intentionally invalid listener ports.
@@ -110,12 +110,12 @@ func TestServerChecksCredentialsBeforeBindingListeners(t *testing.T) {
 	_, err := signal.NewApp(module.Server, cfg)
 	require.ErrorContains(t, err, "unknown port")
 
-	for _, key := range []string{"REPORTS_TOKEN_HASH", "STREAM_TOKEN_HASH"} {
+	for _, key := range []string{"HTTP_TOKENS", "GRPC_TOKENS"} {
 		t.Run(key, func(t *testing.T) {
-			t.Setenv(key, "invalid-private-hash")
+			t.Setenv(key, "id,subject,hash,expires_at\nreports,reporting,private-hash,invalid-expiry")
 			_, err := signal.NewApp(module.Server, cfg)
-			require.ErrorContains(t, err, "invalid opaque token hash")
-			require.NotContains(t, err.Error(), "invalid-private-hash")
+			require.ErrorContains(t, err, "invalid expiry")
+			require.NotContains(t, err.Error(), "private-hash")
 		})
 	}
 
@@ -134,23 +134,29 @@ func TestServerChecksCredentialsBeforeBindingListeners(t *testing.T) {
 }
 
 func TestServerUsesSeparateOpaqueRegistries(t *testing.T) {
-	var (
-		http httptoken.Verifier
-		grpc grpctoken.Verifier
-	)
+	load := func(t *testing.T, opts ...signal.Option) (httptoken.Verifier, grpctoken.Verifier) {
+		t.Helper()
+		var (
+			http httptoken.Verifier
+			grpc grpctoken.Verifier
+		)
 
-	app, err := signal.NewApp(
-		module.Server,
-		serverConfig("opaque_sources.config.yaml"),
-		signal.Register(func(h httptoken.VerifierMap, g grpctoken.VerifierMap) {
-			http, grpc = h[auth.Opaque], g[auth.Opaque]
-		}),
-	)
-	require.NoError(t, err)
-	require.NoError(t, app.Run(t.Context()))
+		app, err := signal.NewApp(
+			module.Server,
+			serverConfig("opaque_sources.config.yaml"),
+			signal.Module(opts...),
+			signal.Register(func(h httptoken.VerifierMap, g grpctoken.VerifierMap) {
+				http, grpc = h[auth.Opaque], g[auth.Opaque]
+			}),
+		)
+		require.NoError(t, err)
+		require.NoError(t, app.Run(t.Context()))
+		require.NotNil(t, http)
+		require.NotNil(t, grpc)
+		return http, grpc
+	}
 
-	require.NotNil(t, http)
-	require.NotNil(t, grpc)
+	http, grpc := load(t)
 	bearer := []byte(test.OpaqueToken("reports"))
 	subject, err := http.Verify(bearer, "GET /reports")
 	require.NoError(t, err)
@@ -166,6 +172,19 @@ func TestServerUsesSeparateOpaqueRegistries(t *testing.T) {
 	subject, err = grpc.Verify(bearer, "/greet.v1.GreeterService/SayHello")
 	require.NoError(t, err)
 	require.Equal(t, "reporting", subject)
+
+	t.Run("empty HTTP registry leaves gRPC enabled", func(t *testing.T) {
+		t.Setenv("HTTP_TOKENS", "")
+		http, grpc := load(t, signal.Decorate(func(cfg *transporthttp.Config) *transporthttp.Config {
+			cfg.Token.Opaque.Registry.Source = "env:HTTP_TOKENS"
+			return cfg
+		}))
+		_, err := http.Verify([]byte(test.OpaqueToken("reports")), "GET /reports")
+		require.ErrorIs(t, err, errors.ErrInvalidMatch)
+		subject, err := grpc.Verify([]byte(test.OpaqueToken("stream")), "/greet.v1.GreeterService/SayHello")
+		require.NoError(t, err)
+		require.Equal(t, "reporting", subject)
+	})
 }
 
 func TestServerVerifiesPasswordsWithoutSessionStore(t *testing.T) {

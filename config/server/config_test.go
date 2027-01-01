@@ -10,6 +10,7 @@ import (
 	"github.com/alexfalkowski/go-service/v4/config/server"
 	"github.com/alexfalkowski/go-service/v4/crypto/tls/config"
 	"github.com/alexfalkowski/go-service/v4/internal/test"
+	"github.com/alexfalkowski/go-service/v4/strings"
 	"github.com/alexfalkowski/go-service/v4/transport/token/opaque"
 	"github.com/stretchr/testify/require"
 )
@@ -41,8 +42,26 @@ func TestOpaqueServerRequiresRegistry(t *testing.T) {
 	cfg := &server.Config{Token: test.NewOpaqueClientToken("env:REPORTS_TOKEN")}
 	require.Error(t, test.Validator.Struct(cfg))
 
-	cfg.Token.Opaque.Tokens = opaque.Tokens{}
-	require.NoError(t, test.Validator.Struct(cfg))
+	for _, tt := range []struct{ name, kind, source, invalid string }{
+		{"file", "csv", "file:/secrets/tokens.csv", ""},
+		{"environment", "csv", "env:REPORTS_TOKENS", ""},
+		{"missing kind", "", "env:REPORTS_TOKENS", "Kind"},
+		{"unknown kind", "inline", "env:REPORTS_TOKENS", "Kind"},
+		{"missing source", "csv", "", "Source"},
+		{"literal", "csv", "id,subject,hash,expires_at", "Source"},
+		{"empty path", "csv", "file:", "Source"},
+		{"missing variable name", "csv", "env:", "Source"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg.Token.Opaque.Registry = &opaque.RegistryConfig{Kind: tt.kind, Source: tt.source}
+			err := test.Validator.Struct(cfg)
+			if strings.IsEmpty(tt.invalid) {
+				require.NoError(t, err)
+			} else {
+				require.ErrorContains(t, err, tt.invalid)
+			}
+		})
+	}
 }
 
 func TestNewConfigLoadsMutuallyAuthenticatedTLS(t *testing.T) {

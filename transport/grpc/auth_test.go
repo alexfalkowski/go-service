@@ -3,7 +3,6 @@ package grpc_test
 import (
 	"testing"
 
-	"github.com/alexfalkowski/go-service/v4/id/uuid"
 	"github.com/alexfalkowski/go-service/v4/internal/test"
 	v1 "github.com/alexfalkowski/go-service/v4/internal/test/greet/v1"
 	"github.com/alexfalkowski/go-service/v4/net/grpc"
@@ -13,7 +12,7 @@ import (
 	"github.com/alexfalkowski/go-service/v4/net/grpc/status"
 	"github.com/alexfalkowski/go-service/v4/strings"
 	"github.com/alexfalkowski/go-service/v4/transport/auth"
-	grpctoken "github.com/alexfalkowski/go-service/v4/transport/grpc/token"
+	"github.com/alexfalkowski/go-service/v4/transport/token/opaque"
 	"github.com/stretchr/testify/require"
 )
 
@@ -169,7 +168,7 @@ func TestUnaryHandlerAcceptsValidAuthentication(t *testing.T) {
 	for name, kind := range map[string]auth.Kind{"jwt": auth.JWT, "paseto": auth.Paseto} {
 		t.Run(name, func(t *testing.T) {
 			cfg := test.NewToken()
-			tkn := grpctoken.NewToken(cfg, kind, test.FS, uuid.NewGenerator(), test.Name)
+			tkn := test.NewSignedTokens(cfg)[kind]
 
 			world := test.NewWorld(t,
 				test.WithWorldTelemetry("otlp"),
@@ -198,7 +197,7 @@ func TestUnaryHandlerAcceptsValidAuthentication(t *testing.T) {
 func TestOpaqueClientUsesProvisionedBearer(t *testing.T) {
 	t.Setenv("STREAM_TOKEN", test.OpaqueToken("stream"))
 	cfg := test.NewOpaqueClientToken("env:STREAM_TOKEN")
-	tkn := grpctoken.NewToken(cfg, auth.Opaque, test.FS, nil, "client")
+	tkn := opaque.NewToken(cfg.Opaque, test.FS, nil, "client")
 	world := test.NewWorld(t, test.WithWorldGRPC(), test.WithWorldOpaqueTokens(t, tkn))
 	world.GRPCMethodPolicy.SetServiceAuth(&v1.GreeterService_ServiceDesc, auth.Opaque, "greetings:send")
 	world.Start()
@@ -268,7 +267,7 @@ func TestMethodTokenKinds(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := test.NewInsecureTransportConfig()
 			cfg.GRPC.Token = test.NewToken()
-			generator := grpctoken.NewToken(cfg.GRPC.Token, tt.bearer, test.FS, uuid.NewGenerator(), test.Name)
+			generator := test.NewSignedTokens(cfg.GRPC.Token)[tt.bearer]
 			opts := []test.WorldOption{
 				test.WithWorldGRPC(),
 				test.WithWorldTransportConfig(cfg),
@@ -408,9 +407,6 @@ func TestUnaryHandlerRejectsDeniedAccess(t *testing.T) {
 }
 
 func TestUnaryHandlerRejectsUnknownTokenKind(t *testing.T) {
-	cfg := test.NewToken()
-	require.Nil(t, grpctoken.NewToken(cfg, 255, test.FS, nil, test.Name))
-
 	world := test.NewWorld(t, test.WithWorldTelemetry("otlp"), test.WithWorldToken(auth.JWT, test.NewGenerator("test", nil), test.NewVerifier("test")), test.WithWorldGRPC())
 	world.GRPCMethodPolicy.SetServiceAuth(&v1.GreeterService_ServiceDesc, 255, "greetings:send")
 	world.Start()

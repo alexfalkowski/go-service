@@ -67,7 +67,7 @@ func TestConfigRejectsInvalidFileSources(t *testing.T) {
 		{name: "rejects invalid configuration", file: test.FilePath("configs/invalid.yaml")},
 		{name: "rejects HTTP opaque auth without a registry", file: test.FilePath("configs/invalid_opaque_http.config.yaml")},
 		{name: "rejects gRPC opaque auth without a registry", file: test.FilePath("configs/invalid_opaque_grpc.config.yaml")},
-		{name: "rejects duplicate opaque token IDs", file: test.FilePath("configs/invalid_opaque_duplicate_id.config.yaml")},
+		{name: "rejects inline opaque tokens", file: test.FilePath("configs/invalid_opaque_inline.config.yaml")},
 		{name: "rejects inline session users", file: test.FilePath("configs/invalid_session_user.config.yaml")},
 		{name: "rejects invalid logger kind", file: test.FilePath("configs/invalid_logger_kind.yaml")},
 		{name: "rejects invalid metrics kind", file: test.FilePath("configs/invalid_metrics_kind.yaml")},
@@ -538,12 +538,7 @@ func verifyHTTPConfig(t *testing.T, cfg *config.Config) {
 	require.Equal(t, "file:../test/secrets/ed25519_public", cfg.Transport.HTTP.Token.JWT.Keys.Get("1234567890").Public)
 	require.Equal(t, "file:../test/secrets/ed25519_private", cfg.Transport.HTTP.Token.JWT.Keys.Get("1234567890").Private)
 	require.NotNil(t, cfg.Transport.HTTP.Token.Opaque)
-	require.Equal(t, opaque.Tokens{{
-		ID:        "reports",
-		Subject:   "service:reporting",
-		Hash:      strings.Repeat("d", 64),
-		ExpiresAt: new(time.Date(2030, time.January, 1, 0, 0, 0, 0, time.UTC)),
-	}}, cfg.Transport.HTTP.Token.Opaque.Tokens)
+	require.Equal(t, &opaque.RegistryConfig{Kind: "csv", Source: "file:../test/secrets/http-tokens.csv"}, cfg.Transport.HTTP.Token.Opaque.Registry)
 	require.True(t, cfg.Transport.HTTP.Config.IsEnabled())
 	require.Equal(t, "tcp://localhost:11000", cfg.Transport.HTTP.Address)
 	require.Equal(t, 10*time.Second, cfg.Transport.HTTP.Timeout)

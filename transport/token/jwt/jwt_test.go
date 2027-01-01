@@ -6,6 +6,7 @@ import (
 	"github.com/alexfalkowski/go-service/v4/crypto/ed25519"
 	"github.com/alexfalkowski/go-service/v4/id/uuid"
 	"github.com/alexfalkowski/go-service/v4/internal/test"
+	"github.com/alexfalkowski/go-service/v4/strings"
 	"github.com/alexfalkowski/go-service/v4/time"
 	"github.com/alexfalkowski/go-service/v4/transport/token/errors"
 	"github.com/alexfalkowski/go-service/v4/transport/token/jwt"
@@ -172,7 +173,7 @@ func TestTokenRejectsInvalidToken(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			sub, err := token.Verify(tt.value, "hello")
+			sub, err := token.Verify(strings.Bytes(tt.value), "hello")
 			require.Empty(t, sub)
 			require.ErrorIs(t, err, tt.wantErr)
 		})
@@ -227,6 +228,20 @@ func TestTokenRejectsInvalidToken(t *testing.T) {
 	})
 }
 
+func TestVerifyPreservesKeyError(t *testing.T) {
+	cfg := test.NewToken()
+	cfg.JWT.Keys.Get(cfg.JWT.Key).Public = ""
+	tkn := jwt.NewToken(cfg.JWT, test.FS, uuid.NewGenerator())
+
+	raw, err := tkn.Generate("hello", test.UserID.String())
+	require.NoError(t, err)
+
+	sub, err := tkn.Verify(raw, "hello")
+	require.Empty(t, sub)
+	require.ErrorIs(t, err, jwt.ErrTokenUnverifiable)
+	require.NotErrorIs(t, err, errors.ErrInvalidMatch)
+}
+
 func TestTokenRejectsInvalidSignature(t *testing.T) {
 	cfg := test.NewToken()
 	token := jwt.NewToken(cfg.JWT, test.FS, uuid.NewGenerator())
@@ -251,6 +266,7 @@ func TestTokenRejectsInvalidSignature(t *testing.T) {
 	sub, err := token.Verify(tkn, "hello")
 	require.Empty(t, sub)
 	require.ErrorIs(t, err, jwt.ErrTokenSignatureInvalid)
+	require.ErrorIs(t, err, errors.ErrInvalidMatch)
 }
 
 func TestTokenRejectsInvalidKeyID(t *testing.T) {
@@ -309,6 +325,15 @@ func TestTokenRejectsInvalidKeyID(t *testing.T) {
 func TestRejectsInvalidRequiredClaims(t *testing.T) {
 	cfg := test.NewToken()
 	token := jwt.NewToken(cfg.JWT, test.FS, uuid.NewGenerator())
+
+	t.Run("empty subject", func(t *testing.T) {
+		tkn, err := token.Generate("hello", strings.Empty)
+		require.NoError(t, err)
+
+		sub, err := token.Verify(tkn, "hello")
+		require.Empty(t, sub)
+		require.ErrorIs(t, err, errors.ErrInvalidSubject)
+	})
 
 	tests := []struct {
 		claims func(*jwt.RegisteredClaims)
@@ -493,7 +518,7 @@ func signedJWT(
 	cfg *jwt.Config,
 	header func(map[string]any),
 	claimsFunc func(*jwt.RegisteredClaims),
-) string {
+) []byte {
 	t.Helper()
 
 	signer, err := cfg.Keys.Get(cfg.Key).Signer(test.PEM)
@@ -522,7 +547,7 @@ func signedJWT(
 	tkn, err := token.SignedString(signer.PrivateKey)
 	require.NoError(t, err)
 
-	return tkn
+	return strings.Bytes(tkn)
 }
 
 func cloneConfig(cfg *jwt.Config) *jwt.Config {

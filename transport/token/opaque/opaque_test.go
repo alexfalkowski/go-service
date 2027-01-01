@@ -6,7 +6,7 @@ import (
 	"testing"
 	"testing/synctest"
 
-	"github.com/alexfalkowski/go-service/v4/encoding/json"
+	"github.com/alexfalkowski/go-service/v4/bytes"
 	"github.com/alexfalkowski/go-service/v4/internal/test"
 	"github.com/alexfalkowski/go-service/v4/os"
 	"github.com/alexfalkowski/go-service/v4/strings"
@@ -17,118 +17,144 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestGenerateReturnsBearerAndDigest(t *testing.T) {
-	const prefix = "example_eu_reports.v1_"
-	issuer := opaque.NewToken(&opaque.Config{Tokens: opaque.Tokens{}}, test.FS, "example_eu")
+const header = "id,subject,hash,expires_at\n"
 
-	bearer, digest, err := issuer.Generate("reports.v1", test.Rand)
+func TestOpaqueRegistryVerifiesProvisionedCredential(t *testing.T) {
+	bearer := test.OpaqueToken("reports")
+	t.Setenv("REPORTS_TOKENS", header+"reports,reporting,"+bearerDigest(bearer)+",")
+	cfg := &opaque.Config{Registry: &opaque.RegistryConfig{Kind: "csv", Source: "env:REPORTS_TOKENS"}}
+	require.NoError(t, test.Validator.Struct(cfg))
+	provider, err := opaque.NewProvider(test.FS, cfg.Registry)
 	require.NoError(t, err)
-	require.True(t, strings.HasPrefix(bearer, prefix))
-	require.Len(t, strings.TrimPrefix(bearer, prefix), 43, "32 bytes of unpadded base64url")
-	require.Equal(t, fmt.Sprintf("%x", sha256.Sum256([]byte(bearer))), digest)
+	tkn := opaque.NewToken(cfg, test.FS, provider, test.Name)
+
+	sub, err := tkn.Verify([]byte(bearer), "GET /reports")
+	require.NoError(t, err)
+	require.Equal(t, "reporting", sub)
+
+	issued, err := tkn.Generate("GET /reports", sub)
+	require.ErrorIs(t, err, tokenerrors.ErrInvalidConfig)
+	require.Empty(t, issued)
 }
 
-func TestTokensRejectInvalidHashesWithoutDisclosingContents(t *testing.T) {
-	const marker = "credential-material"
-	valid := tokenConfig("audit", strings.Repeat("AB", sha256.Size))
-	dir := t.TempDir()
-	empty := test.FS.Join(dir, "empty")
-	malformed := test.FS.Join(dir, "malformed")
-	require.NoError(t, test.FS.WriteFile(empty, nil, 0o600))
-	require.NoError(t, test.FS.WriteFile(malformed, []byte(marker), 0o600))
-	t.Setenv("MISSING_HASH", strings.Empty)
-	require.NoError(t, os.Unsetenv("MISSING_HASH"))
-	t.Setenv("EMPTY_HASH", strings.Empty)
-	t.Setenv("INVALID_HASH", marker)
-	t.Setenv("PADDED_HASH", valid.Hash+"\n")
+func TestGenerateReadsProvisionedOpaqueBearer(t *testing.T) {
+	path := test.FS.Join(t.TempDir(), "bearer")
+	cfg := test.NewOpaqueClientToken("file:" + path)
+	tkn := opaque.NewToken(cfg.Opaque, test.FS, nil, "client")
 
-	for _, tt := range []struct{ name, source string }{
-		{name: "missing file", source: "file:" + test.FS.Join(dir, marker)},
-		{name: "directory", source: "file:" + dir},
-		{name: "empty file", source: "file:" + empty},
-		{name: "malformed file", source: "file:" + malformed},
-		{name: "missing environment variable", source: "env:MISSING_HASH"},
-		{name: "empty environment variable", source: "env:EMPTY_HASH"},
-		{name: "malformed environment variable", source: "env:INVALID_HASH"},
-		{name: "untrimmed environment variable", source: "env:PADDED_HASH"},
-		{name: "short hash", source: "abcd"},
-		{name: "nonhex hash", source: strings.Repeat("z", 64)},
-		{name: "malformed literal", source: marker},
+	issued, err := tkn.Generate("GET /reports", "user")
+	require.Error(t, err)
+	require.Empty(t, issued)
+
+	bearer := test.OpaqueToken("reports")
+	require.NoError(t, test.FS.WriteFile(path, []byte(bearer), 0o600))
+	for _, audience := range []string{"GET /reports", "/greet.v1.GreeterService/SayHello"} {
+		issued, err := tkn.Generate(audience, "user")
+		require.NoError(t, err)
+		require.Equal(t, bearer, bytes.String(issued))
+	}
+
+	rotated := test.OpaqueToken("other")
+	require.NoError(t, test.FS.WriteFile(path, []byte(rotated), 0o600))
+	issued, err = tkn.Generate("GET /reports", "user")
+	require.NoError(t, err)
+	require.Equal(t, rotated, bytes.String(issued))
+}
+
+func TestGenerateRejectsUnavailableOpaqueBearer(t *testing.T) {
+	cfg := test.NewOpaqueClientToken("env:REPORTS_TOKEN")
+	tkn := opaque.NewToken(cfg.Opaque, test.FS, nil, "client")
+	t.Setenv("REPORTS_TOKEN", "")
+	require.NoError(t, os.Unsetenv("REPORTS_TOKEN"))
+	issued, err := tkn.Generate("GET /reports", "user")
+	require.ErrorIs(t, err, os.ErrEnvSourceMissing)
+	require.Empty(t, issued)
+
+	for _, tt := range []struct{ name, value string }{
+		{"empty", ""},
+		{"scheme included", "Bearer credential-material"},
+		{"invalid metadata", "credential-material\n"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			tokens := opaque.Tokens{valid, tokenConfig("reports", tt.source)}
-			err := tokens.Secrets(test.FS)
+			t.Setenv("REPORTS_TOKEN", tt.value)
+			issued, err := tkn.Generate("GET /reports", "user")
 			require.ErrorIs(t, err, tokenerrors.ErrInvalidConfig)
-			require.NotContains(t, err.Error(), marker)
-			require.Equal(t, valid, tokens[0], "failed resolution must leave earlier records unchanged")
+			require.NotContains(t, err.Error(), "credential-material")
+			require.Empty(t, issued)
 		})
 	}
 }
 
-func TestIssuedTokenVerifiesForItsTargetService(t *testing.T) {
-	issuer := opaque.NewToken(&opaque.Config{Tokens: opaque.Tokens{}}, test.FS, "example_eu")
-	bearer, digest, err := issuer.Generate("reports.v1", test.Rand)
-	require.NoError(t, err)
-	cfg := &opaque.Config{Tokens: opaque.Tokens{tokenConfig("reports.v1", strings.ToUpper(digest))}}
-	require.NoError(t, cfg.Tokens.Validate())
-	target := opaque.NewToken(cfg, test.FS, "example_eu")
-	_, err = target.Verify(bearer)
+func TestTokenVerifiesForItsTargetService(t *testing.T) {
+	bearer := "example_eu_reports.v1_" + strings.Repeat("A", 43)
+	provider := registry(t, "reports.v1,service:reporting,"+strings.ToUpper(bearerDigest(bearer))+",")
+	target := opaque.NewToken(&opaque.Config{}, test.FS, provider, "example_eu")
+	_, err := target.Verify(strings.Bytes(bearer), "GET /reports")
 	require.NoError(t, err)
 
-	other := opaque.NewToken(cfg, test.FS, "example_us")
+	other := opaque.NewToken(&opaque.Config{}, test.FS, provider, "example_us")
 	assertInvalidToken(t, other, bearer)
 }
 
-func TestTokenReturnsMatchingSubjectAfterHashSourcesChange(t *testing.T) {
-	issuer := opaque.NewToken(&opaque.Config{Tokens: opaque.Tokens{}}, test.FS, "example")
-	reports, reportsDigest, err := issuer.Generate("reports", test.Rand)
-	require.NoError(t, err)
-	audit, auditDigest, err := issuer.Generate("audit", test.Rand)
-	require.NoError(t, err)
+func TestTokenReturnsMatchingSubjectAfterRegistryRemoval(t *testing.T) {
+	reports := test.OpaqueToken("reports")
+	audit := test.OpaqueToken("audit")
 
 	base := memfs.New()
-	require.NoError(t, base.WriteFile("/reports-token-hash", []byte(reportsDigest+"\n"), 0o600))
-	t.Setenv("AUDIT_TOKEN_HASH", auditDigest)
+	data := header + "reports,service:reporting," + bearerDigest(reports) + ",\r\naudit,\"service:audit,eu\"," + bearerDigest(audit) + ",\r\n"
+	require.NoError(t, base.WriteFile("/tokens.csv", strings.Bytes(data), 0o600))
+	provider, err := opaque.NewProvider(&os.FS{VFS: base}, &opaque.RegistryConfig{Kind: "csv", Source: "file:/tokens.csv"})
+	require.NoError(t, err)
+	require.NoError(t, base.Remove("/tokens.csv"))
+	v := opaque.NewToken(&opaque.Config{}, test.FS, provider, test.Name)
 
-	cfg := &opaque.Config{Tokens: opaque.Tokens{
-		{ID: "reports", Subject: "service:reporting", Hash: "file:/reports-token-hash"},
-		{ID: "audit", Subject: "service:audit", Hash: "env:AUDIT_TOKEN_HASH"},
-	}}
-	require.NoError(t, cfg.Tokens.Validate())
-	v := opaque.NewToken(cfg, &os.FS{VFS: base}, "example")
-	require.Equal(t, reportsDigest, cfg.Tokens[0].Hash)
-	require.Equal(t, auditDigest, cfg.Tokens[1].Hash)
-
-	require.NoError(t, base.Remove("/reports-token-hash"))
-	t.Setenv("AUDIT_TOKEN_HASH", reportsDigest)
-
-	subject, err := v.Verify(reports)
+	subject, err := v.Verify(strings.Bytes(reports), "GET /reports")
 	require.NoError(t, err)
 	require.Equal(t, "service:reporting", subject)
 
-	subject, err = v.Verify(audit)
+	subject, err = v.Verify(strings.Bytes(audit), "GET /reports")
 	require.NoError(t, err)
-	require.Equal(t, "service:audit", subject)
+	require.Equal(t, "service:audit,eu", subject)
 }
 
 func TestTokenRejectsInvalidTokens(t *testing.T) {
-	issuer := opaque.NewToken(&opaque.Config{Tokens: opaque.Tokens{}}, test.FS, "example")
-	bearer, digest, err := issuer.Generate("reports", test.Rand)
-	require.NoError(t, err)
-	replacement, _, err := issuer.Generate("reports", test.Rand)
-	require.NoError(t, err)
-	cfg := &opaque.Config{Tokens: opaque.Tokens{tokenConfig("reports", digest)}}
-	require.NoError(t, cfg.Tokens.Validate())
-	v := opaque.NewToken(cfg, test.FS, "example")
+	digest := bearerDigest(test.OpaqueToken("reports"))
+	provider := registry(t, "reports,service:reporting,"+digest+",")
+	v := opaque.NewToken(&opaque.Config{}, test.FS, provider, test.Name)
 
 	for _, tt := range []struct{ name, bearer string }{
-		{name: "unknown ID", bearer: "example_unknown_" + strings.TrimPrefix(bearer, "example_reports_")},
-		{name: "different secret for the same ID", bearer: replacement},
-		{name: "missing secret", bearer: "example_reports"},
+		{name: "unknown ID", bearer: test.OpaqueToken("unknown")},
+		{name: "different secret for the same ID", bearer: "test_reports_B" + strings.Repeat("A", 42)},
+		{name: "missing secret", bearer: "test_reports"},
 		{name: "digest", bearer: digest},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			assertInvalidToken(t, v, tt.bearer)
+		})
+	}
+}
+
+func TestLastRegistryEntryWins(t *testing.T) {
+	old := test.OpaqueToken("reports")
+	current := "test_reports_B" + strings.Repeat("A", 42)
+	digest := bearerDigest(current)
+
+	for _, tt := range []struct{ name, hash string }{
+		{"replacement", digest},
+		{"malformed digest", "invalid"},
+		{"missing digest", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			provider := registry(t, "reports,old,"+bearerDigest(old)+",", "reports,current,"+tt.hash+",")
+			v := opaque.NewToken(&opaque.Config{}, test.FS, provider, test.Name)
+			assertInvalidToken(t, v, old)
+			if tt.hash != digest {
+				assertInvalidToken(t, v, current)
+				return
+			}
+			subject, err := v.Verify(strings.Bytes(current), "GET /reports")
+			require.NoError(t, err)
+			require.Equal(t, "current", subject)
 		})
 	}
 }
@@ -142,11 +168,10 @@ func TestTokenRequiresCanonicalSecretEvenWhenDigestMatches(t *testing.T) {
 		{name: "standard base64", secret: "/" + secret[1:]},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			bearer := "example_reports_" + tt.secret
-			digest := fmt.Sprintf("%x", sha256.Sum256([]byte(bearer)))
-			cfg := &opaque.Config{Tokens: opaque.Tokens{tokenConfig("reports", digest)}}
-			require.NoError(t, cfg.Tokens.Validate())
-			v := opaque.NewToken(cfg, test.FS, "example")
+			bearer := "test_reports_" + tt.secret
+			digest := bearerDigest(bearer)
+			provider := registry(t, "reports,service:reporting,"+digest+",")
+			v := opaque.NewToken(&opaque.Config{}, test.FS, provider, test.Name)
 
 			assertInvalidToken(t, v, bearer)
 		})
@@ -155,14 +180,11 @@ func TestTokenRequiresCanonicalSecretEvenWhenDigestMatches(t *testing.T) {
 
 func TestTokenRejectsTokensAtExpiry(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		issuer := opaque.NewToken(&opaque.Config{Tokens: opaque.Tokens{}}, test.FS, "example")
-		bearer, digest, err := issuer.Generate("reports", test.Rand)
-		require.NoError(t, err)
-		cfg := &opaque.Config{Tokens: opaque.Tokens{tokenConfig("reports", digest)}}
-		cfg.Tokens[0].ExpiresAt = new(time.Now().Add(time.Second.Duration()))
-		require.NoError(t, cfg.Tokens.Validate())
-		v := opaque.NewToken(cfg, test.FS, "example")
-		subject, err := v.Verify(bearer)
+		bearer := test.OpaqueToken("reports")
+		expiry := time.Now().Add(time.Second.Duration()).UTC().Format(time.RFC3339)
+		provider := registry(t, "reports,service:reporting,"+bearerDigest(bearer)+","+expiry)
+		v := opaque.NewToken(&opaque.Config{}, test.FS, provider, test.Name)
+		subject, err := v.Verify(strings.Bytes(bearer), "GET /reports")
 		require.NoError(t, err)
 		require.Equal(t, "service:reporting", subject)
 
@@ -172,95 +194,108 @@ func TestTokenRejectsTokensAtExpiry(t *testing.T) {
 }
 
 func TestReloadingRegistryRevokesOnlyRemovedID(t *testing.T) {
-	issuer := opaque.NewToken(&opaque.Config{Tokens: opaque.Tokens{}}, test.FS, "example")
-	old, oldDigest, err := issuer.Generate("reports-old", test.Rand)
-	require.NoError(t, err)
-	next, nextDigest, err := issuer.Generate("reports-new", test.Rand)
-	require.NoError(t, err)
-	cfg := &opaque.Config{Tokens: opaque.Tokens{
-		tokenConfig("reports-new", nextDigest),
-		tokenConfig("reports-old", oldDigest),
-	}}
-	require.NoError(t, cfg.Tokens.Validate())
-	v := opaque.NewToken(cfg, test.FS, "example")
+	old := test.OpaqueToken("reports-old")
+	next := test.OpaqueToken("reports-new")
+	nextRow := "reports-new,service:reporting," + bearerDigest(next) + ","
+	provider := registry(t, nextRow, "reports-old,service:reporting,"+bearerDigest(old)+",")
+	v := opaque.NewToken(&opaque.Config{}, test.FS, provider, test.Name)
 
 	for _, bearer := range []string{old, next} {
-		subject, err := v.Verify(bearer)
+		subject, err := v.Verify(strings.Bytes(bearer), "GET /reports")
 		require.NoError(t, err)
 		require.Equal(t, "service:reporting", subject)
 	}
 
-	cfg = &opaque.Config{Tokens: opaque.Tokens{tokenConfig("reports-new", nextDigest)}}
-	require.NoError(t, cfg.Tokens.Validate())
-	restarted := opaque.NewToken(cfg, test.FS, "example")
+	provider = registry(t, nextRow)
+	restarted := opaque.NewToken(&opaque.Config{}, test.FS, provider, test.Name)
 	assertInvalidToken(t, restarted, old)
-	subject, err := restarted.Verify(next)
+	subject, err := restarted.Verify(strings.Bytes(next), "GET /reports")
 	require.NoError(t, err)
 	require.Equal(t, "service:reporting", subject)
-	_, err = v.Verify(old)
+	_, err = v.Verify(strings.Bytes(old), "GET /reports")
 	require.NoError(t, err, "the original instance retains its startup registry")
 }
 
 func TestTokenWithNoConfiguredTokens(t *testing.T) {
-	require.Nil(t, opaque.NewToken(nil, test.FS, "example"))
+	require.Nil(t, opaque.NewToken(nil, test.FS, nil, test.Name))
+	client := opaque.NewToken(&opaque.Config{}, test.FS, nil, test.Name)
+	assertInvalidToken(t, client, test.OpaqueToken("reports"))
 
-	cfg := &opaque.Config{Tokens: opaque.Tokens{}}
-	require.NoError(t, cfg.Tokens.Validate())
-	empty := opaque.NewToken(cfg, test.FS, "example")
-	require.NotNil(t, empty)
-	assertInvalidToken(t, empty, "example_reports_"+strings.Repeat("A", 43))
+	for _, data := range []string{"", header} {
+		t.Setenv("OPAQUE_TOKENS", data)
+		provider, err := opaque.NewProvider(test.FS, &opaque.RegistryConfig{Kind: "csv", Source: "env:OPAQUE_TOKENS"})
+		require.NoError(t, err)
+		empty := opaque.NewToken(&opaque.Config{}, test.FS, provider, test.Name)
+		require.NotNil(t, empty)
+		assertInvalidToken(t, empty, test.OpaqueToken("reports"))
+	}
 }
 
 func TestTokensRejectInvalidConfigWithoutDisclosingContents(t *testing.T) {
 	const marker = "credential-material"
+	assertInvalidRegistry := func(t *testing.T, source string) {
+		t.Helper()
+		provider, err := opaque.NewProvider(test.FS, &opaque.RegistryConfig{Kind: "csv", Source: source})
+		require.ErrorIs(t, err, tokenerrors.ErrInvalidConfig)
+		require.NotContains(t, err.Error(), marker)
+		require.NotContains(t, err.Error(), source)
+		require.Nil(t, provider)
+	}
+
 	digest := strings.Repeat("ab", sha256.Size)
-	valid := opaque.TokenConfig{ID: marker, Subject: "service:reporting", Hash: digest}
-	for _, tt := range []struct {
-		name   string
-		tokens opaque.Tokens
-	}{
-		{name: "missing tokens"},
-		{name: "missing ID", tokens: opaque.Tokens{{Subject: valid.Subject, Hash: digest}}},
-		{name: "blank ID", tokens: opaque.Tokens{{ID: "  ", Subject: valid.Subject, Hash: digest}}},
-		{name: "ID containing separator", tokens: opaque.Tokens{{ID: "reports_old", Subject: valid.Subject, Hash: digest}}},
-		{name: "duplicate IDs", tokens: opaque.Tokens{valid, valid}},
-		{name: "empty subject", tokens: opaque.Tokens{{ID: valid.ID, Subject: "   ", Hash: digest}}},
-		{name: "missing hash", tokens: opaque.Tokens{{ID: valid.ID, Subject: valid.Subject}}},
+	valid := marker + ",service:reporting," + digest + ","
+	for _, tt := range []struct{ name, data string }{
+		{"missing header", valid},
+		{"wrong header", "subject,id,hash,expires_at\n" + valid},
+		{"missing column", header + strings.TrimSuffix(valid, ",")},
+		{"extra column", header + valid + ",extra"},
+		{"bad quoting", header + "\"" + valid},
+		{"missing ID", header + ",reporting," + digest + ","},
+		{"blank ID", header + "  ,reporting," + digest + ","},
+		{"blank subject", header + "reports,   ," + digest + ","},
+		{"malformed expiry", header + valid + marker},
+		{"non-UTC expiry", header + valid + "2030-01-01T12:00:00+01:00"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			err := tt.tokens.Validate()
-			require.ErrorIs(t, err, tokenerrors.ErrInvalidConfig)
-			require.NotContains(t, err.Error(), marker)
+			t.Setenv("OPAQUE_TOKENS", tt.data)
+			assertInvalidRegistry(t, "env:OPAQUE_TOKENS")
 		})
 	}
+
+	t.Run("unsupported kind", func(t *testing.T) {
+		provider, err := opaque.NewProvider(test.FS, &opaque.RegistryConfig{Kind: marker, Source: "env:OPAQUE_TOKENS"})
+		require.ErrorIs(t, err, tokenerrors.ErrInvalidConfig)
+		require.NotContains(t, err.Error(), marker)
+		require.Nil(t, provider)
+	})
+	t.Run("literal", func(t *testing.T) {
+		assertInvalidRegistry(t, header+valid)
+	})
+	t.Run("missing file", func(t *testing.T) {
+		assertInvalidRegistry(t, "file:"+test.FS.Join(t.TempDir(), marker))
+	})
+	t.Run("missing variable", func(t *testing.T) {
+		t.Setenv(marker, "")
+		require.NoError(t, os.Unsetenv(marker))
+		assertInvalidRegistry(t, "env:"+marker)
+	})
 }
 
-func TestTokenConfigRejectsMalformedExpiry(t *testing.T) {
-	var cfg opaque.TokenConfig
-	require.Error(t, json.Unmarshal([]byte(`{"expires_at":"invalid-date"}`), &cfg))
+func bearerDigest(bearer string) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(bearer)))
 }
 
-func TestGenerateRejectsMissingOrFailedGenerator(t *testing.T) {
-	issuer := opaque.NewToken(&opaque.Config{Tokens: opaque.Tokens{}}, test.FS, "example")
-
-	bearer, digest, err := issuer.Generate("reports", nil)
-	require.ErrorIs(t, err, tokenerrors.ErrInvalidConfig)
-	require.Empty(t, bearer)
-	require.Empty(t, digest)
-
-	bearer, digest, err = issuer.Generate("reports", test.ErrRand)
-	require.ErrorIs(t, err, test.ErrFailed)
-	require.Empty(t, bearer)
-	require.Empty(t, digest)
-}
-
-func tokenConfig(id, source string) opaque.TokenConfig {
-	return opaque.TokenConfig{ID: id, Subject: "service:reporting", Hash: source}
+func registry(t *testing.T, rows ...string) opaque.Provider {
+	t.Helper()
+	t.Setenv("OPAQUE_TOKENS", header+strings.Join("\n", rows...))
+	provider, err := opaque.NewProvider(test.FS, &opaque.RegistryConfig{Kind: "csv", Source: "env:OPAQUE_TOKENS"})
+	require.NoError(t, err)
+	return provider
 }
 
 func assertInvalidToken(t *testing.T, verifier *opaque.Token, bearer string) {
 	t.Helper()
-	subject, err := verifier.Verify(bearer)
+	subject, err := verifier.Verify(strings.Bytes(bearer), "GET /reports")
 	require.ErrorIs(t, err, tokenerrors.ErrInvalidMatch)
 	require.Empty(t, subject)
 }

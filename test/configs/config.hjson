@@ -183,14 +183,10 @@
       timeout: "10s"
       token: {
         opaque: {
-          tokens: [
-            {
-              id: "reports"
-              subject: "service:reporting"
-              hash: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
-              expires_at: "2030-01-01T00:00:00Z"
-            }
-          ]
+          registry: {
+            kind: "csv"
+            source: "file:../test/secrets/http-tokens.csv"
+          }
         }
         jwt: {
           iss: iss

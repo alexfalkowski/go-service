@@ -1,7 +1,6 @@
 package token
 
 import (
-	"github.com/alexfalkowski/go-service/v4/transport/auth"
 	"github.com/alexfalkowski/go-service/v4/transport/token/jwt"
 	"github.com/alexfalkowski/go-service/v4/transport/token/opaque"
 	"github.com/alexfalkowski/go-service/v4/transport/token/paseto"
@@ -27,23 +26,4 @@ type Config struct {
 // as a simple top-level enable/disable switch for token wiring.
 func (c *Config) IsEnabled() bool {
 	return c != nil
-}
-
-// Kinds returns the token kinds with settings. A nil config has no kinds.
-func (c *Config) Kinds() []auth.Kind {
-	if c == nil {
-		return nil
-	}
-
-	var kinds []auth.Kind
-	if c.JWT != nil {
-		kinds = append(kinds, auth.JWT)
-	}
-	if c.Opaque != nil {
-		kinds = append(kinds, auth.Opaque)
-	}
-	if c.Paseto != nil {
-		kinds = append(kinds, auth.Paseto)
-	}
-	return kinds
 }

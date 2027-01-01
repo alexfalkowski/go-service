@@ -20,8 +20,7 @@ package token
 //
 // # Return value
 //
-// Generate returns the serialized token bytes. For text-based token formats,
-// these bytes are typically UTF-8 encoded.
+// Generate returns the serialized token. Treat the returned bytes as read-only.
 //
 // # Errors
 //

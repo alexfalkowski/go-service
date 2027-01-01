@@ -60,13 +60,9 @@
 // Upstream parsing and signature validation can fail before later go-service
 // issuer, audience, time-validity, and lifetime checks run.
 //
-// On failures, this package may return sentinel errors from transport/token/errors for common
-// classes of validation issues (for example ErrInvalidAlgorithm, ErrInvalidKeyID,
-// ErrInvalidIssuer, ErrInvalidAudience). Other failures may be returned as-is from
-// the upstream [github.com/golang-jwt/jwt/v5] parser/validator.
-//
-// Note: Error wrapping and exact error values for parse/validation failures that are
-// not explicitly mapped to transport/token/errors are governed by the upstream JWT library.
+// Malformed tokens and invalid signatures match
+// [github.com/alexfalkowski/go-service/v4/transport/token/errors.ErrInvalidMatch]
+// and retain the upstream error. Key and claim failures remain distinguishable.
 //
 // # Configuration and enablement
 //
@@ -77,10 +73,4 @@
 // Expiration is a typed duration. In config files it is encoded using the standard
 // Go duration string format (such as "15m" or "24h"), so invalid values fail during
 // decoding rather than during token issuance.
-//
-// # Relationship to the top-level token facade
-//
-// Services often use the top-level [github.com/alexfalkowski/go-service/v4/transport/token.Token] facade (package token) which delegates
-// to this implementation when [Config.Kind] == "jwt". This package focuses only on the
-// JWT-specific format and validation rules.
 package jwt

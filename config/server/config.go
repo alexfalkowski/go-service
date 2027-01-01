@@ -67,7 +67,7 @@ type Config struct {
 	TLS *tlsconfig.Config `yaml:"tls,omitempty" json:"tls,omitempty" toml:"tls,omitempty"`
 
 	// Token configures server-side verification. Opaque servers require a registry.
-	Token *token.Config `yaml:"token,omitempty" json:"token,omitempty" toml:"token,omitempty" validate:"omitnil,excluded_if=Token.Opaque.Tokens nil"`
+	Token *token.Config `yaml:"token,omitempty" json:"token,omitempty" toml:"token,omitempty" validate:"omitnil,excluded_if=Token.Opaque.Registry nil"`
 
 	// Options provides transport/server-specific options as key-value pairs.
 	Options options.Map `yaml:"options,omitempty" json:"options,omitempty" toml:"options,omitempty"`

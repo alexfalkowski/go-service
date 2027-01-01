@@ -74,7 +74,7 @@ func TestConfigRequiresRegistryForOpaqueRoutes(t *testing.T) {
 	cfg.Token.Opaque = test.NewOpaqueClientToken("env:REPORTS_TOKEN").Opaque
 	require.Error(t, test.Validator.Struct(cfg))
 
-	cfg.Token.Opaque.Tokens = opaque.Tokens{}
+	cfg.Token.Opaque.Registry = &opaque.RegistryConfig{Kind: "csv", Source: "env:REPORTS_TOKENS"}
 	require.NoError(t, test.Validator.Struct(cfg))
 }
 

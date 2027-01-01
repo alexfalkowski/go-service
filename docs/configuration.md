@@ -67,7 +67,7 @@ Fields such as TLS keys, webhook secrets and [SQL connection strings](sql.md) ac
 | `file:/path/to/secret` | File contents with leading and trailing whitespace removed. |
 | Any other value | The literal string with whitespace preserved. |
 
-[Local MVC accounts](tokens.md#local-mvc-accounts) accept only `file:` and `env:` references to a complete htpasswd account list. The same whitespace rules apply.
+Use only `file:` or `env:` for [local MVC accounts](tokens.md#local-mvc-accounts) and [opaque token registries](tokens.md#opaque-integration-tokens). Supply the complete htpasswd account list or CSV registry in that source. The same whitespace rules apply.
 
 For example, this [webhook configuration](webhooks.md) reads the Base64-encoded signing key from `WEBHOOK_SECRET`.
 
