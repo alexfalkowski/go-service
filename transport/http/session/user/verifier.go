@@ -9,15 +9,15 @@ import (
 // ErrInvalidCredentials is returned for every rejected login.
 var ErrInvalidCredentials = errors.New("user: invalid credentials")
 
-// NewVerifier uses the password hashes resolved by [Users.Secrets].
-func NewVerifier(users Users, signer *bcrypt.Signer) *Verifier {
+// NewVerifier checks passwords against the selected [Provider].
+func NewVerifier(users Provider, signer *bcrypt.Signer) *Verifier {
 	return &Verifier{users: users, signer: signer}
 }
 
 // Verifier checks MVC login credentials against configured accounts.
 type Verifier struct {
 	signer *bcrypt.Signer
-	users  Users
+	users  Provider
 }
 
 // Verify checks a password and returns "user:<name>" on success.

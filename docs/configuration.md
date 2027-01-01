@@ -34,8 +34,6 @@ export SERVICE_CONFIG="yaml:$(base64 < ./config.yaml | tr -d '\n')"
 go run . serve -c env:SERVICE_CONFIG
 ```
 
-In the Go Service repository, `make kind=configs/config encode-config` uses GNU `base64 -w 0` to encode the YAML fixture. Add the `yaml:` prefix before using its output.
-
 ### Default file lookup
 
 An empty value or a value without a prefix triggers default lookup. To use a specific path, include the `file:` prefix.
@@ -43,7 +41,7 @@ An empty value or a value without a prefix triggers default lookup. To use a spe
 The decoder looks for `<serviceName>.yaml`, then `.hjson`, `.toml` and `.json`. For each extension it checks these directories in order.
 
 1. The executable directory.
-2. The service directory under `os.UserConfigDir()`, such as `$XDG_CONFIG_HOME/<serviceName>/` on Linux.
+2. The service directory under the user's configuration directory, such as `$XDG_CONFIG_HOME/<serviceName>/` on Linux.
 3. `/etc/<serviceName>/`.
 
 > [!IMPORTANT]
@@ -51,9 +49,9 @@ The decoder looks for `<serviceName>.yaml`, then `.hjson`, `.toml` and `.json`. 
 
 ## Standard settings
 
-[config.Config](../config/config.go) defines the top-level fields `cache`, `crypto`, `feature`, `id`, `sql`, `telemetry`, `time`, `transport` and `environment`. Most optional blocks are pointers. Omitting a block usually disables that subsystem.
+Start with the settings your command needs. For example, add [`transport.http`](transport.md#transport-configuration-servers) to serve HTTP requests, [`sql`](sql.md) to connect to PostgreSQL or [`cache`](cache.md) to cache results. Omit optional blocks you don't use. An empty block can enable a feature with default settings, as it does for the [debug listener](debug.md).
 
-Set `environment` to supply an `env.Environment` value to your application.
+Set `environment` to identify the deployment. To use this value in your service, request `env.Environment` in a constructor.
 
 ```yaml
 environment: development
@@ -61,13 +59,15 @@ environment: development
 
 ## Source strings
 
-Fields such as TLS keys, webhook secrets, [password hashes](tokens.md#local-mvc-accounts) and [SQL connection strings](sql.md) accept source strings. Use a file or an environment variable for credentials. Each source supplies one value in the format the field expects. Only a complete configuration passed via `-config env:NAME` needs the extra `<extension>:<base64-content>` wrapper.
+Fields such as TLS keys, webhook secrets and [SQL connection strings](sql.md) accept source strings. Use a file or an environment variable for credentials. Each source supplies one value in the format the field expects. Only a complete configuration passed via `-config env:NAME` needs the extra `<extension>:<base64-content>` wrapper.
 
-| Field value | How `os.FS.ReadSource` resolves it |
+| Field value | Value available to the service |
 | --- | --- |
-| `env:NAME` | Reads the exact value of `NAME`. An unset variable fails. An explicitly empty variable returns an empty value. |
-| `file:/path/to/secret` | Cleans the path and reads the file, trimming leading and trailing whitespace. |
-| Any other value | Uses the literal string with whitespace preserved. |
+| `env:NAME` | The exact value of `NAME`, including whitespace. An unset variable fails. A variable set to an empty string supplies an empty value. |
+| `file:/path/to/secret` | File contents with leading and trailing whitespace removed. |
+| Any other value | The literal string with whitespace preserved. |
+
+[Local MVC accounts](tokens.md#local-mvc-accounts) accept only `file:` and `env:` references to a complete htpasswd account list. The same whitespace rules apply.
 
 For example, this [webhook configuration](webhooks.md) reads the Base64-encoded signing key from `WEBHOOK_SECRET`.
 
@@ -81,9 +81,15 @@ transport:
 
 ## Typed decoding and validation
 
-The standard bundles reject empty configurations, including zero values of types that contain maps or slices. They validate the decoded fields before starting the service.
+Add service-specific settings alongside the standard ones in the same file. For example, a worker might require a queue name.
 
-To add application settings, embed `*config.Config` in your own type. This example uses `github.com/alexfalkowski/go-service/v4/config` and `github.com/alexfalkowski/go-signal/v2`. It requires a worker queue and supplies `*WorkerConfig` to your worker constructor.
+```yaml
+environment: development
+worker:
+  queue: invoices
+```
+
+Embed `*config.Config` in your application configuration and mark both `worker` and `queue` as required. Startup fails if either is missing or the queue name is empty. This example uses `github.com/alexfalkowski/go-service/v4/config` and `github.com/alexfalkowski/go-signal/v2`.
 
 ```go
 type WorkerConfig struct {
@@ -110,4 +116,4 @@ var AppConfigModule = signal.Module(
 )
 ```
 
-Add `AppConfigModule` alongside `module.Server` or `module.Client`. Your worker can request `*WorkerConfig` while the framework uses the embedded configuration for transports, SQL and telemetry. The service reads the configuration once.
+Add `AppConfigModule` alongside `module.Server` or `module.Client`. Request `*WorkerConfig` in your worker constructor to get the `invoices` queue. The rest of the service continues to use the standard settings from the same file.

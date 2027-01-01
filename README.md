@@ -94,9 +94,9 @@ Press Ctrl+C in the first terminal to stop the service.
 
 ## 🧩 Module bundles
 
-- Use `module.Server` with `AddServer` for long-running HTTP and gRPC services with health checks.
-- Use `module.Client` with `AddClient` for short-lived commands and batch jobs.
-- Both provide configuration, telemetry, cache and database access. Both include `module.Library` for shared dependencies such as ID generators, encoders and compression codecs.
+Choose `module.Server` with `AddServer` for a long-running HTTP or gRPC service. Choose `module.Client` with `AddClient` for a batch job or administrative command.
+
+In the example above, `signal.Register(registerRoutes)` asks go-signal to run your function at startup. The server bundle supplies the `*rest.Server` argument. To use configuration, logging, a cache or a database in your own components, [request the dependencies you need](docs/cli.md#supply-application-dependencies) in their constructors.
 
 ## 📚 Guides
 

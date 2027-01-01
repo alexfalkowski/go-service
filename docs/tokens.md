@@ -1,41 +1,28 @@
-# 🎫 Tokens
+# 🎫 Tokens and access control
 
 [← Back to README](../README.md)
 
 > [!WARNING]
-> **Breaking change. Authentication is opt-in.** An HTTP route without an authentication option is public. A gRPC method is public unless it has a method or service requirement. Public endpoints skip token verification and Casbin, even if the caller sends a valid bearer token.
+> **Endpoints are public by default.** Adding credentials or a policy file alone leaves endpoints public. Review every HTTP route, MVC asset and gRPC service, including internal RPCs.
 
-**Upgrading endpoint grants** — [Migrate to named permissions](#access-control-casbin) before starting the new server. The model is embedded. Protected endpoints without a named permission deny access even with a valid credential.
+With `module.Server`, protect an endpoint in three steps.
 
-Before upgrading, review all route and service registrations, including MVC assets and internal RPCs. Remove `token.kind` from server and client configuration. Configure one or more of `jwt`, `paseto` and `opaque` under each transport's `token` block. These settings supply verifiers. Only an explicit policy requires a credential and a matching [Casbin grant](#access-control-casbin).
+1. Configure [JWT](#jwt), [PASETO](#paseto) or [opaque tokens](#opaque-integration-tokens) under `transport.http.token` or `transport.grpc.token`. For browser sign-in, configure [local accounts](#local-mvc-accounts) and a [session store](#browser-sessions) under `transport.http.session`.
+2. Choose a credential and name a permission when you register the [HTTP route](#selecting-a-token-kind-per-http-route) or [gRPC method](#selecting-a-token-kind-per-grpc-method). A gRPC service policy covers methods without an override.
+3. [Grant that permission](#access-control-casbin) to the intended users or services. Check that an authorized request succeeds and that a verified user without the grant gets HTTP 403 or gRPC `PermissionDenied`.
 
-For all three kinds, the HTTP server checks tokens and access policy on matched protected routes. If token verification fails or the access check finds no verified user ID, the server returns HTTP 401 with `WWW-Authenticate: Bearer`. A missing policy or a denied grant returns HTTP 403 without a challenge. Policy evaluation errors return HTTP 500. [HTTP route misses](transport.md#http-route-misses) keep the router's 404 or 405 response without requiring a token.
+The server checks credentials and permissions before running your handler. Read the verified identity with `meta.UserID(ctx)` from the root `meta` package.
 
-## Upgrading Go token constructors
+**Upgrading an existing service?** Remove `token.kind` from server and client configuration. Replace the former default with explicit requirements on protected endpoints. Use [`transport/auth`](transport.md#migrating-transport-imports) for credential kinds and [migrate your grants](#migrating-endpoint-grants) in the same rollout.
 
-Follow the [transport import migration](transport.md#migrating-transport-imports) for token implementations and the shared Casbin controller.
+## Authenticate outbound requests
 
-Import `github.com/alexfalkowski/go-service/v4/transport/auth` for `auth.Kind` and its constants. Replace `token.Kind` and the corresponding `token.JWT`, `token.Paseto`, `token.Opaque` and `token.None` values. Replace each use of `token.Inherit` with the credential the endpoint requires, or omit the policy for public access. On gRPC methods, omission keeps any service requirement.
+Choose credentials separately for each destination. Register your application's client with `signal.Constructor` alongside `module.Server` or `module.Client`. In that constructor, use `http.WithClientTokenGenerator` or `grpc.WithClientTokenGenerator` with the injected `env.UserID` and the token generator for the destination. Omit the option for a public destination.
 
-The server modules build verifier maps keyed by `auth.Kind`. For outbound clients, choose the generator for each destination. The transport modules no longer supply a default generator or verifier. Pass the kind directly to `NewToken` in `transport/token`, `transport/http/token` or `transport/grpc/token`. Remove calls to `token.ParseKind` and reads of `cfg.Token.Kind`.
-
-If you construct the middleware directly, replace `transport/http.NewTokenMap`, `transport/http.NewToken` and `transport/grpc.NewToken` with each transport's `NewVerifierMap(params)`. Remove `transport/http/token.Module` from custom bundles. For gRPC, use `ServerParams.Verifiers` and call `transport/grpc/token.NewServer(policy, verifiers, controller)` without a separate default verifier.
-
-In a custom HTTP middleware chain, [resolve the route pattern](transport.md#http-route-policy) before checking authentication and access. An empty `req.Pattern` selects `auth.None`.
-
-When you pass the injected `env.UserID` to `WithClientTokenGenerator`, HTTP and gRPC clients use it as the JWT or PASETO subject (`sub`). With `SERVICE_NAME=reports`, the default subject is now `service:reports`. A non-empty `SERVICE_USER_ID` overrides the entire subject. `SERVICE_ID` identifies a running instance in telemetry. Opaque tokens keep the subject configured in the server registry.
+For JWT and PASETO, the default subject for `SERVICE_NAME=reports` is `service:reports`. Set `SERVICE_USER_ID` to override the entire subject. Use `SERVICE_ID` to identify an instance in telemetry. For [opaque tokens](#sending-a-provisioned-bearer), the receiving service assigns the subject.
 
 > [!IMPORTANT]
-> Before upgrading clients that used the old default, review [Casbin grants](#access-control-casbin) and role memberships for both `reports` and `service:reports`. Grant the new subject the intended access before switching clients. To keep the old subject during migration, set `SERVICE_USER_ID=reports`.
-
-For example, with `token` imported from `transport/token` and `http` from `transport/http`, pass this option to your HTTP client constructor. The same pattern works with `grpc.WithClientTokenGenerator`.
-
-```go
-generator := token.NewToken(cfg.Token, auth.Opaque, fs, gen, name)
-option := http.WithClientTokenGenerator(userID, generator)
-```
-
-The HTTP and gRPC token packages no longer provide `NewGenerator` or `NewVerifier`. Pass a non-nil `*Token` directly as the generator or verifier. `NewToken` returns `nil` for a nil config, `auth.None` or an unknown kind. Check the pointer before assigning it to an interface, since an interface holding a nil pointer is non-nil. For clients that send no token, omit `WithClientTokenGenerator`.
+> Before upgrading clients that used the old default, review grants and role memberships for both `reports` and `service:reports`. Grant the new subject the intended access before switching clients. To keep the old subject during migration, set `SERVICE_USER_ID=reports`.
 
 ## Selecting a token kind per HTTP route
 
@@ -96,9 +83,17 @@ p, service:reports, reports:read
 p, service:logs, http:logs:read
 ```
 
-For a bearer route, send one `Authorization: Bearer <token>` header over TLS. Redact it at proxies and in application logs. A valid JWT cannot authenticate the opaque route, and an opaque token cannot authenticate the JWT route. The server returns 401 if the selected kind is unconfigured, the request has duplicate authorization headers or the caller sends only a cookie. Malformed bearer headers return 400. There is no login redirect. After authorization, your handler can read the verified subject with `meta.UserID(ctx)`.
+Send one `Authorization: Bearer <token>` header over TLS. Redact it at proxies and in application logs. The example requires an opaque token for reports and a JWT for logs. A session cookie cannot replace either credential.
 
-Each call uses only the first permission argument. The last authentication option replaces both the credential and the permission. Use `http.WithRouteAuth(auth.None)` to clear both. Unknown enum values return HTTP 401. An explicit credential takes precedence over [operation exemptions](transport.md#http-route-policy) regardless of registration order.
+| HTTP response | What to check |
+| --- | --- |
+| 400 | Check the bearer header format. |
+| 401 with `WWW-Authenticate: Bearer` | Check for missing, duplicate, expired or wrong-kind credentials and confirm the selected kind is configured. |
+| 403 | Check the endpoint permission and the subject's grants. |
+| 404 or 405 | Check the [route and HTTP method](transport.md#http-route-misses). |
+| 500 during authorization | Check service logs for policy evaluation errors. |
+
+Supply one permission per route. If you apply several authentication options, the last one sets both the credential and permission. Use `http.WithRouteAuth(auth.None)` to clear an earlier requirement. An explicit credential takes precedence over [operation exemptions](transport.md#http-route-policy).
 
 The route option applies only to incoming HTTP requests. Native gRPC methods and outbound clients have independent token settings.
 
@@ -129,36 +124,44 @@ Grant the registry subject access to the native RPC in the shared [Casbin policy
 p, service:reports, grpc:logs:read
 ```
 
-Both setters use only the first permission argument. A method setting overrides both the service credential and permission in either order. Use `policy.SetAuth(name, auth.None)` to make a method public. The last call at each level wins. Service settings cover every unary and streaming method, including future additions to the descriptor. Omit both settings to leave a method public.
+Supply one permission per service or method. A method override wins regardless of registration order. Use `policy.SetAuth(name, auth.None)` to make one method public. A service policy covers every unary and streaming method, including future additions. If you set the same policy twice, the last setting wins.
 
 | Setting | Effect |
 | --- | --- |
 | `auth.None` | Override a service requirement and skip token verification and Casbin. Ordinary methods retain logging and limiting. |
 | `auth.JWT`, `auth.Paseto`, `auth.Opaque` | Require the selected token and a matching gRPC grant, even on an [operation method](transport.md#grpc-method-policy). |
 
-Send `authorization: Bearer <token>` in the RPC metadata. The server verifies once per unary call or when a stream opens, sets `meta.UserID(ctx)` before limiting, then checks access before calling the handler.
+Send `authorization: Bearer <token>` in the RPC metadata. For a stream, supply a valid token when you open it. Use `meta.UserID(ctx)` in your handler to identify the authenticated user or service.
 
-Malformed bearer metadata returns `InvalidArgument`. A missing verifier for an explicit kind or a missing, invalid, expired or wrong-kind token returns `Unauthenticated` without trying another verifier. A verified explicit token without a policy or matching grant returns `PermissionDenied`. Policy evaluation errors return `Internal`.
+| gRPC status | What to check |
+| --- | --- |
+| `InvalidArgument` | Check the format of the authorization metadata. |
+| `Unauthenticated` | Check that the token is present, valid and unexpired. Confirm that its kind matches the method policy and is configured on the gRPC server. |
+| `PermissionDenied` | Check the subject's grant for the method's permission. |
+| `Internal` during authorization | Check service logs for policy evaluation errors. |
 
 ## Opaque integration tokens
 
 Select `auth.Opaque` on the HTTP routes or gRPC services and methods that accept opaque credentials. Each transport verifies protected requests against its own `token.opaque.tokens` list. Include a record in both lists only if it should grant access to both transports.
 
-Issue credentials offline in a provisioning command. With `module.Client`, inject `rng` as a `*rand.Generator` from go-service’s `crypto/rand` package. This example uses `transport/token/opaque` to issue a credential for the service `example` with the public ID `reports`.
+### Provision a credential
 
-```go
-issuer := opaque.NewToken(&opaque.Config{Tokens: opaque.Tokens{}}, "example")
-bearer, digest, err := issuer.Generate("reports", rng)
-if err != nil {
-    return err
-}
-```
+If you're upgrading an offline provisioning command from the earlier example, request the filesystem from `module.Client`. See the [migration note for `NewToken`](../transport/token/opaque/opaque.go).
 
-Give the caller `bearer`, which has the form `example_reports_<secret>`, through a secure channel. Keep the bearer value out of configuration and Git. Keep both the bearer and digest out of logs, telemetry, and errors. Use TLS wherever a bearer credential is sent. The target name must match the server's `SERVICE_NAME`, or its executable name when `SERVICE_NAME` is unset. Use characters allowed inside an [RFC 6750 bearer token](https://datatracker.ietf.org/doc/html/rfc6750#section-2.1) for the service name and ID. Choose an underscore-free ID so the verifier can locate the secret.
+Issue the credential offline for the target service and give each integration a unique public ID. The target must match the server's `SERVICE_NAME` or, when unset, its executable name. Use [bearer-compatible characters](https://datatracker.ietf.org/doc/html/rfc6750#section-2.1) and keep underscores out of the ID.
 
-Each YAML, JSON, HJSON, or TOML record contains a public ID, a subject, a `hash`, and an optional expiry. Set `hash` to `file:<path>`, `env:NAME`, or the inline `digest` returned by `issuer.Generate`. The file or environment variable must contain the SHA-256 digest of the complete bearer token as 64 hexadecimal characters. The loader trims surrounding whitespace from files, including a final newline. Omit surrounding whitespace in environment variables and inline values.
+For example, a credential for the service `example` and ID `reports` has the form `example_reports_<secret>`. For the secret, encode 32 fresh random bytes as unpadded URL-safe Base64. Keep the two provisioning outputs separate.
 
-Store `expires_at` in UTC as an RFC 3339 timestamp ending in `Z` so every instance uses the same deadline. The decoder may accept a timestamp without a time zone and interpret it using the host's local time.
+| Value | Where it goes |
+| --- | --- |
+| Complete bearer token | Deliver it securely to the [outbound client](#sending-a-provisioned-bearer). Keep it out of service configuration and Git. |
+| SHA-256 digest of the complete bearer, in 64 hexadecimal characters | Set the server's `hash` to a `file:` or `env:` reference to the digest, or supply the digest itself. |
+
+Keep both values out of logs, traces and errors. Use TLS for every request. A file can end with a newline. Omit surrounding whitespace in environment variables and inline digests.
+
+### Register the integration
+
+Assign a subject to each ID and [grant it the permissions](#access-control-casbin) the integration needs. This example registers the reports credential for HTTP and the exporter credential for gRPC. Use a UTC timestamp ending in `Z` for an optional expiry so all instances agree on the deadline.
 
 ```yaml
 transport:
@@ -179,13 +182,9 @@ transport:
             hash: env:EXPORTER_TOKEN_HASH
 ```
 
-Restrict who can change these records and their hash sources. The server reads and validates each hash once at startup. The in-memory configuration then contains the resolved hashes, so keep it out of logs. Missing, unreadable, empty, or malformed hashes prevent startup. Restart every instance after changing a file or environment variable.
+Every server-side `opaque` block needs its own `tokens` list. Use `tokens: []` to deny all opaque credentials on that transport. Missing or duplicate IDs, IDs containing underscores, blank subjects, invalid expiries and unreadable or malformed hashes prevent startup. Restrict access to these files and keep the loaded configuration out of logs.
 
-Every server-side `opaque` block requires its own list, `transport.grpc.token.opaque.tokens` or `transport.http.token.opaque.tokens`, even when JWT or PASETO is also configured. A client `bearer` alone cannot populate the registry. Startup rejects missing or duplicate IDs, IDs containing underscores, blank subjects, and expiries the decoder cannot parse. Use `tokens: []` to reject every opaque token on that transport.
-
-Send `Authorization: Bearer <token>` over HTTP or set gRPC metadata `authorization` to `Bearer <token>`. For protected HTTP requests, unary RPCs, and new gRPC streams, the middleware checks the target service, digest, and expiry. Missing, invalid, or expired tokens return HTTP 401 or gRPC `Unauthenticated`. Operations retain their exemptions unless an explicit token kind overrides them.
-
-The middleware stores the configured subject in `meta.UserID(ctx)` and uses it as the Casbin `sub`. Opaque tokens have no per-request audience. Use [access control](#access-control-casbin) to restrict which operations a subject may invoke. Handlers need no verification code. The authentication middleware only verifies tokens. Provision credentials offline. Generating a bearer never adds it to a running server's registry.
+Restart every instance after changing the registry or a hash source. Send the bearer in the HTTP `Authorization` header or gRPC `authorization` metadata. A missing, invalid or expired token results in HTTP 401 or gRPC `Unauthenticated`. The server checks the token when each RPC or stream starts. Opaque tokens have no per-request audience, so use separate permissions to restrict access within a service.
 
 ### Sending a provisioned bearer
 
@@ -199,48 +198,65 @@ token:
 
 For a file source, use `file:/run/secrets/reports-token`. Validate the configured [HTTP destination](transport.md#sharing-an-http-client) before sending credentials.
 
-In your application's client constructor, use `WithClientTokenGenerator` from `transport/http` or `transport/grpc` with the generator for that destination. Both transports read the configured bearer for each request or RPC, including when a stream opens. The generator replaces any authorization value supplied by the caller. Omit the option if your application supplies the header or metadata itself.
-
-A missing or empty bearer fails the call before transmission. The destination service looks up the subject in its registry. The client's user ID and request audience do not change the credential.
+Use the [outbound authentication settings](#authenticate-outbound-requests) for that destination. The client reads the bearer for each HTTP request, unary RPC or new stream. A missing or empty bearer stops the call before transmission. The configured credential replaces any authorization value you supply on the request. If your application sets the header or metadata itself, omit `WithClientTokenGenerator`.
 
 ### Rotation
 
-To rotate a token, add a new ID and digest with the same subject, restart every instance, and deliver the new bearer token to the caller. Once the caller has switched, remove the old ID and restart every instance again. Each instance keeps the registry it loaded at startup. A token stops verifying at its expiry. Changing the service name invalidates previously issued tokens and requires issuing replacements for the new name.
+1. Add a new ID and digest with the same subject. Restart every instance of the receiving service.
+2. Deliver the new bearer token to the integration. Confirm it can still access the intended endpoints.
+3. Remove the old ID and restart every instance again. Check that the old bearer is rejected.
+
+An expired token stops working even without a restart. If you rename the receiving service, issue replacement tokens for the new name.
 
 ## Local MVC accounts
 
-List manually provisioned accounts under `transport.http.session.users`. Each record must contain a unique, nonblank `name` and a `password_hash` [source string](configuration.md#source-strings). Startup rejects null entries. Names are matched exactly, including whitespace. Omit `session` to disable local accounts. Bearer tokens are configured independently.
+Use [htpasswd](https://httpd.apache.org/docs/2.4/programs/htpasswd.html) to manage local sign-ins without editing service configuration for each account. Configure one bcrypt account list. Omit `session` to disable local sign-ins. Bearer authentication is independent.
 
 ```yaml
 transport:
   http:
     session:
       users:
-        - name: alice
-          password_hash: file:/secrets/alice-password-hash
-        - name: bob
-          password_hash: env:BOB_PASSWORD_HASH
+        kind: htpasswd
+        source: file:/secrets/users.htpasswd
 ```
 
-Keep passwords and production hashes out of Git and logs. A copy of a hash allows offline password guessing.
+You can also set `source: env:SESSION_USERS` and supply the complete list in that variable. An unreadable file or unset variable prevents startup. An empty file or explicitly empty variable denies every login. Keep hashes out of Git, logs and web-accessible directories.
 
-1. Read a nonempty password securely in your offline provisioning tool. Pass its bytes to `bcrypt.NewSigner().Sign(password)` from `github.com/alexfalkowski/go-service/v4/crypto/bcrypt`. Handle the error before saving anything. The signer uses cost 10 and rejects [passwords over 72 bytes](https://pkg.go.dev/golang.org/x/crypto/bcrypt#GenerateFromPassword). Count UTF-8 bytes and never truncate input.
-2. Store only the returned hash in the protected file or environment variable. Use cost 10 or higher. Use the same cost for all accounts to keep verification work comparable.
-3. Restart every instance. `module.Server` resolves each hash once before binding listeners. Startup rejects unreadable sources, hashes whose cost bcrypt cannot read and costs below 10. The cost check alone cannot detect every malformed hash.
+### Migrate existing accounts
 
-To reset a password, replace its hash. To revoke an account, remove its record. Use `users: []` to deny all logins. Restart every instance after each change. Running instances keep their previous accounts until restarted.
+Replace the array under `transport.http.session.users` with the settings above. Resolve each old `password_hash` reference and write one `name:bcrypt-hash` line per account. Replace `users: []` with an empty file. Deploy the source and configuration together with the service upgrade.
 
-For password verification alone, omit `store`. Inject `*session.Config` and `*user.Verifier` from `transport/http/session` and `transport/http/session/user` into your MVC route registration function. Check `cfg.IsEnabled()` on the session config before registering the login action. When enabled, pass the verifier to the action.
+To preserve existing Redis sessions, copy names and hashes exactly and use LF line endings. Avoid colons and line breaks in names. [File sources](configuration.md#source-strings) trim outer whitespace, including leading spaces in the first name. Environment variables preserve whitespace.
 
-For each login, call `subject, err := verifier.Verify(name, password)`. A match for `alice` returns `user:alice`. Every failure returns an empty subject and `user.ErrInvalidCredentials`. Show the same failure message for all rejected credentials. Unknown names skip bcrypt, so response times can reveal whether an account exists.
+### Add, reset or revoke an account
 
-Configuring accounts alone leaves route access unchanged. To keep a user signed in across requests, enable browser sessions.
+Use bcrypt with a cost of at least 10 for every account. **Check the format and cost when provisioning.** A successful startup does not guarantee that a password hash is usable.
+
+Run the first command **only when creating a new file**. The `-c` flag truncates an existing file. The second command adds Bob or resets his password. When prompted, enter a nonempty password of at most [72 UTF-8 bytes](https://pkg.go.dev/golang.org/x/crypto/bcrypt#GenerateFromPassword).
+
+```sh
+htpasswd -cB -C 10 /secrets/users.htpasswd alice
+htpasswd -B -C 10 /secrets/users.htpasswd bob
+```
+
+Use the same cost for all accounts. Keep one record per name. Lines without a colon are ignored and the last entry for a duplicate name wins, even if the hash is unusable.
+
+To revoke Bob's access, run `htpasswd -D /secrets/users.htpasswd bob`. Delete the record completely. Prefixing a name with `#` creates a different login that still accepts the same password.
+
+**Restart every instance after changing accounts.** After a reset or removal, verify that the old credentials and sessions no longer work on any instance. See [restarts and revocation](#restarts-and-revocation).
+
+### Check a password without keeping a session
+
+Omit `store` and request `*session.Config` and `*user.Verifier` in your MVC route registration function. Import them from `transport/http/session` and `transport/http/session/user`. Register the login action only when `cfg.IsEnabled()` is true.
+
+In the action, use `subject, err := verifier.Verify(name, password)`. Alice's successful login gives you `user:alice`. Show the same message for every `user.ErrInvalidCredentials` failure. Response times can still reveal whether an account exists.
+
+A password check alone leaves other routes public unless you protect them. To keep a user signed in across requests, enable browser sessions.
 
 ## Browser sessions
 
-Use `module.Server` with HTTPS. Your service supplies the login page, login and logout actions, and [Casbin grants](#access-control-casbin). The HTTP transport supplies a shared `*session.Manager` from `transport/http/session` and checks routes marked `auth.Session`. It registers no login URLs or redirects.
-
-If you call `sessions.Verify(req)` directly, it now returns the subject, CSRF proof and error. Use `subject, _, err := sessions.Verify(req)` when you only need the subject. The transport already verifies `auth.Session` routes, so their actions can skip this call.
+Use `module.Server` with HTTPS. Request `*session.Manager` from `transport/http/session` when registering your MVC routes. Supply the login page, login and logout actions, and [Casbin grants](#access-control-casbin). Mark protected routes with `auth.Session` so the server checks the session and permission before your action runs.
 
 For one process, add a bounded store to your [local accounts](#local-mvc-accounts). Both timeouts must be positive. Each valid request to a session route renews the idle timeout up to the fixed lifetime.
 
@@ -249,8 +265,8 @@ transport:
   http:
     session:
       users:
-        - name: alice
-          password_hash: file:/secrets/alice-password-hash
+        kind: htpasswd
+        source: file:/secrets/users.htpasswd
       idle_timeout: 30m
       lifetime: 8h
       store:
@@ -299,7 +315,7 @@ if sessions != nil {
 
 MVC sends a 303 to the fixed destination only after the action succeeds. Keep [login assets](transport.md#http-mvc-assets) public with `mvc.WithStaticAuth(auth.None)`.
 
-If HTTP, local accounts or the store is disabled, `sessions` is nil. The site skips login and logout, and `/logs` stays protected with a 401. An empty `users: []` enables the form but rejects every login.
+If HTTP, local accounts or the store is disabled, `sessions` is nil. The site skips login and logout, and `/logs` stays protected with a 401. An empty htpasswd file enables the form but rejects every login.
 
 #### Protect HTMX fragments
 
@@ -322,7 +338,7 @@ Use `res := meta.Response(ctx)` and `req := meta.Request(ctx)` from `net/http/me
 | `login` | `_, err := sessions.Login(res, req, name, password)` | Return `nil, nil, nil` so MVC redirects to `/logs`. |
 | `logout` | `err := sessions.Logout(res, req)` | Return `nil, nil, err`. MVC redirects to `/login` after logout. |
 
-After login, put the following in the shared layout’s `<head>`. MVC reuses the verified session proof without a second store lookup. Keep the [session default](transport.md#http-route-cache-control) of `no-store` on pages that need it. On public routes or responses without `no-store`, `.CSRFToken` is empty.
+After login, put the following in the shared layout’s `<head>`. Keep the [session default](transport.md#http-route-cache-control) of `no-store` on pages that need it. On public routes or responses without `no-store`, `.CSRFToken` is empty.
 
 ```html
 {{with .CSRFToken}}<meta name="csrf-token" content="{{.}}">{{end}}
@@ -336,7 +352,7 @@ For URL-encoded forms, check `req.ParseForm()` and read credentials from `req.Po
 
 ### Grant access to logs
 
-Give the viewer role one [Casbin grant](#access-control-casbin) for the page and its fragments. Grant logout directly so Alice can still sign out if she loses the role.
+Give the viewer role one [Casbin grant](#access-control-casbin) for the page and its fragments. Grant logout to Alice so she can still sign out if she loses the role.
 
 ```csv
 p, role:viewer, browser:logs
@@ -370,7 +386,7 @@ Every pod checks the account against the password hash it loaded at startup. Cha
 
 ## Access control (Casbin)
 
-Go-service embeds the [RBAC model](../transport/access/rbac.conf). At startup the HTTP and gRPC servers share one policy. Each protected request checks the verified subject against the permission chosen by the application.
+Use one policy for HTTP and gRPC. Give each protected endpoint a permission name, then grant that permission to the users, services or roles that need it. In this example, Alice and Bob can view logs and metrics in the browser. The reports service can read logs through the API.
 
 ```yaml
 transport:
@@ -385,24 +401,23 @@ transport:
       g, role:operator, role:viewer
 ```
 
-- A `p` row grants one exact permission to a role or directly to a subject. Use permission names without commas, such as `reports:read`. Even with CSV quoting, Casbin can treat distinct grants as duplicates.
+- A `p` row grants one exact permission to a role or a subject. Use permission names without commas, such as `reports:read`. Even with CSV quoting, Casbin can treat distinct grants as duplicates.
 - A `g` row assigns a role. Here `role:operator` inherits the permissions of `role:viewer`.
 - Keep identity and role names distinct. Casbin treats identical names as the same principal. Reserve `role:` for roles and issue subjects such as `user:alice` or `service:reports`.
 
 Use literal text as above, `file:./config/rbac.csv` or `env:ACCESS_POLICY`. If you configure `transport.access`, its policy must resolve to nonempty content. An empty policy file or an empty `access: {}` block prevents startup. Restart each instance after changing the policy.
 
-To start without grants, omit the entire `transport.access` block. Verified callers without a matching grant get HTTP 403 or gRPC `PermissionDenied`. Public endpoints skip Casbin.
+To start without grants, omit the entire `transport.access` block. Authenticated users and services without a matching grant get HTTP 403 or gRPC `PermissionDenied`. Public endpoints skip Casbin.
 
 ### Migrating endpoint grants
 
 > [!WARNING]
-> These steps assume the previous allow-only model. The embedded model cannot express explicit denials. If your custom model used deny rules, determine what each caller could access after applying role inheritance and denials. Preserve exceptions with narrower roles or a custom controller. Before rollout, verify that previously denied callers still cannot access those endpoints.
+> These steps assume the previous allow-only model. The embedded model cannot express explicit denials. If your custom model used deny rules, determine what each user or service could access after applying role inheritance and denials. Preserve exceptions with narrower roles or a custom controller. Before rollout, verify that those endpoints still reject the same users and services.
 
 1. Assign each protected [HTTP route](#selecting-a-token-kind-per-http-route) and [gRPC method or service](#selecting-a-token-kind-per-grpc-method) a nonblank permission. A missing or blank permission allows registration but denies authenticated requests with HTTP 403 or gRPC `PermissionDenied`. Public endpoints ignore the permission. Reuse a name only where every holder should have the same access, including across transports.
 2. Remove `transport.access.model`. For each grant, replace the operation and trailing `invoke` with the permission name. For example, if only `GET /logs` requires `logs:page`, change `p, user:alice, http:GET /logs, invoke` to `p, user:alice, logs:page`.
 3. Keep only unscoped memberships of the form `g, subject, role`. Extra fields cause startup to fail. If your old model scoped roles by tenant or operation, create a separate role for each scope and grant it only the permissions for that scope. Simply removing the scope would make the membership global.
-4. Update custom controllers to implement `HasAccess(ctx context.Context, permission string) (bool, error)`. Go callers should remove uses of `access.Config.Model` and `GetModel`.
-5. Roll out the new registrations and policy together. Verify that a member can call each intended endpoint and that a nonmember is denied. Casbin's string adapter can skip malformed rows, including old grants, without failing startup.
+4. Roll out the new registrations and policy together. Verify that a member can call each intended endpoint and that a nonmember is denied. Check your policy file before deployment because malformed rows, including old grants, may be skipped without failing startup.
 
 Route patterns and full RPC names still identify operations for telemetry and limiting. JWT and PASETO audiences still use the concrete HTTP method and path, such as `GET /users/123`, or the full RPC name, such as `/greet.v1.GreeterService/SayHello`.
 
@@ -427,23 +442,11 @@ transport:
             public: file:/keys/ed25519-old.pub
 ```
 
-Important behavior:
+Keep the Ed25519 private key only on services that issue tokens. Set `jwt.key` to the active key ID. Services that accept tokens need the matching public key under `jwt.keys` for every `kid` still in use. When rotating keys, distribute the new public key before switching signers. Keep the old public key until tokens signed with it expire.
 
-- JWT generation signs with `jwt.key`; verification requires the token `kid` header to select an entry in `jwt.keys`.
-- Verification requires the configured issuer and a non-empty expected audience matching one of the token's audiences.
-- `exp` is parsed as a Go duration string; invalid values can fail fast.
-- `leeway` is optional clock-skew tolerance for verification; keep it small because it extends acceptance around `iat`/`nbf` and `exp`.
+Check that the issuer matches `iss` and that the audience matches the HTTP method and path or full RPC name. Existing EdDSA tokens and key settings retain their format.
 
-> [!IMPORTANT]
-> JWT generation and verification use Ed25519 key material from `jwt.keys`. Keep private key material only on services that mint tokens; verifiers only need public keys.
-
-All token `exp` and non-zero `leeway` values are Go duration strings and must be positive whole-second durations. Values such as `1s`, `15m`, and `24h` validate; sub-second values such as `500ms` do not.
-
-### Upgrading JWT callers
-
-`transport/token/jwt` now exposes the [golang-jwt v5](https://github.com/golang-jwt/jwt/blob/main/MIGRATION_GUIDE.md) claims and signing method types. Update direct v4 imports and any custom implementations of those interfaces. Existing EdDSA tokens and key configuration keep the same format.
-
-The `jwt.ValidationError` alias has been removed. Use `errors.Is` with `jwt.ErrTokenMalformed`, `jwt.ErrTokenSignatureInvalid`, or `jwt.ErrTokenUnverifiable` to classify parser and verification errors. The `token` facade still reports malformed tokens and bad signatures as `transport/token/errors.ErrInvalidMatch`.
+Use positive whole-second durations such as `15m` or `1h` for `exp` and any nonzero `leeway`. Keep clock-skew tolerance small because it extends the time a token may be accepted.
 
 ## Paseto
 
@@ -466,5 +469,4 @@ transport:
             public: file:/keys/ed25519-old.pub
 ```
 
-> [!NOTE]
-> The PASETO implementation issues **v4 public** tokens. Generation signs with `paseto.key`, writes that id as footer `kid`, and verification selects the public key from `paseto.keys`. `paseto.leeway` is optional clock-skew tolerance for verification.
+Use **v4 public** tokens. Set `paseto.key` to the active signing key ID and distribute the corresponding public key under `paseto.keys` before issuing tokens. Keep the old public key until outstanding tokens expire. Use `leeway` only to allow for clock skew.

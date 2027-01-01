@@ -17,10 +17,10 @@ import (
 //   - server construction ([NewServer]) and service registration (`registrar`)
 //   - health service wiring ([github.com/alexfalkowski/go-service/v4/transport/grpc/health.Module])
 //
-// This module uses [signal.BeforeRegister] to run [Register] so constructors invoked during registration
-// can resolve TLS sources from the configured filesystem.
+// [signal.BeforeRegister] registers the TLS filesystem and builds the gRPC
+// verifiers before any server binds a listener.
 var Module = signal.Module(
-	signal.BeforeRegister(Register),
+	signal.BeforeRegister(Register, registerVerifierMap),
 	signal.Constructor(NewServerLimiter, NewVerifierMap, grpc.NewMethodPolicy),
 	signal.Constructor(NewServer, registrar, serviceRegistrar),
 	health.Module,

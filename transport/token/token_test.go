@@ -92,11 +92,12 @@ func TestVerifyDispatchesJWTToConcreteImplementation(t *testing.T) {
 }
 
 func TestVerifyDispatchesOpaqueToConcreteImplementation(t *testing.T) {
-	issuer := opaque.NewToken(&opaque.Config{}, test.Name)
+	issuer := opaque.NewToken(&opaque.Config{}, test.FS, test.Name)
 	bearer, digest, err := issuer.Generate("reports", test.Rand)
 	require.NoError(t, err)
 
-	cfg := &opaque.Config{Tokens: opaque.Tokens{{ID: "reports", Subject: "reporting", Hash: digest}}}
+	t.Setenv("REPORTS_TOKEN_HASH", digest)
+	cfg := &opaque.Config{Tokens: opaque.Tokens{{ID: "reports", Subject: "reporting", Hash: "env:REPORTS_TOKEN_HASH"}}}
 	require.NoError(t, test.Validator.Struct(cfg))
 	tkn := token.NewToken(&token.Config{Opaque: cfg}, auth.Opaque, test.FS, nil, test.Name)
 

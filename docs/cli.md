@@ -11,7 +11,7 @@ Create a CLI with `cli.NewApplication` and register each command under a unique 
 | `commander.AddServer` | `module.Server` | Starts the service and waits for a shutdown request, SIGINT, SIGTERM or context cancellation. |
 | `commander.AddClient` | `module.Client` | Runs startup hooks and then stops the application. Use it for a batch job or administrative command. |
 
-For a client command, run the job in a lifecycle `OnStart` hook and return any error to the CLI. Constructors and registration functions run while the application is being assembled. Use them to wire dependencies and register hooks.
+For a client command, put the job in a lifecycle `OnStart` hook and return any error to the CLI. Register the hook during setup so the job runs under the startup deadline.
 
 Startup and shutdown each have a default deadline of 15 seconds. The startup deadline covers the entire client job. For a longer job, pass an option such as `signal.StartTimeout(5 * time.Minute)` to `AddClient`. Use `signal.StopTimeout` to adjust the cleanup deadline. Both options take a positive `time.Duration` from the Go standard library.
 
@@ -19,7 +19,7 @@ Have hooks honor context cancellation. The CLI can return a timeout while a hook
 
 ## Supply application dependencies
 
-Go Service uses [go-signal v2](https://github.com/alexfalkowski/go-signal) for dependency injection and lifecycle management. Import `github.com/alexfalkowski/go-signal/v2` as `signal`.
+Import [go-signal v2](https://github.com/alexfalkowski/go-signal) as `signal`. In the [HTTP example](../README.md#-run-an-http-service), the service asks for a `*rest.Server` by including it in the parameters of `registerRoutes`. Request other dependencies from your bundle the same way.
 
 - Use `signal.Constructor` to provide a dependency such as a repository or an API client.
 - Use `signal.Register` for setup such as [registering HTTP routes](tokens.md#selecting-a-token-kind-per-http-route). Go-signal supplies the arguments to your registration function.
@@ -37,6 +37,6 @@ See [configuration sources](configuration.md#select-a-configuration-source) for 
 
 ## Handle exit codes
 
-In `main`, pass `app.RunCode(context.Background())` to `os.Exit`. The CLI logs errors and returns `os.ExitCodeSuccess` on success, a requested nonzero shutdown code such as `os.ExitCodeServeFailure` when present, or `os.ExitCodeFailure` for other errors.
+In `main`, use `os.Exit(app.RunCode(context.Background()))` so scripts and supervisors can detect failures. Check the logs for the cause of a nonzero exit. A shutdown request can specify its own exit code, such as `os.ExitCodeServeFailure`.
 
 Use `app.Run(ctx)` in tests or embedded applications that need to inspect the error.

@@ -26,6 +26,7 @@ type TokenParams struct {
 }
 
 // NewVerifierMap builds one verifier for each configured token kind.
+// It panics if the configured opaque token hashes cannot be loaded.
 // Only endpoints with an explicit authentication policy use these verifiers.
 func NewVerifierMap(params TokenParams) token.VerifierMap {
 	if !params.Config.IsEnabled() || !params.Config.Token.IsEnabled() {
@@ -39,3 +40,6 @@ func NewVerifierMap(params TokenParams) token.VerifierMap {
 	}
 	return verifiers
 }
+
+// registerVerifierMap forces [NewVerifierMap] to run before listeners bind.
+func registerVerifierMap(_ token.VerifierMap) {}

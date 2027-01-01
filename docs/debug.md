@@ -10,7 +10,7 @@ transport:
     address: tcp://localhost:6060
 ```
 
-All debug endpoints use the service prefix `/<name>/debug/...`.
+Replace `<name>` in the examples below with your service name. Use `https` and supply a client certificate if you enable mutual TLS.
 
 > [!WARNING]
 > If `transport.debug.address` is omitted while debug is enabled, the debug server binds to `tcp://:6060`. Set an explicit address, TLS/mTLS, and network or policy controls appropriate for the deployment.
@@ -19,7 +19,7 @@ All debug endpoints use the service prefix `/<name>/debug/...`.
 
 Move the entire top-level `debug` block under `transport`, alongside `http` and `grpc`. The old key no longer enables the listener. Keep your existing address, TLS settings and endpoint paths.
 
-In Go, [update your imports](transport.md#migrating-transport-imports) and use `cfg.Transport.Debug` in place of `cfg.Debug`. Check that `cfg.Transport` is present before accessing it. The standard `module.Server` bundle includes `debug.Module` through `transport.Module`. Remove any separate registration of `debug.Module` when composing these modules.
+If you previously registered a separate debug module, remove that registration. With `module.Server`, the configuration above is enough. Restart the service and check `/<name>/debug/pprof/` on the debug listener.
 
 ## TLS
 
@@ -28,22 +28,24 @@ transport:
   debug:
     address: tcp://localhost:6060
     tls:
-      cert: file:test/certs/cert.pem
-      key: file:test/certs/key.pem
-      ca: file:test/certs/rootCA.pem
+      cert: file:/run/secrets/cert.pem
+      key: file:/run/secrets/key.pem
+      ca: file:/run/secrets/rootCA.pem
 ```
 
 Debug TLS requires both `cert` and `key`. Set `ca` to require client certificates.
 
 ## statsviz
 
+Open [statsviz](https://github.com/arl/statsviz) in a browser to watch memory use, garbage collection and goroutines.
+
 ```http
 GET http://localhost:6060/<name>/debug/statsviz
 ```
 
-<https://github.com/arl/statsviz>
-
 ## pprof
+
+Start with the [pprof](https://pkg.go.dev/net/http/pprof) index to choose a profile. Use `profile` for a CPU sample or `trace` for an execution trace.
 
 ```http
 GET http://localhost:6060/<name>/debug/pprof/
@@ -53,12 +55,10 @@ GET http://localhost:6060/<name>/debug/pprof/symbol
 GET http://localhost:6060/<name>/debug/pprof/trace
 ```
 
-<https://pkg.go.dev/net/http/pprof>
-
 ## fgprof
+
+Use [fgprof](https://pkg.go.dev/github.com/felixge/fgprof) to include time spent waiting for I/O in a profile. This request collects ten seconds of activity.
 
 ```http
 GET http://localhost:6060/<name>/debug/fgprof?seconds=10
 ```
-
-<https://pkg.go.dev/github.com/felixge/fgprof>

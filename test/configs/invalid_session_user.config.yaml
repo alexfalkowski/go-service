@@ -3,5 +3,4 @@ transport:
     session:
       users:
         - name: alice
-          password_hash: file:../test/secrets/alice-password-hash
-        - null
+          password_hash: env:ALICE_PASSWORD_HASH

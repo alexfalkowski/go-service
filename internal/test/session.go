@@ -43,7 +43,7 @@ func NewSessionConfig(tb testing.TB, kind string) *session.Config {
 	require.NoError(tb, err)
 
 	cfg := service.Transport.HTTP.Session
-	cfg.Users = user.Users{{Name: "alice", PasswordHash: PasswordHash(tb, "password")}}
+	cfg.Users.Source = FilePath("secrets/users.htpasswd")
 	cfg.Store.Kind = kind
 	if kind == "redis" {
 		cfg.Store.Options = map[string]any{"url": SessionRedisURL}
@@ -70,13 +70,17 @@ func NewSessionManagerParams(lc signal.Lifecycle, cfg *session.Config, log *logg
 	if !cfg.IsEnabled() {
 		return session.ManagerParams{}, nil
 	}
+	users, err := user.NewProvider(FS, &cfg.Users)
+	if err != nil {
+		return session.ManagerParams{}, err
+	}
 	d, err := newSessionDriver(lc, cfg.Store, log)
 	if err != nil {
 		return session.ManagerParams{}, err
 	}
 	return session.ManagerParams{
 		Config: cfg, Driver: d, Generator: Rand,
-		Verifier: user.NewVerifier(cfg.Users, bcrypt.NewSigner()),
+		Users: users, Verifier: user.NewVerifier(users, bcrypt.NewSigner()),
 	}, nil
 }
 
@@ -132,11 +136,28 @@ func NewSessionWorld(tb testing.TB, cfg *session.Config, opts ...WorldOption) *W
 	return world.Start()
 }
 
+// SessionRequest sends a request to a session route over HTTPS.
+func SessionRequest(tb testing.TB, w *World, method, path string, header http.Header) (*http.Response, string) {
+	tb.Helper()
+	res, body, err := w.ResponseWithBody(tb.Context(), w.PathServerURL("https", path), method, header, http.NoBody)
+	require.NoError(tb, err)
+	return res, body
+}
+
+// RequireSession checks whether the cookie grants Alice access to her profile.
+func RequireSession(tb testing.TB, w *World, header http.Header, code int) {
+	tb.Helper()
+	res, body := SessionRequest(tb, w, http.MethodGet, "me", header)
+	require.Equal(tb, code, res.StatusCode)
+	if code == http.StatusOK {
+		require.Equal(tb, "user:alice", body)
+	}
+}
+
 // SessionProof fetches the pre-session cookie and CSRF proof needed for login.
 func (w *World) SessionProof() http.Header {
 	w.t.Helper()
-	res, proof, err := w.GetBody(w.t.Context(), w.PathServerURL("https", "csrf"), nil)
-	require.NoError(w.t, err)
+	res, proof := SessionRequest(w.t, w, http.MethodGet, "csrf", nil)
 	return sessionHeaders(w.t, res, proof)
 }
 
@@ -149,12 +170,16 @@ func (w *World) Login() http.Header {
 // LoginWithProof signs Alice in and checks that both the cookie and proof rotate.
 func (w *World) LoginWithProof(preSession http.Header) http.Header {
 	w.t.Helper()
-	res, proof, err := w.PostBody(w.t.Context(), w.PathServerURL("https", "login"), preSession, http.NoBody)
-	require.NoError(w.t, err)
+	res, proof := SessionRequest(w.t, w, http.MethodPost, "login", preSession)
 	header := sessionHeaders(w.t, res, proof)
-	require.NotEqual(w.t, preSession.Get("X-Csrf-Token"), proof)
-	require.NotEqual(w.t, preSession.Get("Cookie"), header.Get("Cookie"))
+	requireSessionRotation(w.t, preSession, header)
 	return header
+}
+
+func requireSessionRotation(tb testing.TB, before, after http.Header) {
+	tb.Helper()
+	require.NotEqual(tb, before.Get("X-Csrf-Token"), after.Get("X-Csrf-Token"))
+	require.NotEqual(tb, before.Get("Cookie"), after.Get("Cookie"))
 }
 
 // RequireSessionCookie checks the attributes of the single session cookie in a recorded response.

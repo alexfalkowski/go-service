@@ -1,7 +1,6 @@
 package config
 
 import (
-	"github.com/alexfalkowski/go-service/v4/os"
 	"github.com/alexfalkowski/go-service/v4/transport/access"
 	"github.com/alexfalkowski/go-service/v4/transport/debug"
 	"github.com/alexfalkowski/go-service/v4/transport/grpc"
@@ -12,27 +11,25 @@ import (
 	"github.com/alexfalkowski/go-service/v4/transport/http/session/user"
 )
 
-func transportConfigs(cfg *Config, fs *os.FS) (*debug.Config, *grpc.Config, *http.Config) {
-	if !cfg.Transport.IsEnabled() {
-		return nil, nil, nil
+func debugConfig(cfg *Config) *debug.Config {
+	if cfg.Transport.IsEnabled() {
+		return cfg.Transport.Debug
 	}
+	return nil
+}
 
-	g := cfg.Transport.GRPC
-	h := cfg.Transport.HTTP
-
-	if g.IsEnabled() && g.Token.IsEnabled() && g.Token.Opaque.IsEnabled() {
-		g.Token.Opaque.Tokens.MustSecrets(fs)
+func grpcConfig(cfg *Config) *grpc.Config {
+	if cfg.Transport.IsEnabled() {
+		return cfg.Transport.GRPC
 	}
+	return nil
+}
 
-	if h.IsEnabled() && h.Token.IsEnabled() && h.Token.Opaque.IsEnabled() {
-		h.Token.Opaque.Tokens.MustSecrets(fs)
+func httpConfig(cfg *Config) *http.Config {
+	if cfg.Transport.IsEnabled() {
+		return cfg.Transport.HTTP
 	}
-
-	if h.IsEnabled() && h.Session.IsEnabled() {
-		h.Session.Users.MustSecrets(fs)
-	}
-
-	return cfg.Transport.Debug, g, h
+	return nil
 }
 
 func accessConfig(cfg *Config) *access.Config {
@@ -56,9 +53,9 @@ func sessionConfig(cfg *http.Config) *session.Config {
 	return nil
 }
 
-func sessionUsers(cfg *session.Config) user.Users {
+func userConfig(cfg *session.Config) *user.Config {
 	if cfg.IsEnabled() {
-		return cfg.Users
+		return &cfg.Users
 	}
 	return nil
 }
